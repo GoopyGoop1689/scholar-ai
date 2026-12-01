@@ -743,5 +743,19 @@
       "Added filterModelDropdownsByConfiguredProviders() in frontend/app.js driven by GET /api/status.",
       "Updated SynthesizerService.generate_course_module() to check failover_candidates before dropping to cache/mock."
     ]
+  },
+  {
+    "version": "v1.1.5",
+    "folder": "version_backlog/v1.1.5_remove_quick_presets",
+    "timestamp": "2026-12-01 19:10:07",
+    "summary": "Removed Quick Presets box and pre-filled sample text from Create Course for a clean blank-canvas authoring experience.",
+    "changed_files": [
+      "frontend/index.html",
+      "frontend/app.js"
+    ],
+    "details": [
+      "Removed #preset-box and cleared pre-filled OOP text in #topic-input and #notes-input.",
+      "Guarded preset event listeners with optional chaining in frontend/app.js."
+    ]
   }
 ]

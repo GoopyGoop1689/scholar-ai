@@ -165,8 +165,8 @@ function bindStudioControls() {
     });
   });
 
-  // ACM/IEEE Preset Buttons & Custom Topic Auto-Clear
-  document.getElementById("preset-oop").addEventListener("click", () => {
+  // Quick Presets removed in v1.1.5 — educators type or upload any custom topic directly
+  document.getElementById("preset-oop")?.addEventListener("click", () => {
     const p = state.acmPresets[0];
     if (p) {
       document.getElementById("topic-input").value = p.title;
@@ -177,7 +177,7 @@ function bindStudioControls() {
     }
   });
 
-  document.getElementById("preset-ds").addEventListener("click", () => {
+  document.getElementById("preset-ds")?.addEventListener("click", () => {
     const p = state.acmPresets[1];
     if (p) {
       document.getElementById("topic-input").value = p.title;

@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Lexend:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/styles.css?v=1.1.4" />
+  <link rel="stylesheet" href="/static/styles.css?v=1.1.5" />
 </head>
 <body>
   <!-- =========================================================================
@@ -209,28 +209,12 @@
             <p class="muted">Enter a topic or upload a course outline PDF to generate a complete lesson and customized teaching materials.</p>
           </div>
 
-          <!-- Quick Topic Presets -->
-          <div class="preset-box" id="preset-box">
-            <span class="preset-label">Quick Presets:</span>
-            <div class="preset-buttons">
-              <button type="button" class="chip-btn" id="preset-oop">
-                Python OOP
-              </button>
-              <button type="button" class="chip-btn" id="preset-ds">
-                Data Structures
-              </button>
-              <button type="button" class="chip-btn secondary-chip" id="preset-custom">
-                + Custom Topic
-              </button>
-            </div>
-          </div>
-
           <form id="generation-form">
             <!-- Target Topic -->
             <div class="form-group">
               <label for="topic-input">Course Topic <span class="req">*</span></label>
               <textarea id="topic-input" rows="2" required
-                placeholder="e.g., Introduction to Object-Oriented Programming in Python">Introduction to Object-Oriented Programming (OOP) using Python, focusing on Classes, Objects, Encapsulation, Inheritance, and Polymorphism</textarea>
+                placeholder="e.g., Introduction to Object-Oriented Programming in Python, Linear Algebra, or Mendelian Genetics"></textarea>
             </div>
 
             <div class="two-col-meta" style="margin-bottom:0;">
@@ -318,7 +302,7 @@
               </div>
               <div id="outline-pdf-status" class="muted small hidden" style="margin-bottom:0.4rem; color:var(--emerald); font-weight:600;"></div>
               <textarea id="notes-input" rows="3"
-                placeholder="Type subtopics here, or click 'Upload Outline PDF' to extract from a PDF syllabus...">Cover all 5 units of the ACM/IEEE CS2023-SDF-OOP Course Outline explicitly: Classes, Objects, __init__, self, Attributes, Methods, Encapsulation, Inheritance, super(), and Polymorphism.</textarea>
+                placeholder="Type subtopics, learning outcomes, or syllabus notes here — or click 'Upload Outline PDF' above..."></textarea>
             </div>
 
             <!-- Customizable Output Tick-Boxes & Slides-per-Topic Slider -->
@@ -1372,6 +1356,6 @@
     <input type="hidden" name="slides_per_chapter" id="dl-slides-per-chapter" value="5" />
   </form>
 
-  <script src="/static/app.js?v=1.1.4"></script>
+  <script src="/static/app.js?v=1.1.5"></script>
 </body>
 </html>

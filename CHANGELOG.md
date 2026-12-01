@@ -7,6 +7,19 @@ This document tracks **every code or structural change** across the **Scholar.AI
 
 ---
 
+## 📦 Version `v1.1.5` — Removed Quick Presets from Create Course for a Clean Blank-Canvas Authoring Flow
+- **Backlog Archive**: [`version_backlog/v1.1.5_remove_quick_presets/`](file:///C:/Users/goowe/.gemini/antigravity/scratch/scholar-ai/version_backlog/v1.1.5_remove_quick_presets)
+- **Previous Versions Preserved**: `index.html` & `app.js` in [`v1.1.4`](file:///C:/Users/goowe/.gemini/antigravity/scratch/scholar-ai/version_backlog/v1.1.4_remove_vault_ui_and_smart_model_failover).
+- **Summary**: Removed the Quick Presets box (`#preset-box`) and hardcoded sample OOP values from the Create Course form so educators start with a clean blank topic & syllabus outline canvas, guarded preset listeners safely in `frontend/app.js`, and pushed to GitHub (`origin/main`) for live Render deployment.
+
+### Modified Files in `v1.1.5`:
+| File Path | Action | Change Description | Backlog Snapshot |
+| :--- | :---: | :--- | :--- |
+| [`frontend/index.html`](file:///C:/Users/goowe/.gemini/antigravity/scratch/scholar-ai/frontend/index.html) | **Modified** | Removed `#preset-box` and pre-filled OOP text from `#topic-input` & `#notes-input`; bumped `?v=1.1.5`. | [`v1.1.5/index.html`](file:///C:/Users/goowe/.gemini/antigravity/scratch/scholar-ai/version_backlog/v1.1.5_remove_quick_presets/frontend/index.html) |
+| [`frontend/app.js`](file:///C:/Users/goowe/.gemini/antigravity/scratch/scholar-ai/frontend/app.js) | **Modified** | Safely guarded removed preset button listeners with optional chaining (`?.`). | [`v1.1.5/app.js`](file:///C:/Users/goowe/.gemini/antigravity/scratch/scholar-ai/version_backlog/v1.1.5_remove_quick_presets/frontend/app.js) |
+
+---
+
 ## 📦 Version `v1.1.4` — Simplified Account Security Modal (Vault UI Removed) & Automatic Unconfigured-Provider Model Filtering + Live Failover
 - **Backlog Archive**: [`version_backlog/v1.1.4_remove_vault_ui_and_smart_model_failover/`](file:///C:/Users/goowe/.gemini/antigravity/scratch/scholar-ai/version_backlog/v1.1.4_remove_vault_ui_and_smart_model_failover)
 - **Previous Versions Preserved**: `synthesizer.py` in [`v1.0.6`](file:///C:/Users/goowe/.gemini/antigravity/scratch/scholar-ai/version_backlog/v1.0.6_auth_hardening_safe_fallback_version_history_and_course_export); `index.html`, `app.js`, & `test_frontend_dashboard.py` in [`v1.1.3`](file:///C:/Users/goowe/.gemini/antigravity/scratch/scholar-ai/version_backlog/v1.1.3_single_account_auth_gate_and_password_checklist).
