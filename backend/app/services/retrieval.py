@@ -315,7 +315,9 @@ class RetrievalService:
         peer-reviewed study papers & abstracts from OpenAlex and CrossRef, and runs the
         NotebookLM-Style Source-Grounded Literature Synthesis Agent over the retrieved papers.
         """
-        acm_resource = get_curriculum_resource(topic, target_complexity=target_complexity)
+        acm_resource = get_curriculum_resource(
+            topic, target_complexity=target_complexity, custom_outline=notes
+        )
         authoritative_block = build_prompt_resource_block(
             topic, custom_outline=notes, target_complexity=target_complexity
         )

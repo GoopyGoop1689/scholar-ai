@@ -7,6 +7,20 @@ This document tracks **every code or structural change** across the **Scholar.AI
 
 ---
 
+## 📦 Version `v1.1.7` — Syllabus-First Routing (IGCSE / A-Level / IB / AP / SPM / Uploaded PDF) & Domain-Matched STEM Standards
+- **Backlog Archive**: [`version_backlog/v1.1.7_syllabus_first_and_domain_matched_stem_standards/`](file:///C:/Users/goowe/.gemini/antigravity/scratch/scholar-ai/version_backlog/v1.1.7_syllabus_first_and_domain_matched_stem_standards)
+- **Previous Versions Preserved**: `acm_ieee_resources.py` & `retrieval.py` in earlier snapshots; `test_frontend_dashboard.py` in [`v1.1.4`](file:///C:/Users/goowe/.gemini/antigravity/scratch/scholar-ai/version_backlog/v1.1.4_remove_vault_ui_and_smart_model_failover).
+- **Summary**: Eliminated ACM/IEEE CS2023 citation leakage into non-CS STEM topics by upgrading `get_curriculum_resource()` & `build_prompt_resource_block()` to a 2-tier curriculum routing strategy: (1) **Syllabus-First Priority** — automatically detects named exam/national syllabuses (`Cambridge IGCSE`, `A-Level`, `O-Level`, `IB`, `AP`, `SPM`, `STPM`, `UEC`, `GCSE`, `Edexcel`, `AQA`, `NGSS`) or educator-uploaded outlines and injects a `STRICT SYLLABUS ADHERENCE DIRECTIVE`; and (2) **Domain-Matched STEM Standards** — when no specific syllabus is requested, grounds each discipline in its own authoritative standard (`IUPAC/RSC` Chemistry, `OpenStax/AAAS` Biology, `IOP/OpenStax` Physics, `AMS/MAA` Mathematics, `IEEE/ABET` Electrical Engineering, `ASME/ABET` Mechanical Engineering, and `ACM/IEEE CS2023` Computer Science).
+
+### Modified Files in `v1.1.7`:
+| File Path | Action | Change Description | Backlog Snapshot |
+| :--- | :---: | :--- | :--- |
+| [`backend/app/core/acm_ieee_resources.py`](file:///C:/Users/goowe/.gemini/antigravity/scratch/scholar-ai/backend/app/core/acm_ieee_resources.py) | **Modified** | Added `_detect_specified_syllabus()` & `_resolve_stem_domain_standard()`; updated `get_curriculum_resource()` and `build_prompt_resource_block()` to route syllabus-first, then domain-matched STEM standards. | [`v1.1.7/acm_ieee_resources.py`](file:///C:/Users/goowe/.gemini/antigravity/scratch/scholar-ai/version_backlog/v1.1.7_syllabus_first_and_domain_matched_stem_standards/backend/app/core/acm_ieee_resources.py) |
+| [`backend/app/services/retrieval.py`](file:///C:/Users/goowe/.gemini/antigravity/scratch/scholar-ai/backend/app/services/retrieval.py) | **Modified** | Passed `custom_outline=notes` into `get_curriculum_resource()` so uploaded/pasted syllabus references are detected in Stage 1. | [`v1.1.7/retrieval.py`](file:///C:/Users/goowe/.gemini/antigravity/scratch/scholar-ai/version_backlog/v1.1.7_syllabus_first_and_domain_matched_stem_standards/backend/app/services/retrieval.py) |
+| [`backend/test_frontend_dashboard.py`](file:///C:/Users/goowe/.gemini/antigravity/scratch/scholar-ai/backend/test_frontend_dashboard.py) | **Modified** | Added Test 31 verifying Cambridge IGCSE Chemistry syllabus adherence, IUPAC/IOP domain routing with zero CS2023 leakage, and CS2023 preservation for CS topics. | [`v1.1.7/test_frontend_dashboard.py`](file:///C:/Users/goowe/.gemini/antigravity/scratch/scholar-ai/version_backlog/v1.1.7_syllabus_first_and_domain_matched_stem_standards/backend/test_frontend_dashboard.py) |
+
+---
+
 ## 📦 Version `v1.1.6` — Seeded Dedicated Educator Evaluation Account (`tester@scholar.ai`) for Phase 5B User Feedback
 - **Backlog Archive**: [`version_backlog/v1.1.6_seeded_evaluator_test_account/`](file:///C:/Users/goowe/.gemini/antigravity/scratch/scholar-ai/version_backlog/v1.1.6_seeded_evaluator_test_account)
 - **Previous Versions Preserved**: `database.py` in [`v1.1.1`](file:///C:/Users/goowe/.gemini/antigravity/scratch/scholar-ai/version_backlog/v1.1.1_postgresql_psycopg_and_portable_migration_fix).

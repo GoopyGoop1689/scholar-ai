@@ -770,5 +770,21 @@
       "Added tester@scholar.ai / ScholarAI!2026 to seed_accounts in init_db().",
       "Verified login + HS256 JWT /api/users/me authentication."
     ]
+  },
+  {
+    "version": "v1.1.7",
+    "folder": "version_backlog/v1.1.7_syllabus_first_and_domain_matched_stem_standards",
+    "timestamp": "2026-12-01 20:13:05",
+    "summary": "Syllabus-first curriculum routing (Cambridge IGCSE, A-Level, IB, AP, SPM, uploaded syllabus PDFs) with automatic domain-matched STEM standards (IUPAC/RSC, OpenStax/AAAS, IOP, MAA, IEEE, ASME, ACM/IEEE CS2023) and zero CS2023 leakage into non-CS subjects.",
+    "changed_files": [
+      "backend/app/core/acm_ieee_resources.py",
+      "backend/app/services/retrieval.py",
+      "backend/test_frontend_dashboard.py"
+    ],
+    "details": [
+      "Added _detect_specified_syllabus() supporting 12+ exam/national syllabuses plus uploaded outlines with STRICT SYLLABUS ADHERENCE DIRECTIVE.",
+      "Added word-boundary _resolve_stem_domain_standard() mapping Chemistry, Biology, Physics, Math, Electrical Engineering, Mechanical Engineering, and CS to their own authoritative standards.",
+      "Passed custom_outline into get_curriculum_resource() in RetrievalService and added Test 31."
+    ]
   }
 ]

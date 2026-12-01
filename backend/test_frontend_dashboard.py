@@ -932,8 +932,28 @@ def run_v08_frontend_tests():
         assert res_weak.status_code == 400 and "security requirements" in res_weak.json()["detail"].lower()
         print("  [PASS] v1.1.3 Single-Account First-Page Login/Register Gate & 5-Rule Password Strength Checklist verified")
 
+        # 31. Verify v1.1.7 Syllabus-First & Domain-Matched STEM Standard Routing (Zero CS2023 Leakage)
+        from app.core.acm_ieee_resources import build_prompt_resource_block, get_curriculum_resource
+
+        igcse_res = get_curriculum_resource("IGCSE Chemistry: Acids, Bases, and Salts")
+        igcse_block = build_prompt_resource_block("IGCSE Chemistry: Acids, Bases, and Salts")
+        assert "Cambridge IGCSE" in igcse_res["discipline_label"]
+        assert "STRICT SYLLABUS ADHERENCE DIRECTIVE" in igcse_block
+        assert "CS2023" not in igcse_block
+        assert any("IUPAC" in c.title or "IGCSE" in c.title for c in igcse_res["citations"])
+
+        chem_no_syl = build_prompt_resource_block("Organic Chemistry: Alkanes and Alkenes")
+        assert "IUPAC" in chem_no_syl and "CS2023" not in chem_no_syl
+
+        phys_no_syl = build_prompt_resource_block("Classical Mechanics: Newton's Laws")
+        assert "Institute of Physics" in phys_no_syl and "CS2023" not in phys_no_syl
+
+        cs_res = build_prompt_resource_block("Object-Oriented Programming in Python")
+        assert "CS2023" in cs_res
+        print("  [PASS] v1.1.7 Syllabus-First (Cambridge IGCSE Chemistry) & Domain-Matched STEM Standards (IUPAC/IOP/CS2023) verified")
+
     print("\n" + "=" * 78)
-    print("  ALL 30/30 v1.1.3 SINGLE-ACCOUNT AUTH GATE & FULL PLATFORM TESTS PASSED!")
+    print("  ALL 31/31 v1.1.7 SYLLABUS-FIRST STEM STANDARDS & FULL PLATFORM TESTS PASSED!")
     print("=" * 78)
 
 

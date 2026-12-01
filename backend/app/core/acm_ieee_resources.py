@@ -521,56 +521,306 @@ def analyze_topic_complexity_alignment(
     }
 
 
-def get_curriculum_resource(topic: str, target_complexity: Optional[str] = None) -> Dict[str, Any]:
+def _detect_specified_syllabus(topic: str, custom_outline: str = "") -> Optional[Dict[str, str]]:
     """
-    Matches a topic query to the closest authoritative ACM/IEEE CS2023 curriculum unit.
-    If target_complexity is provided and contradicts the topic's canonical level, applies
-    Bruner's Spiral Curriculum (up-scaffolding) or Vygotsky's ZPD Bridging (down-scaffolding).
+    Detects whether the educator explicitly requested a recognized examination/curriculum syllabus
+    (e.g., Cambridge IGCSE, A-Level, IB, AP, SPM, STPM, GCSE, O-Level, UEC, NGSS, Edexcel, AQA)
+    in either the topic prompt or uploaded/pasted syllabus notes.
     """
-    t_lower = topic.lower()
+    combined = f"{topic or ''} {custom_outline or ''}".lower()
+    syllabus_patterns = [
+        (r"\bigcse\b", "Cambridge IGCSE Syllabus", "https://www.cambridgeinternational.org/programmes-and-qualifications/cambridge-upper-secondary/cambridge-igcse/", "Follow official Cambridge IGCSE learning objectives, command words (State, Define, Describe, Explain, Deduce), core/extended scope, and IGCSE-style structured/MCQ assessment."),
+        (r"\ba[\-\s]?level\b|\bas[\-\s]?level\b", "Cambridge / UK A-Level Syllabus", "https://www.cambridgeinternational.org/programmes-and-qualifications/cambridge-advanced/cambridge-international-as-and-a-levels/", "Follow official A-Level rigorous analytical depth, experimental planning/evaluation conventions, and A-Level exam command terms."),
+        (r"\bo[\-\s]?level\b", "Cambridge O-Level Syllabus", "https://www.cambridgeinternational.org/programmes-and-qualifications/cambridge-upper-secondary/cambridge-o-level/", "Follow official Cambridge O-Level scope, terminology, practical procedures, and exam assessment style."),
+        (r"\bib\b(?:\s+(?:diploma|sl|hl|chemistry|physics|biology|math|mathematics|computer|cs|ess|science))|\binternational baccalaureate\b", "International Baccalaureate (IB) Diploma Programme Syllabus", "https://www.ibo.org/programmes/diploma-programme/curriculum/", "Follow official IB Diploma Programme syllabus topics, SL/HL conceptual depth, Nature of Science links, and IB Paper 1/2 command terms."),
+        (r"\bap\s+(?:chemistry|physics|biology|calculus|statistics|computer science|cs|environmental|precalculus)\b|\badvanced placement\b", "College Board AP (Advanced Placement) Course & Exam Description", "https://apcentral.collegeboard.org/courses", "Follow official College Board AP Big Ideas, Science/Computational Practices, enduring understandings, and AP FRQ/MCQ style."),
+        (r"\bspm\b", "Malaysian SPM (KSSM) National Syllabus", "https://www.moe.gov.my/", "Follow official Malaysian Ministry of Education KSSM / SPM syllabus learning standards, terminology, and SPM Paper 1/2 assessment format."),
+        (r"\bstpm\b", "Malaysian STPM (MPM) Pre-University Syllabus", "https://www.mpm.edu.my/", "Follow official Malaysian Examinations Council (MPM) STPM pre-university syllabus scope and analytical assessment rigor."),
+        (r"\buec\b", "Malaysian UEC (Dong Zong) Syllabus", "https://www.dongzong.my/", "Follow official UEC syllabus progression, terminology, and problem-solving standards."),
+        (r"\bgcse\b", "UK GCSE National Curriculum Syllabus", "https://www.gov.uk/government/collections/national-curriculum", "Follow official UK GCSE subject content, required practicals, and GCSE assessment objectives (AO1–AO3)."),
+        (r"\bedexcel\b", "Pearson Edexcel Specification", "https://qualifications.pearson.com/", "Follow official Pearson Edexcel specification units, core practicals, and assessment objectives."),
+        (r"\baqa\b", "AQA Subject Specification", "https://www.aqa.org.uk/", "Follow official AQA specification points, required practical activities, and mark-scheme terminology."),
+        (r"\bngss\b", "Next Generation Science Standards (NGSS)", "https://www.nextgenscience.org/", "Follow NGSS three-dimensional learning: Disciplinary Core Ideas (DCIs), Science & Engineering Practices (SEPs), and Crosscutting Concepts (CCCs)."),
+    ]
+    for pattern, name, url, directive in syllabus_patterns:
+        if re.search(pattern, combined, re.IGNORECASE):
+            return {
+                "syllabus_name": name,
+                "syllabus_url": url,
+                "syllabus_directive": directive
+            }
+    return None
 
-    if any(k in t_lower for k in ["oop", "object-oriented", "object oriented", "encapsulation", "polymorphism", "inheritance"]):
-        base_res = dict(ACM_IEEE_CURRICULUM_BANK["oop"])
-        base_res["citations"] = list(ACM_IEEE_CURRICULUM_BANK["oop"]["citations"])
-        base_res["course_outline_weeks"] = list(ACM_IEEE_CURRICULUM_BANK["oop"]["course_outline_weeks"])
-    elif any(k in t_lower for k in ["data structure", "stack", "queue", "linked list", "hash table", "binary search tree", "big-o"]):
-        base_res = dict(ACM_IEEE_CURRICULUM_BANK["data_structures"])
-        base_res["citations"] = list(ACM_IEEE_CURRICULUM_BANK["data_structures"]["citations"])
-        base_res["course_outline_weeks"] = list(ACM_IEEE_CURRICULUM_BANK["data_structures"]["course_outline_weeks"])
-    else:
-        # Detect matching ACM/IEEE CS2023 Knowledge Area for any custom topic
-        if any(k in t_lower for k in ["ai", "machine learning", "neural", "deep learning", "rag", "llm", "nlp", "vision"]):
-            ku_code = "CS2023-AI (Artificial Intelligence & Machine Learning)"
-        elif any(k in t_lower for k in ["sql", "database", "relational", "normalization", "nosql", "query", "postgres"]):
-            ku_code = "CS2023-DM (Data Management & Database Systems)"
-        elif any(k in t_lower for k in ["security", "cyber", "encryption", "cryptography", "jwt", "auth", "owasp", "firewall"]):
-            ku_code = "CS2023-SEC (Cybersecurity & Information Assurance)"
-        elif any(k in t_lower for k in ["network", "http", "rest", "api", "tcp", "cloud", "distributed", "docker", "blockchain", "oracle"]):
-            ku_code = "CS2023-NC & SPD (Networking, Web & Distributed Platforms)"
-        elif any(k in t_lower for k in ["robot", "drone", "arduino", "sensor", "pid", "embedded", "iot", "solar", "vehicle", "control"]):
-            ku_code = "CS2023-SPD & SE (Robotics, Cyber-Physical & Embedded Engineering)"
-        else:
-            ku_code = "CS2023-SDF & SE (Software Engineering & STEM Foundations)"
 
-        import re
-        words = [
-            w for w in re.findall(r"[a-zA-Z0-9_-]{3,}", t_lower)
-            if w not in {"introduction", "using", "focusing", "with", "from", "into", "that", "this", "for", "and", "the", "how", "design", "designing"}
-        ]
-        custom_keywords = list(dict.fromkeys(words))[:8] or ["architecture", "implementation", "verification"]
+def _has_any_term(text_lower: str, terms: List[str]) -> bool:
+    """Matches STEM keywords with word boundaries to prevent substring collisions (e.g., 'kaRNAugh' != 'rna')."""
+    for term in terms:
+        if re.search(r"\b" + re.escape(term.strip()), text_lower):
+            return True
+    return False
 
-        base_res = {
-            "ku_code": ku_code,
-            "ku_title": f"ACM/IEEE CS2023 Structured Curriculum Unit: {topic}",
-            "course_outline_weeks": [
-                f"Unit 1: Foundational Concepts, Architecture & Theoretical Principles of {topic}",
-                f"Unit 2: Core Syntax, Formal Rules & Mathematical/Algorithmic Mechanics of {topic}",
-                f"Unit 3: Guided Practical Implementation & Modular Engineering for {topic}",
-                f"Unit 4: Edge Cases, Performance Optimization & Reliability Constraints in {topic}",
-                f"Unit 5: Real-World Industry Problem-Solving & Diagnostic Verification of {topic}"
+
+def _resolve_stem_domain_standard(topic: str) -> Dict[str, Any]:
+    """
+    Maps any STEM topic without a specified exam syllabus to its own discipline's authoritative
+    standard & references (zero ACM/IEEE CS2023 leakage into Chemistry, Biology, Physics, Math, etc.).
+    """
+    t = (topic or "").lower()
+
+    # 1. Chemistry
+    if _has_any_term(t, [
+        "chemistry", "chemical", "stoichiometry", "thermodynamic", "enthalpy", "entropy", "gibbs",
+        "acid", "bases", "alkali", "salt", "titration", "alkane", "alkene", "organic", "inorganic",
+        "periodic table", "covalent", "ionic", "electrochemistry", "mole", "moles", "molarity",
+        "redox", "polymer", "equilibrium", "reaction rate", "kinetics", "atomic structure", "bonding"
+    ]):
+        return {
+            "discipline_label": "Chemistry (IUPAC & Royal Society of Chemistry Standards)",
+            "ku_code": "STEM-CHEM (Chemistry & Molecular Sciences)",
+            "standard_ref": "IUPAC Compendium of Chemical Terminology (Gold Book) & Royal Society of Chemistry (RSC) Education Framework",
+            "outline": [
+                f"Unit 1: Core Atomic/Molecular Principles & Nomenclature in {topic}",
+                f"Unit 2: Chemical Equations, Stoichiometric Relationships & Governing Laws of {topic}",
+                f"Unit 3: Guided Practical Chemistry Investigation, Apparatus & Safety Procedures for {topic}",
+                f"Unit 4: Quantitative Analysis, Limiting Factors & Experimental Error in {topic}",
+                f"Unit 5: Applied Industrial/Environmental Problem-Solving & Diagnostic Mastery of {topic}"
             ],
-            "expected_syllabus_keywords": custom_keywords,
-            "cs2023_learning_outcomes": [
+            "learning_outcomes": [
+                f"LO1 (Understand): Explain the governing chemical principles, balanced equations, and IUPAC conventions of {topic}.",
+                f"LO2 (Apply): Perform a safe, step-by-step practical experiment or quantitative calculation applying {topic}.",
+                f"LO3 (Analyze & Evaluate): Interpret empirical observations, diagnose experimental anomalies, and solve unfamiliar problems in {topic}."
+            ],
+            "citations": [
+                Citation(
+                    title="IUPAC Compendium of Chemical Terminology (The Gold Book) — Standardized Chemical Definitions",
+                    url="https://goldbook.iupac.org/",
+                    snippet=f"International Union of Pure and Applied Chemistry authoritative terminology, symbols, and nomenclature standards governing {topic}."
+                ),
+                Citation(
+                    title="Royal Society of Chemistry (RSC) Education — Chemistry Curriculum & Practical Lab Guidelines",
+                    url="https://edu.rsc.org/",
+                    snippet=f"Peer-reviewed chemistry education standards covering conceptual progression, laboratory safety, and experimental techniques for {topic}."
+                ),
+                Citation(
+                    title="OpenStax Chemistry 2e — Peer-Reviewed Textbook Reference",
+                    url="https://openstax.org/details/books/chemistry-2e",
+                    snippet=f"Openly peer-reviewed academic chemistry textbook providing worked stoichiometry, molecular models, and conceptual checks for {topic}."
+                ),
+            ]
+        }
+
+    # 2. Biology & Life Sciences
+    if _has_any_term(t, [
+        "biology", "genetics", "mendelian", "punnett", "cell", "cellular", "dna", "rna",
+        "mitosis", "meiosis", "ecology", "evolution", "enzyme", "photosynthesis", "respiration",
+        "anatomy", "physiology", "microbiology", "crispr", "chromosome", "inheritance", "protein synthesis",
+        "osmosis", "diffusion", "ecosystem", "taxonomy"
+    ]):
+        return {
+            "discipline_label": "Biology & Life Sciences (AAAS Vision and Change & OpenStax)",
+            "ku_code": "STEM-BIO (Biological & Life Sciences)",
+            "standard_ref": "AAAS Vision and Change in Biology Education & OpenStax Biology 2e",
+            "outline": [
+                f"Unit 1: Cellular/Molecular Foundations & Biological Terminology of {topic}",
+                f"Unit 2: Core Mechanisms, Pathways & Quantitative Models in {topic}",
+                f"Unit 3: Guided Biological Investigation, Microscopy/Data Lab & Controls for {topic}",
+                f"Unit 4: Variation, Regulation & Experimental Edge Cases in {topic}",
+                f"Unit 5: Real-World Biomedical/Ecological Case Study & Diagnostic Evaluation of {topic}"
+            ],
+            "learning_outcomes": [
+                f"LO1 (Understand): Describe the biological structures, mechanisms, and causal pathways underlying {topic}.",
+                f"LO2 (Apply): Execute a controlled investigation, genetic cross, or empirical data analysis for {topic}.",
+                f"LO3 (Analyze & Evaluate): Predict physiological or ecological outcomes under altered conditions in {topic}."
+            ],
+            "citations": [
+                Citation(
+                    title="OpenStax Biology 2e — Peer-Reviewed Life Sciences Curriculum Reference",
+                    url="https://openstax.org/details/books/biology-2e",
+                    snippet=f"Peer-reviewed foundational biology reference establishing core mechanisms, terminology, and experimental frameworks for {topic}."
+                ),
+                Citation(
+                    title="AAAS Vision and Change in Undergraduate Biology Education — Core Concepts & Competencies",
+                    url="https://www.aaas.org/",
+                    snippet=f"Establishes evidence-based biological inquiry, quantitative reasoning, and systems-level competencies for {topic}."
+                ),
+            ]
+        }
+
+    # 3. Physics
+    if _has_any_term(t, [
+        "physics", "mechanics", "newton", "kinematics", "dynamics", "electromagnetism", "optics",
+        "wave", "quantum", "relativity", "nuclear", "electricity", "magnetism", "momentum",
+        "projectile", "force", "work-energy", "gravity", "gravitation", "capacitor", "refraction"
+    ]):
+        return {
+            "discipline_label": "Physics (Institute of Physics & OpenStax University Physics)",
+            "ku_code": "STEM-PHYS (Physics & Physical Sciences)",
+            "standard_ref": "Institute of Physics (IOP) Education Standards & OpenStax University Physics",
+            "outline": [
+                f"Unit 1: Physical Quantities, SI Units & Conceptual Laws Governing {topic}",
+                f"Unit 2: Mathematical Formulations, Free-Body/Vector Diagrams & Derivations in {topic}",
+                f"Unit 3: Guided Experimental Measurement, Uncertainty & Verification Lab for {topic}",
+                f"Unit 4: Non-Ideal Effects, Boundary Conditions & Conservation Limits in {topic}",
+                f"Unit 5: Applied Engineering/Astrophysical Problem-Solving & Diagnostic Mastery of {topic}"
+            ],
+            "learning_outcomes": [
+                f"LO1 (Understand): State the physical laws, SI unit relationships, and conservation principles governing {topic}.",
+                f"LO2 (Apply): Solve quantitative problems and conduct a controlled experimental verification for {topic}.",
+                f"LO3 (Analyze & Evaluate): Quantify measurement uncertainty and resolve multi-step physical scenarios in {topic}."
+            ],
+            "citations": [
+                Citation(
+                    title="OpenStax University Physics — Peer-Reviewed Physics Curriculum Reference",
+                    url="https://openstax.org/details/books/university-physics-volume-1",
+                    snippet=f"Peer-reviewed physics reference detailing SI formalism, analytical derivations, and worked applications for {topic}."
+                ),
+                Citation(
+                    title="Institute of Physics (IOP) — Physics Curriculum & Experimental Inquiry Standards",
+                    url="https://www.iop.org/education",
+                    snippet=f"Authoritative physics education guidelines emphasizing mathematical modeling, error analysis, and laboratory verification for {topic}."
+                ),
+            ]
+        }
+
+    # 4. Mathematics
+    if _has_any_term(t, [
+        "mathematics", "maths", "math", "calculus", "linear algebra", "matrix", "matrices",
+        "eigenvalue", "determinant", "trigonometry", "probability", "statistics", "differential equation",
+        "discrete math", "geometry", "number theory", "integral", "derivative", "vector space"
+    ]):
+        return {
+            "discipline_label": "Mathematics (AMS / MAA Curriculum Guide & OpenStax)",
+            "ku_code": "STEM-MATH (Pure & Applied Mathematics)",
+            "standard_ref": "Mathematical Association of America (MAA) CUPM Curriculum Guide & OpenStax Mathematics",
+            "outline": [
+                f"Unit 1: Axioms, Definitions & Formal Notation of {topic}",
+                f"Unit 2: Core Theorems, Proof Techniques & Algebraic/Analytical Operations in {topic}",
+                f"Unit 3: Guided Worked Computations & Numerical Verification Lab for {topic}",
+                f"Unit 4: Special Cases, Convergence/Invertibility Conditions & Counterexamples in {topic}",
+                f"Unit 5: Applied Quantitative Modeling Problem & Diagnostic Mastery of {topic}"
+            ],
+            "learning_outcomes": [
+                f"LO1 (Understand): Define the formal notation, axioms, and theorems underlying {topic}.",
+                f"LO2 (Apply): Compute accurate analytical solutions and verify results step-by-step in {topic}.",
+                f"LO3 (Analyze & Evaluate): Construct proofs/justifications and model real-world quantitative problems using {topic}."
+            ],
+            "citations": [
+                Citation(
+                    title="Mathematical Association of America (MAA) — CUPM Curriculum Guide to Majors in the Mathematical Sciences",
+                    url="https://www.maa.org/",
+                    snippet=f"Authoritative mathematics education framework specifying formal rigor, proof reasoning, and applied modeling for {topic}."
+                ),
+                Citation(
+                    title="OpenStax Mathematics Series — Peer-Reviewed Academic Reference",
+                    url="https://openstax.org/subjects/math",
+                    snippet=f"Peer-reviewed mathematical definitions, theorem proofs, and progressive worked exercises covering {topic}."
+                ),
+            ]
+        }
+
+    # 5. Electrical & Electronic Engineering
+    if _has_any_term(t, [
+        "circuit", "digital logic", "boolean", "karnaugh", "flip-flop", "microcontroller",
+        "arduino", "signal processing", "transistor", "op-amp", "voltage", "resistor",
+        "fpga", "vhdl", "verilog", "embedded", "sensor", "pid", "control system"
+    ]):
+        return {
+            "discipline_label": "Electrical & Electronic Engineering (IEEE & ABET)",
+            "ku_code": "STEM-EE (Electrical & Electronic Engineering)",
+            "standard_ref": "IEEE Educational Activities & ABET Electrical Engineering Program Criteria",
+            "outline": [
+                f"Unit 1: Fundamental Electrical/Logical Principles & Signal Representation in {topic}",
+                f"Unit 2: Formal Circuit Laws, Boolean/Transfer Equations & Design Rules for {topic}",
+                f"Unit 3: Guided Benchtop / Simulation Lab & Timing/Measurement Verification for {topic}",
+                f"Unit 4: Noise, Timing Hazards, Power Budgets & Fault Tolerance in {topic}",
+                f"Unit 5: Real-World Hardware System Design Challenge & Diagnostic Mastery of {topic}"
+            ],
+            "learning_outcomes": [
+                f"LO1 (Understand): Explain the electrical laws, logical invariants, and system schematics governing {topic}.",
+                f"LO2 (Apply): Design, simulate, or wire a verified working prototype applying {topic}.",
+                f"LO3 (Analyze & Evaluate): Debug signal/timing anomalies and optimize hardware constraints in {topic}."
+            ],
+            "citations": [
+                Citation(
+                    title="IEEE Educational Activities — Electrical & Electronic Engineering Curriculum Standards",
+                    url="https://www.ieee.org/education/",
+                    snippet=f"Global electrical engineering standards covering circuit/logic rigor, instrumentation, and design verification for {topic}."
+                ),
+                Citation(
+                    title="ABET Criteria for Accrediting Engineering Programs (Electrical & Computer Engineering)",
+                    url="https://www.abet.org/",
+                    snippet=f"Defines engineering design, experimentation, and analytical problem-solving outcomes for {topic}."
+                ),
+            ]
+        }
+
+    # 6. Mechanical / Materials / Civil / Maker Engineering
+    if _has_any_term(t, [
+        "statics", "free-body", "rigid bod", "fluid mechanics", "solid mechanics", "cad",
+        "material", "heat transfer", "robot", "drone", "solar", "vehicle", "diy", "recycle",
+        "aerodynamic", "structural", "beam", "truss", "stress", "strain", "mechanical"
+    ]):
+        return {
+            "discipline_label": "Mechanical & Applied Engineering (ASME & ABET)",
+            "ku_code": "STEM-ME (Mechanical, Materials & Applied Engineering)",
+            "standard_ref": "ASME Engineering Standards & ABET Mechanical Engineering Program Criteria",
+            "outline": [
+                f"Unit 1: Physical Principles, Free-Body/System Modeling & Design Constraints of {topic}",
+                f"Unit 2: Governing Equations, Material Properties & Equilibrium/Conservation Rules for {topic}",
+                f"Unit 3: Guided Physical Build / Engineering Lab & Prototype Testing for {topic}",
+                f"Unit 4: Safety Factors, Tolerance Analysis & Failure Modes in {topic}",
+                f"Unit 5: Applied Engineering Design Optimization Challenge & Diagnostic Mastery of {topic}"
+            ],
+            "learning_outcomes": [
+                f"LO1 (Understand): Formulate the mechanical principles, diagrams, and governing equations of {topic}.",
+                f"LO2 (Apply): Build, model, or test a structured engineering prototype applying {topic}.",
+                f"LO3 (Analyze & Evaluate): Evaluate load limits, safety margins, and design trade-offs in {topic}."
+            ],
+            "citations": [
+                Citation(
+                    title="ASME (American Society of Mechanical Engineers) — Engineering Design & Education Standards",
+                    url="https://www.asme.org/",
+                    snippet=f"Authoritative mechanical engineering standards governing structural analysis, materials, and design verification for {topic}."
+                ),
+                Citation(
+                    title="ABET Criteria for Accrediting Engineering Programs (Mechanical Engineering)",
+                    url="https://www.abet.org/",
+                    snippet=f"Establishes quantitative modeling, hands-on experimentation, and safety-factor outcomes for {topic}."
+                ),
+            ]
+        }
+
+    # 7. Computer Science, Software Engineering, AI & Cybersecurity (ACM/IEEE CS2023)
+    if _has_any_term(t, [
+        "python", "java", "c++", "javascript", "typescript", "programming", "software", "algorithm",
+        "data structure", "oop", "object-oriented", "ai", "machine learning", "deep learning",
+        "neural", "nlp", "llm", "rag", "sql", "database", "normalization", "nosql", "postgres",
+        "security", "cyber", "cryptography", "rsa", "encryption", "jwt", "owasp",
+        "network", "http", "rest", "api", "tcp", "cloud", "distributed", "raft", "consensus",
+        "docker", "blockchain", "compiler", "operating system", "concurrency", "web"
+    ]):
+        if any(k in t for k in ["ai", "machine learning", "neural", "deep learning", "rag", "llm", "nlp", "vision"]):
+            ku_code = "CS2023-AI (Artificial Intelligence & Machine Learning)"
+        elif any(k in t for k in ["sql", "database", "relational", "normalization", "nosql", "query", "postgres"]):
+            ku_code = "CS2023-DM (Data Management & Database Systems)"
+        elif any(k in t for k in ["security", "cyber", "encryption", "cryptography", "rsa", "jwt", "auth", "owasp", "firewall"]):
+            ku_code = "CS2023-SEC (Cybersecurity & Information Assurance)"
+        elif any(k in t for k in ["network", "http", "rest", "api", "tcp", "cloud", "distributed", "raft", "consensus", "docker", "blockchain"]):
+            ku_code = "CS2023-NC & SPD (Networking, Web & Distributed Platforms)"
+        else:
+            ku_code = "CS2023-SDF & SE (Software Development Fundamentals)"
+        return {
+            "discipline_label": PRIMARY_TECHNICAL_DOMAIN["discipline"],
+            "ku_code": ku_code,
+            "standard_ref": PRIMARY_TECHNICAL_DOMAIN["standard_reference"],
+            "outline": [
+                f"Unit 1: Foundational Concepts, Architecture & Theoretical Principles of {topic}",
+                f"Unit 2: Core Syntax, Formal Rules & Algorithmic Mechanics of {topic}",
+                f"Unit 3: Guided Practical Implementation & Modular Software Engineering for {topic}",
+                f"Unit 4: Edge Cases, Performance Optimization & Reliability Constraints in {topic}",
+                f"Unit 5: Real-World Engineering Problem-Solving & Diagnostic Verification of {topic}"
+            ],
+            "learning_outcomes": [
                 f"LO1 (Understand): Explain the foundational theoretical principles and system architecture of {topic}.",
                 f"LO2 (Apply): Implement a functional, step-by-step hands-on project applying the core rules of {topic}.",
                 f"LO3 (Analyze & Evaluate): Diagnose complex engineering trade-offs and solve unguided challenges in {topic}."
@@ -584,14 +834,116 @@ def get_curriculum_resource(topic: str, target_complexity: Optional[str] = None)
                 Citation(
                     title=f"IEEE Xplore & ACM Digital Library — Peer-Reviewed Technical Standards for {topic}",
                     url="https://dl.acm.org/",
-                    snippet=f"Authoritative engineering reference establishing formal design rules, implementation patterns, and verification criteria for {topic}."
+                    snippet=f"Authoritative computing reference establishing formal design rules, implementation patterns, and verification criteria for {topic}."
                 ),
-                Citation(
-                    title="Bloom's Revised Taxonomy for STEM Instructional Design (Olaniyan et al., 2025)",
-                    url="https://doi.org/10.3390/computers14110494",
-                    snippet="Enforces progressive cognitive scaffolding from foundational theory (Understand) to practical application (Apply) and unguided problem solving (Analyze)."
-                )
             ]
+        }
+
+    # 8. General STEM Fallback
+    return {
+        "discipline_label": "Interdisciplinary STEM (ABET & NGSS Framework)",
+        "ku_code": "STEM-CORE (Interdisciplinary STEM Foundations)",
+        "standard_ref": "ABET STEM Criteria & Next Generation Science Standards (NGSS)",
+        "outline": [
+            f"Unit 1: Foundational Concepts, Terminology & Core Models of {topic}",
+            f"Unit 2: Governing Laws, Formal Rules & Quantitative Relationships in {topic}",
+            f"Unit 3: Guided Practical Experiment / Applied Investigation for {topic}",
+            f"Unit 4: Boundary Conditions, Error Analysis & System Constraints in {topic}",
+            f"Unit 5: Real-World Applied Problem-Solving & Diagnostic Assessment of {topic}"
+        ],
+        "learning_outcomes": [
+            f"LO1 (Understand): Explain the core scientific/technical principles and formal rules of {topic}.",
+            f"LO2 (Apply): Execute a structured hands-on investigation or technical task applying {topic}.",
+            f"LO3 (Analyze & Evaluate): Diagnose real-world scenarios and justify evidence-based solutions in {topic}."
+        ],
+        "citations": [
+            Citation(
+                title="Next Generation Science Standards (NGSS) & ABET STEM Core Framework",
+                url="https://www.nextgenscience.org/",
+                snippet=f"Interdisciplinary STEM curriculum standard grounding conceptual progression, inquiry-based labs, and applied reasoning for {topic}."
+            ),
+        ]
+    }
+
+
+def get_curriculum_resource(
+    topic: str,
+    target_complexity: Optional[str] = None,
+    custom_outline: str = ""
+) -> Dict[str, Any]:
+    """
+    Syllabus-First & Domain-Matched STEM Curriculum Resolver (v1.1.7):
+      - Priority 1: If the educator specifies a recognized syllabus (e.g., IGCSE Chemistry, A-Level Physics,
+        IB Biology, AP Calculus, SPM) or provides an uploaded syllabus outline, aligns strictly to that syllabus.
+      - Priority 2: Otherwise, routes automatically to the topic's own STEM discipline standard
+        (IUPAC/RSC Chemistry, OpenStax/AAAS Biology, IOP Physics, MAA Math, IEEE EE, ASME ME, or ACM/IEEE CS2023).
+      - Applies Bruner's Spiral Curriculum (up-scaffolding) or Vygotsky's ZPD Bridging (down-scaffolding)
+        when target_complexity contradicts the topic's canonical tier.
+    """
+    t_lower = (topic or "").lower()
+    specified_syllabus = _detect_specified_syllabus(topic, custom_outline)
+
+    if not specified_syllabus and any(k in t_lower for k in ["oop", "object-oriented", "object oriented", "encapsulation", "polymorphism", "inheritance"]):
+        base_res = dict(ACM_IEEE_CURRICULUM_BANK["oop"])
+        base_res["discipline_label"] = PRIMARY_TECHNICAL_DOMAIN["discipline"]
+        base_res["standard_ref"] = PRIMARY_TECHNICAL_DOMAIN["standard_reference"]
+        base_res["specified_syllabus"] = None
+        base_res["citations"] = list(ACM_IEEE_CURRICULUM_BANK["oop"]["citations"])
+        base_res["course_outline_weeks"] = list(ACM_IEEE_CURRICULUM_BANK["oop"]["course_outline_weeks"])
+    elif not specified_syllabus and any(k in t_lower for k in ["data structure", "stack", "queue", "linked list", "hash table", "binary search tree", "big-o"]):
+        base_res = dict(ACM_IEEE_CURRICULUM_BANK["data_structures"])
+        base_res["discipline_label"] = PRIMARY_TECHNICAL_DOMAIN["discipline"]
+        base_res["standard_ref"] = PRIMARY_TECHNICAL_DOMAIN["standard_reference"]
+        base_res["specified_syllabus"] = None
+        base_res["citations"] = list(ACM_IEEE_CURRICULUM_BANK["data_structures"]["citations"])
+        base_res["course_outline_weeks"] = list(ACM_IEEE_CURRICULUM_BANK["data_structures"]["course_outline_weeks"])
+    else:
+        domain_std = _resolve_stem_domain_standard(topic)
+        words = [
+            w for w in re.findall(r"[a-zA-Z0-9_-]{3,}", t_lower)
+            if w not in {"introduction", "using", "focusing", "with", "from", "into", "that", "this", "for", "and", "the", "how", "design", "designing"}
+        ]
+        custom_keywords = list(dict.fromkeys(words))[:8] or ["principles", "application", "verification"]
+
+        bloom_citation = Citation(
+            title="Bloom's Revised Taxonomy for STEM Instructional Design (Olaniyan et al., 2025)",
+            url="https://doi.org/10.3390/computers14110494",
+            snippet="Enforces progressive cognitive scaffolding from foundational theory (Understand) to practical application (Apply) and unguided problem solving (Analyze)."
+        )
+
+        citations_list: List[Citation] = list(domain_std["citations"])
+        discipline_label = domain_std["discipline_label"]
+        standard_ref = domain_std["standard_ref"]
+        ku_code = domain_std["ku_code"]
+        ku_title = f"Structured Curriculum Unit: {topic}"
+
+        if specified_syllabus:
+            syl_name = specified_syllabus["syllabus_name"]
+            discipline_label = f"{syl_name} — {domain_std['discipline_label']}"
+            standard_ref = f"{syl_name} ({specified_syllabus['syllabus_url']})"
+            ku_code = f"SYLLABUS-ALIGNED ({syl_name})"
+            ku_title = f"{syl_name} Unit: {topic}"
+            citations_list.insert(
+                0,
+                Citation(
+                    title=f"{syl_name} — Official Curriculum Specification for {topic}",
+                    url=specified_syllabus["syllabus_url"],
+                    snippet=specified_syllabus["syllabus_directive"]
+                )
+            )
+
+        citations_list.append(bloom_citation)
+
+        base_res = {
+            "discipline_label": discipline_label,
+            "standard_ref": standard_ref,
+            "specified_syllabus": specified_syllabus,
+            "ku_code": ku_code,
+            "ku_title": ku_title,
+            "course_outline_weeks": list(domain_std["outline"]),
+            "expected_syllabus_keywords": custom_keywords,
+            "cs2023_learning_outcomes": list(domain_std["learning_outcomes"]),
+            "citations": citations_list
         }
 
     if target_complexity:
@@ -612,11 +964,11 @@ def build_prompt_resource_block(
     target_complexity: Optional[str] = None
 ) -> str:
     """
-    Constructs the comprehensive Authoritative Resource & Course Outline prompt block
-    mandated by Supervisor Comments #2, #3, #4, and #5, including 4-Framework Spiral/ZPD
-    Pedagogical Reframing when a Topic-to-Complexity contradiction is detected.
+    Constructs the authoritative Curriculum & Syllabus Resource prompt block:
+      - Follows the educator's specified exam syllabus or uploaded outline strictly when provided.
+      - Otherwise grounds the module in its own STEM discipline's authoritative standard.
     """
-    res = get_curriculum_resource(topic, target_complexity=target_complexity)
+    res = get_curriculum_resource(topic, target_complexity=target_complexity, custom_outline=custom_outline)
     outline_lines = "\n".join(f"  - {item}" for item in res["course_outline_weeks"])
     lo_lines = "\n".join(f"  - {lo}" for lo in res["cs2023_learning_outcomes"])
     citation_lines = "\n".join(
@@ -624,19 +976,38 @@ def build_prompt_resource_block(
         for i, c in enumerate(res["citations"])
     )
     keywords_str = ", ".join(res["expected_syllabus_keywords"])
+    disc_label = res.get("discipline_label") or PRIMARY_TECHNICAL_DOMAIN["discipline"]
+    std_ref = res.get("standard_ref") or PRIMARY_TECHNICAL_DOMAIN["standard_reference"]
+    specified_syl = res.get("specified_syllabus")
 
     block = (
         "====================================================================\n"
         "RECOGNIZED AUTHORITATIVE CURRICULUM & COURSE OUTLINE RESOURCES\n"
         "====================================================================\n"
-        f"Technical Domain: {PRIMARY_TECHNICAL_DOMAIN['discipline']}\n"
-        f"ACM/IEEE Knowledge Unit: {res['ku_code']} — {res['ku_title']}\n"
-        f"Primary Standard: {PRIMARY_TECHNICAL_DOMAIN['standard_reference']}\n\n"
-        "1. MANDATED COURSE OUTLINE & SYLLABUS SEQUENCE:\n"
+        f"Detected Discipline / Framework: {disc_label}\n"
+        f"Curriculum Unit: {res['ku_code']} — {res['ku_title']}\n"
+        f"Primary Authoritative Standard: {std_ref}\n\n"
+    )
+    if specified_syl:
+        block += (
+            f"STRICT SYLLABUS ADHERENCE DIRECTIVE ({specified_syl['syllabus_name']}):\n"
+            f"  {specified_syl['syllabus_directive']}\n"
+            f"  Ensure all theory explanations, practical labs/experiments, problem scenarios, and quiz questions "
+            f"strictly match {specified_syl['syllabus_name']} scope and terminology — do NOT substitute unrelated Computer Science standards.\n\n"
+        )
+    elif custom_outline and custom_outline.strip():
+        block += (
+            "STRICT EDUCATOR SYLLABUS DIRECTIVE:\n"
+            "  The educator provided a specific Course Outline / Syllabus below. Follow their exact unit sequence, "
+            "topics, and scope faithfully.\n\n"
+        )
+
+    block += (
+        "1. RECOMMENDED COURSE OUTLINE & SYLLABUS SEQUENCE:\n"
         f"{outline_lines}\n\n"
-        "2. ACM/IEEE CS2023 COGNITIVE LEARNING OUTCOMES:\n"
+        "2. COGNITIVE LEARNING OUTCOMES (BLOOM'S REVISED TAXONOMY):\n"
         f"{lo_lines}\n\n"
-        "3. CORE TECHNICAL CONCEPTS & KEYWORDS TO COVER FOR COMPREHENSIVENESS:\n"
+        "3. CORE DOMAIN CONCEPTS & KEYWORDS TO COVER:\n"
         f"  {keywords_str}\n\n"
         "4. AUTHORITATIVE REFERENCE SOURCES (MUST BE CITED IN MODULE OUTPUT):\n"
         f"{citation_lines}\n"
@@ -648,6 +1019,6 @@ def build_prompt_resource_block(
             f"{alignment['reframing_directive']}\n"
         )
     if custom_outline and custom_outline.strip():
-        block += f"\n6. EDUCATOR UPLOADED SYLLABUS / ADDITIONAL NOTES:\n{custom_outline.strip()}\n"
+        block += f"\n6. EDUCATOR UPLOADED SYLLABUS / ADDITIONAL NOTES (HIGHEST PRIORITY):\n{custom_outline.strip()}\n"
     block += "====================================================================\n"
     return block
