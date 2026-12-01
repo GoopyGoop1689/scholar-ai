@@ -7,6 +7,19 @@ This document tracks **every code or structural change** across the **Scholar.AI
 
 ---
 
+## 📦 Version `v1.1.1` — PostgreSQL (`psycopg` v3) & Dialect-Agnostic Migration Fix for Render + Neon Cloud Deployment
+- **Backlog Archive**: [`version_backlog/v1.1.1_postgresql_psycopg_and_portable_migration_fix/`](file:///C:/Users/goowe/.gemini/antigravity/scratch/scholar-ai/version_backlog/v1.1.1_postgresql_psycopg_and_portable_migration_fix)
+- **Previous Versions Preserved**: `requirements.txt` & `database.py` in [`v1.1.0`](file:///C:/Users/goowe/.gemini/antigravity/scratch/scholar-ai/version_backlog/v1.1.0_production_cloud_deployment_package).
+- **Summary**: Fixed Render + Neon PostgreSQL deployment startup: added `psycopg[binary]>=3.2.0` alongside `psycopg2-binary` in `backend/requirements.txt` so `postgresql+psycopg://` Neon connection strings work natively, stripped stray quotes on `DATABASE_URL`, and replaced SQLite-specific `PRAGMA table_info(courses)` in `init_db()` with SQLAlchemy's dialect-agnostic `inspect(engine).get_columns("courses")` so migrations run cleanly on both PostgreSQL and SQLite.
+
+### Modified & Added Files in `v1.1.1`:
+| File Path | Action | Change Description | Backlog Snapshot |
+| :--- | :---: | :--- | :--- |
+| [`backend/requirements.txt`](file:///C:/Users/goowe/.gemini/antigravity/scratch/scholar-ai/backend/requirements.txt) | **Modified** | Added `psycopg[binary]>=3.2.0` alongside `psycopg2-binary>=2.9.9` for full PostgreSQL v2 & v3 driver support. | [`v1.1.1/requirements.txt`](file:///C:/Users/goowe/.gemini/antigravity/scratch/scholar-ai/version_backlog/v1.1.1_postgresql_psycopg_and_portable_migration_fix/backend/requirements.txt) |
+| [`backend/app/core/database.py`](file:///C:/Users/goowe/.gemini/antigravity/scratch/scholar-ai/backend/app/core/database.py) | **Modified** | Replaced SQLite-only `PRAGMA table_info` with portable `sqlalchemy.inspect(engine).get_columns("courses")` and stripped stray quotes from `DATABASE_URL`. | [`v1.1.1/database.py`](file:///C:/Users/goowe/.gemini/antigravity/scratch/scholar-ai/version_backlog/v1.1.1_postgresql_psycopg_and_portable_migration_fix/backend/app/core/database.py) |
+
+---
+
 ## 📦 Version `v1.1.0` — Production Cloud & HTTPS Deployment Package (`Docker`, `Render`, `Railway`, `Cloud Run`, GitHub CI & Security Headers)
 - **Backlog Archive**: [`version_backlog/v1.1.0_production_cloud_deployment_package/`](file:///C:/Users/goowe/.gemini/antigravity/scratch/scholar-ai/version_backlog/v1.1.0_production_cloud_deployment_package)
 - **Previous Versions Preserved**: `config.py`, `database.py`, `main.py`, & `requirements.txt` in [`v1.0.6`](file:///C:/Users/goowe/.gemini/antigravity/scratch/scholar-ai/version_backlog/v1.0.6_auth_hardening_safe_fallback_version_history_and_course_export); `test_frontend_dashboard.py` in [`v1.0.9`](file:///C:/Users/goowe/.gemini/antigravity/scratch/scholar-ai/version_backlog/v1.0.9_community_topic_previews_and_generation_countdown).

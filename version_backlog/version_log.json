@@ -674,5 +674,19 @@
       "Created Dockerfile, render.yaml, railway.json, Procfile, .gitignore, backend/.env.example, GitHub Actions CI, and DEPLOYMENT.md.",
       "Verified all 29/29 automated tests pass."
     ]
+  },
+  {
+    "version": "v1.1.1",
+    "folder": "version_backlog/v1.1.1_postgresql_psycopg_and_portable_migration_fix",
+    "timestamp": "2026-12-01 15:08:10",
+    "summary": "Added psycopg[binary] v3 driver alongside psycopg2-binary and replaced SQLite-only PRAGMA with dialect-agnostic SQLAlchemy inspect() for Neon/Render PostgreSQL compatibility.",
+    "changed_files": [
+      "backend/requirements.txt",
+      "backend/app/core/database.py"
+    ],
+    "details": [
+      "Added psycopg[binary]>=3.2.0 to backend/requirements.txt.",
+      "Replaced PRAGMA table_info with sqlalchemy.inspect(engine).get_columns(courses) and stripped stray quotes from DATABASE_URL."
+    ]
   }
 ]

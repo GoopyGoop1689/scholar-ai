@@ -1,12 +1,12 @@
 import hashlib
 import os
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.orm import sessionmaker, Session
 from app.core.config import settings
 from app.models.entities import Base, User
 
-# Normalize cloud PostgreSQL URLs (Render/Railway may inject 'postgres://') and ensure SQLite parent dirs exist
-_db_url = (settings.DATABASE_URL or "sqlite:///./scholar_ai.db").strip()
+# Normalize cloud PostgreSQL URLs (Render/Neon/Railway may inject 'postgres://' or wrap in quotes)
+_db_url = (settings.DATABASE_URL or "sqlite:///./scholar_ai.db").strip().strip("'\"")
 if _db_url.startswith("postgres://"):
     _db_url = _db_url.replace("postgres://", "postgresql://", 1)
 
@@ -56,13 +56,12 @@ def init_db():
     """
     Base.metadata.create_all(bind=engine)
 
-    # Idempotent migration for existing SQLite databases: add courses.source_type ('self_made' vs 'community_saved')
-    with engine.connect() as conn:
-        cols = [row[1] for row in conn.execute(text("PRAGMA table_info(courses)")).fetchall()]
-        if "source_type" not in cols:
+    # Dialect-agnostic migration (works on both SQLite and PostgreSQL): ensure courses.source_type exists
+    cols = [c["name"] for c in inspect(engine).get_columns("courses")]
+    if "source_type" not in cols:
+        with engine.begin() as conn:
             conn.execute(text("ALTER TABLE courses ADD COLUMN source_type VARCHAR(30) DEFAULT 'self_made'"))
             conn.execute(text("UPDATE courses SET source_type = 'community_saved' WHERE course_title LIKE '%(Cloned Copy)%'"))
-            conn.commit()
 
     seed_accounts = [
         ("Goo Wen Zhan (Lead Educator)", "wen.zhan@scholar.ai", "scholar123"),
