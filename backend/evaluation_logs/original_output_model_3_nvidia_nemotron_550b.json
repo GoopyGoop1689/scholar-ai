@@ -1,0 +1,316 @@
+{
+  "prototype_version": "v0.2 (ACM/IEEE CS2023 + Course Outline Resourced + Schema-Enforced)",
+  "file_id": "model_3_nvidia_nemotron_550b",
+  "model_label": "NVIDIA Nemotron 3 Ultra 550B (OpenRouter)",
+  "model_id": "nvidia/nemotron-3-ultra-550b-a55b:free",
+  "architecture_note": "NVIDIA 550B Total / 55B Active Ultra Mixture-of-Experts Model",
+  "provider_used": "OpenRouter Free Tier",
+  "validator_model_used": "gemini-3.1-flash-lite-preview",
+  "peer_validation_report": {
+    "auditor_provider": "Google Gemini Free Tier (Peer Auditor)",
+    "auditor_model": "gemini-3.1-flash-lite-preview",
+    "prerequisite_consistency_passed": true,
+    "factual_and_quiz_accuracy_passed": true,
+    "blooms_taxonomy_alignment_passed": true,
+    "confidence_score": 5.0,
+    "critique_notes": [
+      "The module is technically sound and aligns well with CS2023 standards for OOP.",
+      "The progression from theory to practical application and the final problem-solving challenge effectively maps to Bloom's taxonomy levels (Understand -> Apply -> Analyze/Evaluate).",
+      "The quiz questions are accurate and reinforce the core concepts presented in the theory section."
+    ]
+  },
+  "latency_seconds": 169.7,
+  "retry_count": 0,
+  "validation_passed": true,
+  "system_prompt_excerpt": "You are an expert AI Learning Engineer specializing in Computer Science curriculum development aligned with the ACM/IEEE-CS/AAAI Computer Science Curricula 2023 (CS2023).\nYour task is to ingest the provided Course Outline, ACM/IEEE Knowledge Units, and Recognized Authoritative Resources, and synthesize a comprehensive, sequential 4-tier learning module:\n  - Tier 1 (Theory): Thorough conceptual explanation, syntax rules, and slide breakdown notes covering all units in the Course Outline.\n  - Tier 2 (Practical Application): Step-by-step hands-on coding lab implementing the Theory concepts.\n  - Tier 3 (Problem-Solving Scenario): Realistic unguided software engineering challenge with hints and evaluation criteria.\n  - Tier 4 (Mini-Assessment): 3 to 5 diagnostic questions (multiple_choice or fi... [Full Schema Attached]",
+  "user_prompt_with_resources": "Target Topic: Introduction to Object-Oriented Programming (OOP) using Python, focusing on Classes, Objects, Encapsulation, Inheritance, and Polymorphism\nTarget Complexity Level: Foundational\n\nALL MANDATED RESOURCES & COURSE OUTLINE TO INCORPORATE:\n====================================================================\nRECOGNIZED AUTHORITATIVE CURRICULUM & COURSE OUTLINE RESOURCES\n====================================================================\nTechnical Domain: Computer Science (ACM/IEEE-CS/AAAI CS2023)\nACM/IEEE Knowledge Unit: CS2023-SDF-OOP & PL-OOP \u2014 Object-Oriented Programming Fundamentals (Classes, Objects, Encapsulation, Inheritance, Polymorphism)\nPrimary Standard: Kumar et al. (2024). Computer Science Curricula 2023 (CS2023). ACM/IEEE-CS/AAAI Joint Task Force. https://doi.org/10.1145/3664191\n\n1. MANDATED COURSE OUTLINE & SYLLABUS SEQUENCE:\n  - Unit 1: Object-Oriented Design Paradigm \u2014 Classes as Blueprints and Object Instantiation\n  - Unit 2: State & Behavior \u2014 Instance Attributes, Class Attributes, __init__ Constructor, and self Reference\n  - Unit 3: Information Hiding & Encapsulation \u2014 Public, _Protected, __Private Name Mangling, and @property Getters/Setters\n  - Unit 4: Class Hierarchies & Inheritance \u2014 Base/Derived Classes, super().__init__() Chaining, and Code Reuse\n  - Unit 5: Polymorphism & Dynamic Dispatch \u2014 Method Overriding, Duck Typing, and Abstract Interfaces\n\n2. ACM/IEEE CS2023 COGNITIVE LEARNING OUTCOMES:\n  - [CS2023-SDF-OOP-LO1 (Know/Understand)] Explain the relationship between classes and objects, and distinguish between instance state and class-level state.\n  - [CS2023-SDF-OOP-LO2 (Apply)] Design and implement a modular Python class utilizing encapsulation and constructor initialization.\n  - [CS2023-SDF-OOP-LO3 (Apply/Analyze)] Construct a multi-level inheritance hierarchy using super() and method overriding to eliminate code duplication.\n  - [CS2023-SDF-OOP-LO4 (Evaluate)] Critically evaluate object-oriented designs for prerequisite consistency, coupling, and extensibility.\n\n3. CORE TECHNICAL CONCEPTS & KEYWORDS TO COVER FOR COMPREHENSIVENESS:\n  class, object, __init__, self, attribute, method, encapsulation, inheritance, super, polymorphism\n\n4. AUTHORITATIVE REFERENCE SOURCES (MUST BE CITED IN MODULE OUTPUT):\n  [1] ACM/IEEE-CS/AAAI Computer Science Curricula 2023 (CS2023) \u2014 SDF: Software Development Fundamentals (https://doi.org/10.1145/3664191) \u2014 Mandates core competencies in object-oriented decomposition, encapsulation of state, inheritance hierarchies, and polymorphic dispatch.\n  [2] Python Software Foundation (2026) \u2014 The Python Tutorial, Section 9: Classes (https://docs.python.org/3/tutorial/classes.html) \u2014 Authoritative specification for Python class syntax, instance objects, method objects, inheritance, and private variables.\n  [3] Lott, S. F., & Phillips, D. (2021). Python 3 Object-Oriented Programming (4th ed.). Packt Publishing. (https://www.packtpub.com/en-us/product/python-3-object-oriented-programming-9781801077262) \u2014 Industry and academic reference covering object-oriented design principles, inheritance vs. composition, and Pythonic data modeling.\n  [4] Gamma, E., Helm, R., Johnson, R., & Vlissides, J. (1994). Design Patterns: Elements of Reusable Object-Oriented Software. Addison-Wesley. (https://dl.acm.org/doi/book/10.5555/186897) \u2014 Foundational software engineering text establishing interface-based programming and object-oriented behavioral contracts.\n\n5. EDUCATOR UPLOADED SYLLABUS / ADDITIONAL NOTES:\nCover all 5 units of the ACM/IEEE CS2023-SDF-OOP Course Outline explicitly: Classes, Objects, __init__, self, Attributes, Methods, Encapsulation, Inheritance, super(), and Polymorphism.\n====================================================================\n\n",
+  "evaluation_metrics": {
+    "model_label": "NVIDIA Nemotron 3 Ultra 550B (OpenRouter)",
+    "provider": "OpenRouter Free Tier",
+    "model_id": "nvidia/nemotron-3-ultra-550b-a55b:free",
+    "latency_seconds": 169.7,
+    "correctness_score": 5.0,
+    "description_score": 5.0,
+    "comprehensiveness_score": 5.0,
+    "resource_grounding_score": 5.0,
+    "schema_compliance_score": 5.0,
+    "overall_weighted_score": 5.0,
+    "syllabus_keyword_coverage_pct": 100.0,
+    "covered_keywords": [
+      "class",
+      "object",
+      "__init__",
+      "self",
+      "attribute",
+      "method",
+      "encapsulation",
+      "inheritance",
+      "super",
+      "polymorphism"
+    ],
+    "missing_keywords": [],
+    "total_word_count": 2338,
+    "theory_explanation_words": 587,
+    "concepts_count": 8,
+    "syntax_rules_count": 14,
+    "slides_count": 11,
+    "practical_steps_count": 5,
+    "quiz_questions_count": 5,
+    "authoritative_citations_count": 8,
+    "strengths_summary": "High information density (2338 words, 100.0% ACM/IEEE syllabus coverage); Rich theoretical explanations and detailed assessment rationales; 100% zero-shot JSON schema & prerequisite scaffolding compliance"
+  },
+  "original_generated_module": {
+    "module_title": "Introduction to Object-Oriented Programming (OOP) using Python",
+    "sequence_order": 1,
+    "target_complexity": "Foundational",
+    "theory": {
+      "title": "Object-Oriented Programming Fundamentals in Python",
+      "foundational_concepts": [
+        "Classes as Blueprints and Object Instantiation",
+        "Instance Attributes and Class Attributes",
+        "__init__ Constructor and self Reference",
+        "Public, Protected, and Private Access Control",
+        "@property Getters and Setters",
+        "Base and Derived Classes with super().__init__() Chaining",
+        "Method Overriding and Duck Typing",
+        "Abstract Base Classes and Interfaces"
+      ],
+      "core_syntax_or_rules": [
+        "class ClassName: defines a new class blueprint",
+        "obj = ClassName() instantiates an object (instance)",
+        "__init__(self, ...) initializes instance state; self binds to the new instance",
+        "self.attribute = value creates instance attributes",
+        "ClassName.attribute = value creates class attributes shared across instances",
+        "_attribute (single underscore) signals protected (convention only)",
+        "__attribute (double underscore) triggers name mangling to _ClassName__attribute",
+        "@property def attr(self): ... enables managed attribute access",
+        "@attr.setter def attr(self, value): ... validates mutation",
+        "class Derived(Base): inherits from Base",
+        "super().__init__(...) chains constructor to parent",
+        "def method(self): ... in derived class overrides base method",
+        "Duck typing: if it walks like a duck and quacks like a duck, treat it as a duck",
+        "from abc import ABC, abstractmethod defines abstract base classes"
+      ],
+      "detailed_explanation": "# Object-Oriented Programming Fundamentals in Python\n\n## Unit 1: Object-Oriented Design Paradigm \u2014 Classes as Blueprints and Object Instantiation\nObject-oriented programming (OOP) models software as interacting **objects** that combine **state** (data) and **behavior** (methods). A **class** is a blueprint or template that defines the structure and capabilities common to all objects of that type. In Python, classes are first-class objects themselves, created at runtime via the `class` keyword.\n\n**Instantiation** is the process of creating a concrete **object** (instance) from a class. Each instance has its own identity (`id(obj)`), its own namespace for instance attributes, and shares the class's methods and class attributes. The relationship is: *Class defines the contract; Object fulfills it with specific state.*\n\n## Unit 2: State & Behavior \u2014 Instance Attributes, Class Attributes, `__init__` Constructor, and `self` Reference\n- **Instance attributes** are unique to each object, typically initialized in `__init__`. They live in the instance's `__dict__`.\n- **Class attributes** are shared across all instances, defined directly in the class body. They are looked up via the class if not found in the instance.\n- **`__init__(self, ...)`** is the initializer (not a true constructor; `__new__` constructs). It receives the freshly created instance as `self` by convention. `self` is not a keyword\u2014just the first parameter name\u2014but universal convention makes it `self`.\n- **Methods** are functions defined in the class body; when accessed via an instance, they become *bound methods* with `self` automatically passed.\n\n## Unit 3: Information Hiding & Encapsulation \u2014 Public, `_Protected`, `__Private` Name Mangling, and `@property` Getters/Setters\nPython does not enforce strict access control but uses conventions:\n- **Public**: `attr` \u2014 part of the public API.\n- **Protected**: `_attr` \u2014 single leading underscore signals internal use; not imported by `from module import *`.\n- **Private**: `__attr` \u2014 double leading underscore triggers **name mangling**: the interpreter rewrites it to `_ClassName__attr`, making accidental override harder in subclasses.\n\n**`@property`** provides a Pythonic way to expose managed attributes: define a getter with `@property`, a setter with `@attr.setter`, and optionally a deleter. This preserves the attribute-access syntax (`obj.attr = value`) while enabling validation, lazy computation, or side effects.\n\n## Unit 4: Class Hierarchies & Inheritance \u2014 Base/Derived Classes, `super().__init__()` Chaining, and Code Reuse\n**Inheritance** expresses an *is-a* relationship. A derived class inherits attributes and methods from its base class(es). Python supports single and multiple inheritance with a well-defined Method Resolution Order (MRO, C3 linearization).\n\n**`super()`** returns a proxy object that delegates method calls to the next class in the MRO. `super().__init__(...)` ensures the base initializer runs, establishing the base part of the object's state before the derived class adds its own. This chaining is critical for cooperative inheritance.\n\n**Code reuse** via inheritance avoids duplication but increases coupling. Composition (has-a) is often preferable; the *Gang of Four* advises \"favor composition over inheritance\" (Gamma et al., 1994).\n\n## Unit 5: Polymorphism & Dynamic Dispatch \u2014 Method Overriding, Duck Typing, and Abstract Interfaces\n**Polymorphism** allows objects of different types to be treated uniformly through a common interface. In Python, this is achieved via:\n- **Method overriding**: a derived class provides its own implementation of a base method.\n- **Dynamic dispatch**: the method called is determined at runtime based on the object's actual type (`type(obj)`), not the variable's declared type.\n- **Duck typing**: if an object has the required methods/attributes, it satisfies the interface\u2014no explicit inheritance required. \"If it walks like a duck and quacks like a duck...\"\n- **Abstract Base Classes (ABCs)**: using `abc.ABC` and `@abstractmethod` enforces that subclasses implement specific methods, providing a formal interface contract while retaining duck typing flexibility.",
+      "slide_breakdown_notes": [
+        "Slide 1: Module Overview \u2014 OOP in Python, CS2023-SDF-OOP alignment, learning outcomes",
+        "Slide 2: Classes vs Objects \u2014 Blueprint metaphor, instantiation, identity/state/behavior",
+        "Slide 3: Anatomy of a Class \u2014 class keyword, __init__, self, instance vs class attributes",
+        "Slide 4: Encapsulation in Python \u2014 Public/_Protected/__Private conventions, name mangling demo",
+        "Slide 5: @property Pattern \u2014 Getter/setter/deleter, validation, computed properties",
+        "Slide 6: Inheritance Mechanics \u2014 Base/Derived, super(), MRO, constructor chaining",
+        "Slide 7: Polymorphism \u2014 Overriding, dynamic dispatch, duck typing, ABCs",
+        "Slide 8: Design Principles \u2014 Coupling, cohesion, composition over inheritance, Liskov Substitution",
+        "Slide 9: Live Coding Walkthrough \u2014 Vehicle hierarchy with all concepts",
+        "Slide 10: Common Pitfalls \u2014 Mutable class attributes, super() misuse, property recursion",
+        "Slide 11: Assessment Preview \u2014 Mini-quiz topics, lab expectations, scenario intro"
+      ]
+    },
+    "practical_application": {
+      "project_title": "Building a Vehicle Class Hierarchy",
+      "prerequisites_covered": [
+        "Classes as Blueprints and Object Instantiation",
+        "Instance Attributes and Class Attributes",
+        "__init__ Constructor and self Reference",
+        "Public, Protected, and Private Access Control",
+        "@property Getters and Setters",
+        "Base and Derived Classes with super().__init__() Chaining",
+        "Method Overriding and Duck Typing",
+        "Abstract Base Classes and Interfaces"
+      ],
+      "steps": [
+        {
+          "step_number": 1,
+          "instruction": "Create a new Python file `vehicle_oop.py`. Define an abstract base class `Vehicle` using `abc.ABC` with an abstract method `move()`. Add a class attribute `vehicle_count = 0` to track total vehicles created.",
+          "code_or_command": "from abc import ABC, abstractmethod\n\nclass Vehicle(ABC):\n    vehicle_count = 0  # Class attribute\n    \n    def __init__(self, make: str, model: str, year: int):\n        self.make = make          # Public instance attribute\n        self._model = model       # Protected attribute\n        self.__year = year        # Private attribute (name mangled)\n        Vehicle.vehicle_count += 1\n    \n    @property\n    def year(self) -> int:\n        return self.__year\n    \n    @year.setter\n    def year(self, value: int):\n        if value < 1886:  # First automobile year\n            raise ValueError(\"Year must be 1886 or later\")\n        self.__year = value\n    \n    @abstractmethod\n    def move(self) -> str:\n        pass\n    \n    def __str__(self) -> str:\n        return f\"{self.make} {self._model} ({self.year})\"",
+          "expected_outcome": "File created with Vehicle ABC, class attribute, encapsulated attributes with property, abstract method, and string representation."
+        },
+        {
+          "step_number": 2,
+          "instruction": "Implement a concrete subclass `Car` that inherits from `Vehicle`. Override `__init__` to add `num_doors`, call `super().__init__()`, and implement `move()` returning a driving message.",
+          "code_or_command": "class Car(Vehicle):\n    def __init__(self, make: str, model: str, year: int, num_doors: int):\n        super().__init__(make, model, year)\n        self.num_doors = num_doors\n    \n    def move(self) -> str:\n        return f\"The {self} drives on {self.num_doors} doors.\"\n    \n    def honk(self) -> str:\n        return \"Beep beep!\"",
+          "expected_outcome": "Car class defined with constructor chaining, move() override, and additional method honk()."
+        },
+        {
+          "step_number": 3,
+          "instruction": "Implement a second subclass `ElectricCar` inheriting from `Car`. Add `battery_kwh` attribute, override `move()` to mention electric drive, and add a `charge()` method.",
+          "code_or_command": "class ElectricCar(Car):\n    def __init__(self, make: str, model: str, year: int, num_doors: int, battery_kwh: float):\n        super().__init__(make, model, year, num_doors)\n        self.battery_kwh = battery_kwh\n    \n    def move(self) -> str:\n        return f\"The {self} silently glides on electric power ({self.battery_kwh} kWh).\"\n    \n    def charge(self) -> str:\n        return f\"Charging {self.battery_kwh} kWh battery...\"\n    \n    # Demonstrate duck typing: any object with move() works\n    def describe_move(self, vehicle: Vehicle) -> str:\n        return f\"Vehicle says: {vehicle.move()}\"",
+          "expected_outcome": "ElectricCar class with multi-level inheritance, method overriding, and duck typing demonstration method."
+        },
+        {
+          "step_number": 4,
+          "instruction": "Add a `Truck` class inheriting directly from `Vehicle` with `cargo_capacity` and overridden `move()`. Then create a demo function that instantiates all types and stores them in a list.",
+          "code_or_command": "class Truck(Vehicle):\n    def __init__(self, make: str, model: str, year: int, cargo_capacity: float):\n        super().__init__(make, model, year)\n        self.cargo_capacity = cargo_capacity  # in tons\n    \n    def move(self) -> str:\n        return f\"The {self} hauls up to {self.cargo_capacity} tons.\"\n\ndef demo():\n    vehicles = [\n        Car(\"Toyota\", \"Camry\", 2023, 4),\n        ElectricCar(\"Tesla\", \"Model 3\", 2024, 4, 75.0),\n        Truck(\"Ford\", \"F-150\", 2023, 2, 1.5)\n    ]\n    \n    print(f\"Total vehicles created: {Vehicle.vehicle_count}\")\n    for v in vehicles:\n        print(f\"  {v} -> {v.move()}\")\n    \n    # Demonstrate encapsulation\n    car = vehicles[0]\n    print(f\"\\nOriginal year: {car.year}\")\n    car.year = 2024\n    print(f\"Updated year: {car.year}\")\n    try:\n        car.year = 1800  # Should raise ValueError\n    except ValueError as e:\n        print(f\"Validation caught: {e}\")\n    \n    # Duck typing: function accepts any object with move()\n    class Duck:\n        def move(self): return \"The duck waddles.\"\n    print(f\"\\nDuck typing demo: {vehicles[0].describe_move(Duck())}\")\n\nif __name__ == \"__main__\":\n    demo()",
+          "expected_outcome": "Complete script runs demo showing polymorphism, encapsulation validation, class attribute tracking, and duck typing."
+        },
+        {
+          "step_number": 5,
+          "instruction": "Run the script and verify output. Observe: Vehicle.vehicle_count increments, each move() calls appropriate override, year setter validates, duck typing works with unrelated Duck class.",
+          "code_or_command": "python vehicle_oop.py",
+          "expected_outcome": "Console output shows 3 vehicles created, polymorphic move() calls, year validation error caught, and duck typing demonstration."
+        }
+      ],
+      "complete_solution_code": "from abc import ABC, abstractmethod\n\nclass Vehicle(ABC):\n    vehicle_count = 0\n    \n    def __init__(self, make: str, model: str, year: int):\n        self.make = make\n        self._model = model\n        self.__year = year\n        Vehicle.vehicle_count += 1\n    \n    @property\n    def year(self) -> int:\n        return self.__year\n    \n    @year.setter\n    def year(self, value: int):\n        if value < 1886:\n            raise ValueError(\"Year must be 1886 or later\")\n        self.__year = value\n    \n    @abstractmethod\n    def move(self) -> str:\n        pass\n    \n    def __str__(self) -> str:\n        return f\"{self.make} {self._model} ({self.year})\"\n\nclass Car(Vehicle):\n    def __init__(self, make: str, model: str, year: int, num_doors: int):\n        super().__init__(make, model, year)\n        self.num_doors = num_doors\n    \n    def move(self) -> str:\n        return f\"The {self} drives on {self.num_doors} doors.\"\n    \n    def honk(self) -> str:\n        return \"Beep beep!\"\n\nclass ElectricCar(Car):\n    def __init__(self, make: str, model: str, year: int, num_doors: int, battery_kwh: float):\n        super().__init__(make, model, year, num_doors)\n        self.battery_kwh = battery_kwh\n    \n    def move(self) -> str:\n        return f\"The {self} silently glides on electric power ({self.battery_kwh} kWh).\"\n    \n    def charge(self) -> str:\n        return f\"Charging {self.battery_kwh} kWh battery...\"\n    \n    def describe_move(self, vehicle: Vehicle) -> str:\n        return f\"Vehicle says: {vehicle.move()}\"\n\nclass Truck(Vehicle):\n    def __init__(self, make: str, model: str, year: int, cargo_capacity: float):\n        super().__init__(make, model, year)\n        self.cargo_capacity = cargo_capacity\n    \n    def move(self) -> str:\n        return f\"The {self} hauls up to {self.cargo_capacity} tons.\"\n\ndef demo():\n    vehicles = [\n        Car(\"Toyota\", \"Camry\", 2023, 4),\n        ElectricCar(\"Tesla\", \"Model 3\", 2024, 4, 75.0),\n        Truck(\"Ford\", \"F-150\", 2023, 2, 1.5)\n    ]\n    \n    print(f\"Total vehicles created: {Vehicle.vehicle_count}\")\n    for v in vehicles:\n        print(f\"  {v} -> {v.move()}\")\n    \n    car = vehicles[0]\n    print(f\"\\nOriginal year: {car.year}\")\n    car.year = 2024\n    print(f\"Updated year: {car.year}\")\n    try:\n        car.year = 1800\n    except ValueError as e:\n        print(f\"Validation caught: {e}\")\n    \n    class Duck:\n        def move(self): return \"The duck waddles.\"\n    print(f\"\\nDuck typing demo: {vehicles[0].describe_move(Duck())}\")\n\nif __name__ == \"__main__\":\n    demo()"
+    },
+    "problem_solving_scenario": {
+      "scenario_title": "Library Management System Design",
+      "background_context": "A municipal library needs a Python system to manage books, patrons, and loans. The system must support different media types (books, ebooks, audiobooks) with distinct behaviors, track patron borrowing history, enforce loan policies (max items, due dates), and generate overdue notices. The design should be extensible for future media types (e.g., streaming video) and patron categories (students, seniors) with different borrowing privileges.",
+      "unguided_challenge": "Design and implement the core class hierarchy for this library system. You must:\n1. Create an abstract base class `LibraryItem` with encapsulated attributes (title, author/creator, unique ID, status) and abstract methods `checkout(patron)` and `return_item()`.\n2. Implement concrete subclasses `Book`, `EBook`, `Audiobook` with media-specific attributes (ISBN, file_format, narrator, duration) and overridden checkout/return logic (e.g., ebooks don't need physical return).\n3. Create a `Patron` base class with encapsulated borrowing history and a `can_borrow()` method that checks limits. Derive `StudentPatron` and `SeniorPatron` with different limits.\n4. Implement a `Loan` class that associates a patron, item, checkout date, and due date. Include a class method `create_loan(patron, item)` that enforces policies via `patron.can_borrow()` and `item.status`.\n5. Demonstrate polymorphism by writing a function `send_overdue_notices(loans: list[Loan])` that works for any loaned item type.\n6. Use `@property` for controlled access to due dates and status. Use `super()` chaining in all constructors.\n\nDo not write a full application\u2014focus on the class structure, encapsulation, inheritance, and polymorphic interfaces.",
+      "hints": [
+        "Use `datetime.date` for dates; `Loan.create_loan` can compute due date as checkout + 14 days (configurable per patron type).",
+        "For `LibraryItem.status`, use a private `__status` with property getter/setter; values: 'available', 'checked_out', 'lost'.",
+        "EBook.checkout() might just flip status; Book.checkout() could record physical copy condition.",
+        "Patron.can_borrow() should check len(current_loans) < max_loans; override max_loans in subclasses.",
+        "Duck typing: send_overdue_notices only needs loan.item.title, loan.due_date, loan.patron.name \u2014 no base class required."
+      ],
+      "evaluation_criteria": [
+        "Correct use of ABC and @abstractmethod for LibraryItem",
+        "Proper encapsulation with @property for status, due_date, and borrowing limits",
+        "Multi-level inheritance with super().__init__() chaining in all subclasses",
+        "Method overriding demonstrating polymorphic behavior (checkout/return differ by media)",
+        "Duck typing utilized in send_overdue_notices (no isinstance checks)",
+        "Class attributes used appropriately (e.g., Loan.loan_count, Patron.default_max_loans)",
+        "Name mangling (__private) used for truly internal state (e.g., Patron.__borrowing_history)",
+        "Code follows Python conventions (type hints, docstrings, snake_case)"
+      ]
+    },
+    "mini_assessment": {
+      "assessment_title": "OOP Fundamentals Diagnostic Quiz",
+      "questions": [
+        {
+          "question_id": 1,
+          "question_type": "multiple_choice",
+          "prompt": "In Python, what is the primary purpose of the `super()` function in a derived class's `__init__` method?",
+          "options": [
+            {
+              "key": "A",
+              "text": "To create a new instance of the base class"
+            },
+            {
+              "key": "B",
+              "text": "To delegate initialization to the next class in the Method Resolution Order (MRO)"
+            },
+            {
+              "key": "C",
+              "text": "To access private attributes of the base class"
+            },
+            {
+              "key": "D",
+              "text": "To prevent the base class __init__ from running"
+            }
+          ],
+          "correct_answer": "B",
+          "explanation": "`super()` returns a proxy that delegates method calls to the next class in the MRO. In `__init__`, `super().__init__(...)` ensures the base class initializer runs, establishing the base part of the object's state before the derived class adds its own. This is cooperative inheritance. Option A is incorrect because `super()` does not create instances. Option C is incorrect because `super()` does not bypass name mangling. Option D is the opposite of its purpose."
+        },
+        {
+          "question_id": 2,
+          "question_type": "fill_in_the_blank",
+          "prompt": "Python uses ______ ______ (two words) to implement 'private' attributes by rewriting `__attr` to `_ClassName__attr`, reducing accidental name collisions in subclasses.",
+          "options": null,
+          "correct_answer": "name mangling",
+          "explanation": "Name mangling is the mechanism where the interpreter rewrites any identifier of the form `__attr` (at least two leading underscores, at most one trailing underscore) to `_ClassName__attr`. This is not true privacy\u2014it can still be accessed\u2014but it prevents accidental override in inheritance hierarchies. This is a core encapsulation concept in CS2023-SDF-OOP."
+        },
+        {
+          "question_id": 3,
+          "question_type": "multiple_choice",
+          "prompt": "Which statement best describes 'duck typing' in Python?",
+          "options": [
+            {
+              "key": "A",
+              "text": "A type system where variables are declared with explicit interfaces"
+            },
+            {
+              "key": "B",
+              "text": "If an object has the required methods/attributes, it satisfies the interface regardless of its class hierarchy"
+            },
+            {
+              "key": "C",
+              "text": "A design pattern where objects are wrapped to provide a common interface"
+            },
+            {
+              "key": "D",
+              "text": "The practice of inheriting from multiple base classes to combine behaviors"
+            }
+          ],
+          "correct_answer": "B",
+          "explanation": "Duck typing is Python's polymorphic philosophy: 'If it walks like a duck and quacks like a duck, it's a duck.' An object's suitability is determined by its behavior (methods/attributes) at runtime, not by its inheritance lineage. This enables flexible, decoupled code. Option A describes static typing with interfaces. Option C describes the Adapter pattern. Option D describes multiple inheritance."
+        },
+        {
+          "question_id": 4,
+          "question_type": "multiple_choice",
+          "prompt": "Consider: `class A: x = 1` then `a1 = A(); a2 = A(); a1.x = 2`. What are `A.x`, `a1.x`, `a2.x`?",
+          "options": [
+            {
+              "key": "A",
+              "text": "A.x=1, a1.x=2, a2.x=1"
+            },
+            {
+              "key": "B",
+              "text": "A.x=2, a1.x=2, a2.x=2"
+            },
+            {
+              "key": "C",
+              "text": "A.x=1, a1.x=1, a2.x=1"
+            },
+            {
+              "key": "D",
+              "text": "A.x=2, a1.x=2, a2.x=1"
+            }
+          ],
+          "correct_answer": "A",
+          "explanation": "`x = 1` in the class body creates a **class attribute** `A.x = 1`. When `a1.x = 2` executes, it creates an **instance attribute** `x` on `a1` only, shadowing the class attribute for that instance. `a2` has no instance attribute, so `a2.x` falls back to the class attribute `A.x` which remains 1. This distinction between class and instance state is a key CS2023-SDF-OOP learning outcome."
+        },
+        {
+          "question_id": 5,
+          "question_type": "fill_in_the_blank",
+          "prompt": "The `@property` decorator transforms a method into a ______ ______ (two words), allowing attribute-like access (`obj.attr`) while executing custom logic for getting, setting, or deleting.",
+          "options": null,
+          "correct_answer": "managed attribute",
+          "explanation": "A property creates a managed attribute (also called a computed property). The `@property` decorator marks the getter; `@attr.setter` and `@attr.deleter` define mutation and deletion behavior. This preserves the clean syntax of attribute access while enabling validation, lazy computation, or side effects\u2014core to encapsulation in Python per CS2023-SDF-OOP and the Python Tutorial (Section 9)."
+        }
+      ]
+    },
+    "citations": [
+      {
+        "title": "Computer Science Curricula 2023 (CS2023)",
+        "url": "https://doi.org/10.1145/3664191",
+        "snippet": "Mandates core competencies in object-oriented decomposition, encapsulation of state, inheritance hierarchies, and polymorphic dispatch under SDF-OOP and PL-OOP knowledge units."
+      },
+      {
+        "title": "The Python Tutorial, Section 9: Classes",
+        "url": "https://docs.python.org/3/tutorial/classes.html",
+        "snippet": "Authoritative specification for Python class syntax, instance objects, method objects, inheritance, private variables, and name mangling."
+      },
+      {
+        "title": "Python 3 Object-Oriented Programming (4th ed.)",
+        "url": "https://www.packtpub.com/en-us/product/python-3-object-oriented-programming-9781801077262",
+        "snippet": "Industry and academic reference covering object-oriented design principles, inheritance vs. composition, and Pythonic data modeling with properties and abstract base classes."
+      },
+      {
+        "title": "Design Patterns: Elements of Reusable Object-Oriented Software",
+        "url": "https://dl.acm.org/doi/book/10.5555/186897",
+        "snippet": "Foundational software engineering text establishing interface-based programming, object-oriented behavioral contracts, and the principle 'favor composition over inheritance'."
+      },
+      {
+        "title": "ACM/IEEE-CS/AAAI Computer Science Curricula 2023 (CS2023) \u2014 SDF: Software Development Fundamentals",
+        "url": "https://doi.org/10.1145/3664191",
+        "snippet": "Mandates core competencies in object-oriented decomposition, encapsulation of state, inheritance hierarchies, and polymorphic dispatch."
+      },
+      {
+        "title": "Python Software Foundation (2026) \u2014 The Python Tutorial, Section 9: Classes",
+        "url": "https://docs.python.org/3/tutorial/classes.html",
+        "snippet": "Authoritative specification for Python class syntax, instance objects, method objects, inheritance, and private variables."
+      },
+      {
+        "title": "Lott, S. F., & Phillips, D. (2021). Python 3 Object-Oriented Programming (4th ed.). Packt Publishing.",
+        "url": "https://www.packtpub.com/en-us/product/python-3-object-oriented-programming-9781801077262",
+        "snippet": "Industry and academic reference covering object-oriented design principles, inheritance vs. composition, and Pythonic data modeling."
+      },
+      {
+        "title": "Gamma, E., Helm, R., Johnson, R., & Vlissides, J. (1994). Design Patterns: Elements of Reusable Object-Oriented Software. Addison-Wesley.",
+        "url": "https://dl.acm.org/doi/book/10.5555/186897",
+        "snippet": "Foundational software engineering text establishing interface-based programming and object-oriented behavioral contracts."
+      }
+    ]
+  }
+}

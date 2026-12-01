@@ -1,0 +1,264 @@
+{
+  "prototype_version": "v0.2 (ACM/IEEE CS2023 + Course Outline Resourced + Schema-Enforced)",
+  "file_id": "model_2_openai_gpt_oss_120b",
+  "model_label": "OpenAI GPT-OSS 120B (Groq)",
+  "model_id": "openai/gpt-oss-120b",
+  "architecture_note": "OpenAI 120B Flagship Open-Weight Reasoning Model on LPU",
+  "provider_used": "Groq Cloud Free Tier",
+  "validator_model_used": "gemini-3.1-flash-lite-preview",
+  "peer_validation_report": {
+    "auditor_provider": "Google Gemini Free Tier (Peer Auditor)",
+    "auditor_model": "gemini-3.1-flash-lite-preview",
+    "prerequisite_consistency_passed": true,
+    "factual_and_quiz_accuracy_passed": true,
+    "blooms_taxonomy_alignment_passed": true,
+    "confidence_score": 5.0,
+    "critique_notes": [
+      "The module is well-structured and aligns with CS2023 standards for OOP.",
+      "The quiz question 2 is missing options in the provided JSON, though the correct_answer is technically accurate.",
+      "The progression from theory to practical application and the final challenge effectively maps to Bloom's taxonomy levels."
+    ]
+  },
+  "latency_seconds": 15.4,
+  "retry_count": 0,
+  "validation_passed": true,
+  "system_prompt_excerpt": "You are an expert AI Learning Engineer specializing in Computer Science curriculum development aligned with the ACM/IEEE-CS/AAAI Computer Science Curricula 2023 (CS2023).\nYour task is to ingest the provided Course Outline, ACM/IEEE Knowledge Units, and Recognized Authoritative Resources, and synthesize a comprehensive, sequential 4-tier learning module:\n  - Tier 1 (Theory): Thorough conceptual explanation, syntax rules, and slide breakdown notes covering all units in the Course Outline.\n  - Tier 2 (Practical Application): Step-by-step hands-on coding lab implementing the Theory concepts.\n  - Tier 3 (Problem-Solving Scenario): Realistic unguided software engineering challenge with hints and evaluation criteria.\n  - Tier 4 (Mini-Assessment): 3 to 5 diagnostic questions (multiple_choice or fi... [Full Schema Attached]",
+  "user_prompt_with_resources": "Target Topic: Introduction to Object-Oriented Programming (OOP) using Python, focusing on Classes, Objects, Encapsulation, Inheritance, and Polymorphism\nTarget Complexity Level: Foundational\n\nALL MANDATED RESOURCES & COURSE OUTLINE TO INCORPORATE:\n====================================================================\nRECOGNIZED AUTHORITATIVE CURRICULUM & COURSE OUTLINE RESOURCES\n====================================================================\nTechnical Domain: Computer Science (ACM/IEEE-CS/AAAI CS2023)\nACM/IEEE Knowledge Unit: CS2023-SDF-OOP & PL-OOP \u2014 Object-Oriented Programming Fundamentals (Classes, Objects, Encapsulation, Inheritance, Polymorphism)\nPrimary Standard: Kumar et al. (2024). Computer Science Curricula 2023 (CS2023). ACM/IEEE-CS/AAAI Joint Task Force. https://doi.org/10.1145/3664191\n\n1. MANDATED COURSE OUTLINE & SYLLABUS SEQUENCE:\n  - Unit 1: Object-Oriented Design Paradigm \u2014 Classes as Blueprints and Object Instantiation\n  - Unit 2: State & Behavior \u2014 Instance Attributes, Class Attributes, __init__ Constructor, and self Reference\n  - Unit 3: Information Hiding & Encapsulation \u2014 Public, _Protected, __Private Name Mangling, and @property Getters/Setters\n  - Unit 4: Class Hierarchies & Inheritance \u2014 Base/Derived Classes, super().__init__() Chaining, and Code Reuse\n  - Unit 5: Polymorphism & Dynamic Dispatch \u2014 Method Overriding, Duck Typing, and Abstract Interfaces\n\n2. ACM/IEEE CS2023 COGNITIVE LEARNING OUTCOMES:\n  - [CS2023-SDF-OOP-LO1 (Know/Understand)] Explain the relationship between classes and objects, and distinguish between instance state and class-level state.\n  - [CS2023-SDF-OOP-LO2 (Apply)] Design and implement a modular Python class utilizing encapsulation and constructor initialization.\n  - [CS2023-SDF-OOP-LO3 (Apply/Analyze)] Construct a multi-level inheritance hierarchy using super() and method overriding to eliminate code duplication.\n  - [CS2023-SDF-OOP-LO4 (Evaluate)] Critically evaluate object-oriented designs for prerequisite consistency, coupling, and extensibility.\n\n3. CORE TECHNICAL CONCEPTS & KEYWORDS TO COVER FOR COMPREHENSIVENESS:\n  class, object, __init__, self, attribute, method, encapsulation, inheritance, super, polymorphism\n\n4. AUTHORITATIVE REFERENCE SOURCES (MUST BE CITED IN MODULE OUTPUT):\n  [1] ACM/IEEE-CS/AAAI Computer Science Curricula 2023 (CS2023) \u2014 SDF: Software Development Fundamentals (https://doi.org/10.1145/3664191) \u2014 Mandates core competencies in object-oriented decomposition, encapsulation of state, inheritance hierarchies, and polymorphic dispatch.\n  [2] Python Software Foundation (2026) \u2014 The Python Tutorial, Section 9: Classes (https://docs.python.org/3/tutorial/classes.html) \u2014 Authoritative specification for Python class syntax, instance objects, method objects, inheritance, and private variables.\n  [3] Lott, S. F., & Phillips, D. (2021). Python 3 Object-Oriented Programming (4th ed.). Packt Publishing. (https://www.packtpub.com/en-us/product/python-3-object-oriented-programming-9781801077262) \u2014 Industry and academic reference covering object-oriented design principles, inheritance vs. composition, and Pythonic data modeling.\n  [4] Gamma, E., Helm, R., Johnson, R., & Vlissides, J. (1994). Design Patterns: Elements of Reusable Object-Oriented Software. Addison-Wesley. (https://dl.acm.org/doi/book/10.5555/186897) \u2014 Foundational software engineering text establishing interface-based programming and object-oriented behavioral contracts.\n\n5. EDUCATOR UPLOADED SYLLABUS / ADDITIONAL NOTES:\nCover all 5 units of the ACM/IEEE CS2023-SDF-OOP Course Outline explicitly: Classes, Objects, __init__, self, Attributes, Methods, Encapsulation, Inheritance, super(), and Polymorphism.\n====================================================================\n\n",
+  "evaluation_metrics": {
+    "model_label": "OpenAI GPT-OSS 120B (Groq)",
+    "provider": "Groq Cloud Free Tier",
+    "model_id": "openai/gpt-oss-120b",
+    "latency_seconds": 15.4,
+    "correctness_score": 5.0,
+    "description_score": 5.0,
+    "comprehensiveness_score": 5.0,
+    "resource_grounding_score": 5.0,
+    "schema_compliance_score": 5.0,
+    "overall_weighted_score": 5.0,
+    "syllabus_keyword_coverage_pct": 100.0,
+    "covered_keywords": [
+      "class",
+      "object",
+      "__init__",
+      "self",
+      "attribute",
+      "method",
+      "encapsulation",
+      "inheritance",
+      "super",
+      "polymorphism"
+    ],
+    "missing_keywords": [],
+    "total_word_count": 1000,
+    "theory_explanation_words": 250,
+    "concepts_count": 6,
+    "syntax_rules_count": 10,
+    "slides_count": 10,
+    "practical_steps_count": 4,
+    "quiz_questions_count": 3,
+    "authoritative_citations_count": 8,
+    "strengths_summary": "High information density (1000 words, 100.0% ACM/IEEE syllabus coverage); Rich theoretical explanations and detailed assessment rationales; 100% zero-shot JSON schema & prerequisite scaffolding compliance"
+  },
+  "original_generated_module": {
+    "module_title": "Foundational Introduction to Object-Oriented Programming in Python",
+    "sequence_order": 1,
+    "target_complexity": "Foundational",
+    "theory": {
+      "title": "Introduction to Object-Oriented Programming in Python",
+      "foundational_concepts": [
+        "Class definition and blueprint",
+        "Object instantiation",
+        "Instance attributes and __init__ constructor",
+        "Encapsulation with access modifiers and @property",
+        "Inheritance hierarchy and super()",
+        "Polymorphism via method overriding"
+      ],
+      "core_syntax_or_rules": [
+        "class ClassName:",
+        "def __init__(self, ...):",
+        "self.attribute = value",
+        "def method(self, ...):",
+        "def __private_method(self):",
+        "@property",
+        "@attribute.setter",
+        "class SubClass(BaseClass):",
+        "super().__init__(... )",
+        "def overridden_method(self):"
+      ],
+      "detailed_explanation": "## Overview\nObject\u2011Oriented Programming (OOP) models software as a collection of interacting **objects**. In Python, a **class** acts as a blueprint that defines the **state** (attributes) and **behavior** (methods) of its instances.\n\n### Unit\u202f1 \u2013 Classes & Objects\n- A class is declared with `class ClassName:`. It encapsulates data and functions.\n- An **object** (instance) is created by calling the class like a function, e.g., `obj = ClassName()`.\n\n### Unit\u202f2 \u2013 State & Behavior\n- **Instance attributes** live on each object; they are typically initialized in `__init__(self, ...)`.\n- **Class attributes** are shared across all instances.\n- The `self` parameter gives each method access to the calling object's namespace.\n\n### Unit\u202f3 \u2013 Encapsulation\n- Python follows a convention: public (`name`), protected (`_name`), and private (`__name`) attributes.\n- Private names are *name\u2011mangled* to prevent accidental access.\n- The `@property` decorator provides controlled getter/setter access while keeping the attribute private.\n\n### Unit\u202f4 \u2013 Inheritance\n- A subclass inherits attributes and methods from a **base class** using `class SubClass(BaseClass):`.\n- `super().__init__(...)` calls the parent\u2019s constructor, enabling code reuse.\n- Overriding a method in the subclass replaces the base implementation.\n\n### Unit\u202f5 \u2013 Polymorphism\n- Polymorphism allows objects of different classes to be treated uniformly if they implement the same interface.\n- In Python, **duck typing** means the interpreter cares about the presence of methods, not the object's type.\n- Dynamic dispatch selects the overridden method at runtime.\n\nThe following slide notes can be used for a classroom presentation.",
+      "slide_breakdown_notes": [
+        "Slide\u202f1: What is OOP? \u2013 Objects, Classes, and Real\u2011World Analogy",
+        "Slide\u202f2: Defining a Class \u2013 Syntax and Blueprint Concept",
+        "Slide\u202f3: Creating Objects \u2013 Instantiation and the `self` reference",
+        "Slide\u202f4: Constructors \u2013 `__init__` and initializing instance state",
+        "Slide\u202f5: Encapsulation \u2013 Public vs. Protected vs. Private, name mangling",
+        "Slide\u202f6: Property Decorators \u2013 `@property`, getters, and setters",
+        "Slide\u202f7: Inheritance \u2013 Base and Derived classes, `super()` chaining",
+        "Slide\u202f8: Method Overriding \u2013 Reusing and customizing behavior",
+        "Slide\u202f9: Polymorphism \u2013 Duck typing, dynamic dispatch, interface contracts",
+        "Slide\u202f10: Design Evaluation \u2013 Coupling, cohesion, extensibility"
+      ]
+    },
+    "practical_application": {
+      "project_title": "Mini Library Management System",
+      "prerequisites_covered": [
+        "Class definition and blueprint",
+        "Object instantiation",
+        "Instance attributes and __init__ constructor",
+        "Encapsulation with access modifiers and @property",
+        "Inheritance hierarchy and super()",
+        "Polymorphism via method overriding"
+      ],
+      "steps": [
+        {
+          "step_number": 1,
+          "instruction": "Create a `Book` class that stores title, author, and ISBN. Use private attributes and expose them via `@property` getters/setters.",
+          "code_or_command": "class Book:\n    def __init__(self, title, author, isbn):\n        self.__title = title\n        self.__author = author\n        self.__isbn = isbn\n    \n    @property\n    def title(self):\n        return self.__title\n    \n    @title.setter\n    def title(self, new_title):\n        self.__title = new_title\n    \n    def display_info(self):\n        return f\"{self.title} by {self.__author} (ISBN: {self.__isbn})\"",
+          "expected_outcome": "`Book` objects can be created and their title can be read/updated safely."
+        },
+        {
+          "step_number": 2,
+          "instruction": "Create a `Library` class that maintains a list of `Book` objects and provides methods to add, remove, and list books.",
+          "code_or_command": "class Library:\n    def __init__(self):\n        self._catalog = []  # protected attribute\n    \n    def add_book(self, book):\n        self._catalog.append(book)\n    \n    def remove_book(self, isbn):\n        self._catalog = [b for b in self._catalog if b._Book__isbn != isbn]\n    \n    def list_books(self):\n        return [b.display_info() for b in self._catalog]",
+          "expected_outcome": "`Library` can store and manage multiple `Book` instances."
+        },
+        {
+          "step_number": 3,
+          "instruction": "Define an `EBook` subclass of `Book` that adds a `file_format` attribute and overrides `display_info` to include the format.",
+          "code_or_command": "class EBook(Book):\n    def __init__(self, title, author, isbn, file_format):\n        super().__init__(title, author, isbn)\n        self.__file_format = file_format\n    \n    @property\n    def file_format(self):\n        return self.__file_format\n    \n    def display_info(self):\n        base_info = super().display_info()\n        return f\"{base_info} [{self.file_format}]\"",
+          "expected_outcome": "`EBook` objects behave like `Book` but show their format when displayed."
+        },
+        {
+          "step_number": 4,
+          "instruction": "Instantiate several `Book` and `EBook` objects, add them to a `Library`, and demonstrate polymorphic calls to `display_info`.",
+          "code_or_command": "lib = Library()\nbook1 = Book('1984', 'George Orwell', '1234567890')\nebook1 = EBook('Python Tricks', 'Dan Bader', '0987654321', 'PDF')\nlib.add_book(book1)\nlib.add_book(ebook1)\nfor info in lib.list_books():\n    print(info)",
+          "expected_outcome": "Console prints information for both `Book` and `EBook`, showing the overridden format for the ebook."
+        }
+      ],
+      "complete_solution_code": "class Book:\n    def __init__(self, title, author, isbn):\n        self.__title = title\n        self.__author = author\n        self.__isbn = isbn\n    \n    @property\n    def title(self):\n        return self.__title\n    \n    @title.setter\n    def title(self, new_title):\n        self.__title = new_title\n    \n    def display_info(self):\n        return f\"{self.title} by {self.__author} (ISBN: {self.__isbn})\"\n\nclass Library:\n    def __init__(self):\n        self._catalog = []\n    \n    def add_book(self, book):\n        self._catalog.append(book)\n    \n    def remove_book(self, isbn):\n        self._catalog = [b for b in self._catalog if b._Book__isbn != isbn]\n    \n    def list_books(self):\n        return [b.display_info() for b in self._catalog]\n\nclass EBook(Book):\n    def __init__(self, title, author, isbn, file_format):\n        super().__init__(title, author, isbn)\n        self.__file_format = file_format\n    \n    @property\n    def file_format(self):\n        return self.__file_format\n    \n    def display_info(self):\n        return f\"{super().display_info()} [{self.file_format}]\"\n\n# Demo\nlib = Library()\nbook1 = Book('1984', 'George Orwell', '1234567890')\nebook1 = EBook('Python Tricks', 'Dan Bader', '0987654321', 'PDF')\nlib.add_book(book1)\nlib.add_book(ebook1)\nfor info in lib.list_books():\n    print(info)"
+    },
+    "problem_solving_scenario": {
+      "scenario_title": "Design a Role\u2011Playing Game (RPG) Character System",
+      "background_context": "A small indie studio is building a turn\u2011based RPG. Characters share common attributes (name, health, attack) but different classes (Warrior, Mage, Archer) have unique abilities and resource pools.",
+      "unguided_challenge": "Create a Python class hierarchy that models the shared character state, uses inheritance to define class\u2011specific behavior, encapsulates health as a private attribute with getter/setter validation, and demonstrates polymorphic attack actions without writing any test harness code.",
+      "hints": [
+        "Start with a base `Character` class that stores name, health, and a generic `attack` method.",
+        "Use `super().__init__` in each subclass to reuse the base constructor.",
+        "Make `health` a private attribute (`__health`) and expose it via a `@property` that prevents negative values.",
+        "Override the `attack` method in each subclass to print a class\u2011specific message."
+      ],
+      "evaluation_criteria": [
+        "A `Character` base class exists with appropriate constructor.",
+        "Subclasses `Warrior`, `Mage`, and `Archer` inherit from `Character` using `super()`.",
+        "Health attribute is private and accessed through a validated property.",
+        "Each subclass overrides `attack` and the overridden method is invoked polymorphically.",
+        "Code follows Python naming conventions and runs without errors."
+      ]
+    },
+    "mini_assessment": {
+      "assessment_title": "OOP Fundamentals Checkpoint",
+      "questions": [
+        {
+          "question_id": 1,
+          "question_type": "multiple_choice",
+          "prompt": "Which statement best describes the relationship between a class and an object?",
+          "options": [
+            {
+              "key": "A",
+              "text": "A class is an instance of an object."
+            },
+            {
+              "key": "B",
+              "text": "An object is a blueprint that defines a class."
+            },
+            {
+              "key": "C",
+              "text": "A class defines a blueprint; an object is a concrete instance of that blueprint."
+            },
+            {
+              "key": "D",
+              "text": "Objects and classes are interchangeable terms in Python."
+            }
+          ],
+          "correct_answer": "C",
+          "explanation": "A class provides the template (attributes and methods); an object is a concrete instance created from that template. This aligns with CS2023\u2011SDF\u2011OOP\u2011LO1."
+        },
+        {
+          "question_id": 2,
+          "question_type": "fill_in_the_blank",
+          "prompt": "In a subclass constructor, the call to the parent constructor is written as __________.",
+          "options": null,
+          "correct_answer": "super().__init__(... )",
+          "explanation": "Using `super()` ensures proper initialization of the base class and supports multiple inheritance. This matches the syntax listed in the theory section."
+        },
+        {
+          "question_id": 3,
+          "question_type": "multiple_choice",
+          "prompt": "Which naming convention signals a *private* attribute in Python?",
+          "options": [
+            {
+              "key": "A",
+              "text": "single underscore prefix, e.g., _attr"
+            },
+            {
+              "key": "B",
+              "text": "double underscore prefix, e.g., __attr"
+            },
+            {
+              "key": "C",
+              "text": "all caps, e.g., ATTR"
+            },
+            {
+              "key": "D",
+              "text": "no underscore, e.g., attr"
+            }
+          ],
+          "correct_answer": "B",
+          "explanation": "A double underscore triggers name\u2011mangling, making the attribute effectively private. This is covered in Unit\u202f3 and cited in the Python Tutorial."
+        }
+      ]
+    },
+    "citations": [
+      {
+        "title": "Computer Science Curricula 2023 (CS2023) \u2013 SDF: Software Development Fundamentals",
+        "url": "https://doi.org/10.1145/3664191",
+        "snippet": "Mandates core competencies in object\u2011oriented decomposition, encapsulation of state, inheritance hierarchies, and polymorphic dispatch."
+      },
+      {
+        "title": "Python Tutorial \u2013 Classes",
+        "url": "https://docs.python.org/3/tutorial/classes.html",
+        "snippet": "Authoritative specification for Python class syntax, instance objects, method objects, inheritance, and private variables."
+      },
+      {
+        "title": "Python 3 Object-Oriented Programming (4th ed.)",
+        "url": "https://www.packtpub.com/en-us/product/python-3-object-oriented-programming-9781801077262",
+        "snippet": "Covers design principles, inheritance vs. composition, and Pythonic data modeling."
+      },
+      {
+        "title": "Design Patterns: Elements of Reusable Object-Oriented Software",
+        "url": "https://dl.acm.org/doi/book/10.5555/186897",
+        "snippet": "Establishes interface\u2011based programming and behavioral contracts that underpin polymorphism."
+      },
+      {
+        "title": "ACM/IEEE-CS/AAAI Computer Science Curricula 2023 (CS2023) \u2014 SDF: Software Development Fundamentals",
+        "url": "https://doi.org/10.1145/3664191",
+        "snippet": "Mandates core competencies in object-oriented decomposition, encapsulation of state, inheritance hierarchies, and polymorphic dispatch."
+      },
+      {
+        "title": "Python Software Foundation (2026) \u2014 The Python Tutorial, Section 9: Classes",
+        "url": "https://docs.python.org/3/tutorial/classes.html",
+        "snippet": "Authoritative specification for Python class syntax, instance objects, method objects, inheritance, and private variables."
+      },
+      {
+        "title": "Lott, S. F., & Phillips, D. (2021). Python 3 Object-Oriented Programming (4th ed.). Packt Publishing.",
+        "url": "https://www.packtpub.com/en-us/product/python-3-object-oriented-programming-9781801077262",
+        "snippet": "Industry and academic reference covering object-oriented design principles, inheritance vs. composition, and Pythonic data modeling."
+      },
+      {
+        "title": "Gamma, E., Helm, R., Johnson, R., & Vlissides, J. (1994). Design Patterns: Elements of Reusable Object-Oriented Software. Addison-Wesley.",
+        "url": "https://dl.acm.org/doi/book/10.5555/186897",
+        "snippet": "Foundational software engineering text establishing interface-based programming and object-oriented behavioral contracts."
+      }
+    ]
+  }
+}

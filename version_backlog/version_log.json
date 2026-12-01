@@ -1,0 +1,678 @@
+[
+  {
+    "version": "v0.0",
+    "folder": "version_backlog/v0.0_initial_scaffolding",
+    "timestamp": "2026-10-21 14:54:14",
+    "summary": "Initial project scaffolding, 4-tier Pydantic schemas, dual-model pipeline, pedagogical validator, and SQLAlchemy ERD models.",
+    "changed_files": [
+      "README.md",
+      "backend/.env.example",
+      "backend/requirements.txt",
+      "backend/app/__init__.py",
+      "backend/app/core/__init__.py",
+      "backend/app/core/config.py",
+      "backend/app/models/__init__.py",
+      "backend/app/models/entities.py",
+      "backend/app/schemas/__init__.py",
+      "backend/app/schemas/curriculum.py",
+      "backend/app/services/__init__.py",
+      "backend/app/services/retrieval.py",
+      "backend/app/services/synthesizer.py",
+      "backend/app/services/validator.py",
+      "backend/app/services/pipeline.py",
+      "backend/app/main.py",
+      "backend/test_pipeline.py",
+      "frontend/README.md",
+      "frontend/types/curriculum.ts"
+    ],
+    "details": [
+      "Created backend FastAPI structure and frontend TypeScript contract.",
+      "Defined 4-tier pedagogical schemas in backend/app/schemas/curriculum.py.",
+      "Implemented RetrievalService, SynthesizerService, PedagogicalValidator, and CourseGenerationPipeline.",
+      "Defined SQLAlchemy ORM entities matching Figure 3 ERD in backend/app/models/entities.py.",
+      "Created backend/test_pipeline.py for Sprint 1 prototype verification."
+    ]
+  },
+  {
+    "version": "v0.1",
+    "folder": "version_backlog/v0.1_database_persistence",
+    "timestamp": "2026-10-21 14:54:14",
+    "summary": "Added SQLite/SQLAlchemy session manager, CRUD endpoints, drag-and-drop sequence_order reordering, Community Library toggle, and manual educator override.",
+    "changed_files": [
+      "backend/app/core/database.py",
+      "backend/app/schemas/database.py",
+      "backend/app/api/__init__.py",
+      "backend/app/api/courses.py",
+      "backend/app/main.py",
+      "backend/test_database_persistence.py"
+    ],
+    "details": [
+      "Added backend/app/core/database.py with SessionLocal, get_db(), and init_db() default educator seeding.",
+      "Added backend/app/schemas/database.py for strongly-typed course and module persistence payloads.",
+      "Added backend/app/api/courses.py exposing POST/GET/PUT/DELETE endpoints for courses, reordering, and manual override.",
+      "Updated backend/app/main.py to initialize database on startup lifespan and mount courses_router.",
+      "Added backend/test_database_persistence.py verifying 100% CRUD and override compliance."
+    ]
+  },
+  {
+    "version": "v0.2",
+    "folder": "version_backlog/v0.2_schema_exports_and_live_gemini",
+    "timestamp": "2026-10-21 14:54:14",
+    "summary": "Exported standalone JSON schemas for the 4 modules, added schema validation test, and integrated live Google Gemini 3 Flash native JSON synthesis.",
+    "changed_files": [
+      "backend/app/core/config.py",
+      "backend/app/services/synthesizer.py",
+      "backend/.env.example",
+      "backend/course_module_schema.json",
+      "backend/openai_playground_schema.json",
+      "backend/test_schema_validation.py",
+      "backend/test_pipeline.py",
+      "backend/schemas_export/1_theory_schema.json",
+      "backend/schemas_export/2_practical_application_schema.json",
+      "backend/schemas_export/3_problem_solving_scenario_schema.json",
+      "backend/schemas_export/4_mini_assessment_schema.json",
+      "backend/schemas_export/full_course_module_schema.json"
+    ],
+    "details": [
+      "Exported standalone JSON schema files into backend/schemas_export/ for supervisor review.",
+      "Created backend/test_schema_validation.py to verify Draft 2020-12 JSON Schema compliance and catch corrupted outputs.",
+      "Updated backend/app/core/config.py and backend/app/services/synthesizer.py to support Google Gemini Free Tier (gemini-3-flash-preview) native REST JSON mode.",
+      "Updated backend/test_pipeline.py to automatically save sample_generated_output.json on execution."
+    ]
+  },
+  {
+    "version": "v0.3",
+    "folder": "version_backlog/v0.3_pdf_txt_ingestion",
+    "timestamp": "2026-10-29 18:11:03",
+    "summary": "Implemented PDF and TXT document ingestion engine with scope boundary enforcement and end-to-end generation routes.",
+    "changed_files": [
+      "backend/requirements.txt",
+      "backend/app/services/ingestion.py",
+      "backend/app/api/ingestion.py",
+      "backend/app/main.py",
+      "backend/test_ingestion.py"
+    ],
+    "details": [
+      "Updated backend/requirements.txt to include pypdf>=4.0.0 and python-multipart>=0.0.9.",
+      "Added backend/app/services/ingestion.py (DocumentIngestionService & IngestionResult) supporting PDF and TXT extraction and enforcing Proposal Page 8 scope boundaries.",
+      "Added backend/app/api/ingestion.py exposing POST /api/ingest/extract and POST /api/ingest/generate.",
+      "Updated backend/app/main.py to mount ingestion_router.",
+      "Added backend/test_ingestion.py verifying TXT extraction, PDF extraction, multimedia rejection, blank scan rejection, and end-to-end PDF-to-curriculum generation."
+    ]
+  },
+  {
+    "version": "v0.4",
+    "folder": "version_backlog/v0.4_multi_model_benchmarking",
+    "timestamp": "2026-10-29 18:31:34",
+    "summary": "Added multi-model routing (Gemini 3 Flash, Gemini 3.1 Flash-Lite, OpenAI GPT-OSS 120B/20B via Groq Free, OpenRouter Free Nemotron/Gemma 4, xAI Grok) and automated Appendix B benchmark runner.",
+    "changed_files": [
+      "backend/app/core/config.py",
+      "backend/app/schemas/curriculum.py",
+      "backend/app/services/synthesizer.py",
+      "backend/app/services/pipeline.py",
+      "backend/.env.example",
+      "backend/benchmark_models.py",
+      "backend/schemas_export/MULTI_MODEL_BENCHMARK.md",
+      "backend/schemas_export/multi_model_benchmark_results.json"
+    ],
+    "details": [
+      "Updated backend/app/core/config.py and backend/.env.example with GROQ_API_KEY (defaulting to openai/gpt-oss-120b), OPENROUTER_API_KEY, and XAI_API_KEY.",
+      "Updated backend/app/schemas/curriculum.py to support per-request provider and model overrides and report provider_used and model_used.",
+      "Updated backend/app/services/synthesizer.py and backend/app/services/pipeline.py to route dynamically across Gemini, Groq, OpenRouter, xAI Grok, and OpenAI.",
+      "Created backend/benchmark_models.py and generated live benchmark results in backend/schemas_export/MULTI_MODEL_BENCHMARK.md."
+    ]
+  },
+  {
+    "version": "v0.5",
+    "folder": "version_backlog/v0.5_acm_ieee_and_evaluation",
+    "timestamp": "2026-11-02 08:33:01",
+    "summary": "ACM/IEEE CS2023 Subject Scoping, Course Outline Prompt Injection, Prompt Evolution Logging (v0.0->v0.1->v0.2), & 3-AI Multi-Criteria Evaluation",
+    "changed_files": [
+      "backend/app/core/acm_ieee_resources.py",
+      "backend/app/services/retrieval.py",
+      "backend/app/services/synthesizer.py",
+      "backend/app/services/evaluator.py",
+      "backend/evaluate_prompt_evolution_and_models.py",
+      "backend/evaluation_logs/SUPERVISOR_EVALUATION_REPORT.md",
+      "backend/evaluation_logs/original_output_model_1_gemini_3_flash.json",
+      "backend/evaluation_logs/original_output_model_2_gemini_3_1_flash_lite.json",
+      "backend/evaluation_logs/original_output_model_3_gemma_4_26b_moe.json",
+      "backend/evaluation_logs/prompt_v0.0_naive_unstructured.json",
+      "backend/evaluation_logs/prompt_v0.1_schema_only.json",
+      "backend/evaluation_logs/prompt_v0.2_acm_ieee_resourced.json"
+    ],
+    "details": [
+      "Created acm_ieee_resources.py anchoring subject to ACM/IEEE-CS/AAAI CS2023 (SDF-OOP & SDF-DS in Python) with 5-unit course outlines and 4 authoritative citations",
+      "Updated retrieval.py and synthesizer.py to inject full course outlines and authoritative resources into prompts and added Gemma 4 thinkingLevel MINIMAL support",
+      "Created evaluator.py implementing FLASK (Ye et al., 2024), G-Eval (Liu et al., 2023), SoEval (Liu et al., 2024), and ACM/IEEE CS2023 rubrics",
+      "Executed evaluate_prompt_evolution_and_models.py logging Prompt v0.0, v0.1, v0.2 and live raw outputs from Gemini 3 Flash, Gemini 3.1 Flash-Lite, and Gemma 4 26B-A4B IT"
+    ]
+  },
+  {
+    "version": "v0.6",
+    "folder": "version_backlog/v0.6_cross_model_ai_validator_and_failover",
+    "timestamp": "2026-11-02 09:13:38",
+    "summary": "Hybrid Two-Stage Validation Engine (Stage 3A Deterministic Parser + Stage 3B Cross-Model AI Peer Auditor) & Automatic Free-Tier Model Failover Chain",
+    "changed_files": [
+      "backend/app/schemas/curriculum.py",
+      "backend/app/services/synthesizer.py",
+      "backend/app/services/validator.py",
+      "backend/app/services/pipeline.py",
+      "backend/test_cross_model_validation.py"
+    ],
+    "details": [
+      "Added PeerValidationReport schema and validator_model_used / peer_validation_report fields to GenerationResult in curriculum.py",
+      "Added _build_failover_chain() in synthesizer.py to automatically fail over across gemini-3-flash-preview, gemini-3.1-flash-lite-preview, gemini-flash-latest (evergreen alias), gemma-4-26b-a4b-it, and secondary cloud providers",
+      "Upgraded PedagogicalValidator in validator.py with Stage 3B cross_validate_with_peer_ai() using a distinct AI model from the synthesizer to audit prerequisite consistency, factual/quiz accuracy, and Blooms Taxonomy alignment",
+      "Updated CourseGenerationPipeline in pipeline.py to execute Stage 3A + Stage 3B validation and feed peer AI critiques into the self-correcting retry loop",
+      "Created and verified test_cross_model_validation.py (3/3 live tests passed)"
+    ]
+  },
+  {
+    "version": "v0.7",
+    "folder": "version_backlog/v0.7_groq_openrouter_6_model_benchmark",
+    "timestamp": "2026-11-02 17:25:38",
+    "summary": "Live Multi-Company 6-AI Benchmark (Google, OpenAI, NVIDIA, Alibaba Qwen via Gemini, Groq & OpenRouter) + Cross-Company Peer AI Validation",
+    "changed_files": [
+      "backend/app/core/config.py",
+      "backend/app/services/synthesizer.py",
+      "backend/app/services/validator.py",
+      "backend/evaluate_prompt_evolution_and_models.py",
+      "backend/evaluation_logs/SUPERVISOR_EVALUATION_REPORT.md",
+      "backend/evaluation_logs/original_output_model_1_gemini_3_flash.json",
+      "backend/evaluation_logs/original_output_model_2_gemini_3_1_flash_lite.json",
+      "backend/evaluation_logs/original_output_model_2_openai_gpt_oss_120b.json",
+      "backend/evaluation_logs/original_output_model_3_gemma_4_26b_moe.json",
+      "backend/evaluation_logs/original_output_model_3_nvidia_nemotron_550b.json",
+      "backend/evaluation_logs/original_output_model_4_alibaba_qwen_3_8_27b.json",
+      "backend/evaluation_logs/original_output_model_5_gemini_3_1_flash_lite.json",
+      "backend/evaluation_logs/original_output_model_6_gemma_4_26b_moe.json",
+      "backend/evaluation_logs/prompt_v0.0_naive_unstructured.json",
+      "backend/evaluation_logs/prompt_v0.1_schema_only.json",
+      "backend/evaluation_logs/prompt_v0.2_acm_ieee_resourced.json"
+    ],
+    "details": [
+      "Added inline comment stripping validator for API keys in config.py",
+      "Updated synthesizer.py with max_tokens=8192 for OpenAI-compatible gateways, <think> tag stripping, and Perplexity provider support",
+      "Upgraded validator.py Stage 3B to perform Cross-Company Peer AI Auditing (OpenAI gpt-oss-120b auditing Google models, and Google Gemini auditing OpenAI/NVIDIA/Alibaba models)",
+      "Executed evaluate_prompt_evolution_and_models.py across 6 live AI models spanning 4 AI creators and generated updated SUPERVISOR_EVALUATION_REPORT.md"
+    ]
+  },
+  {
+    "version": "v0.8",
+    "folder": "version_backlog/v0.8_frontend_educator_dashboard",
+    "timestamp": "2026-11-03 14:35:52",
+    "summary": "Full-Stack Web Educator Dashboard, 4-Tier Interactive Curriculum Viewer, PDF/TXT Upload Studio, Manual Override Editor, Module Reordering, Community Library, & 6-AI Benchmark Lab",
+    "changed_files": [
+      "backend/app/main.py",
+      "backend/app/api/ingestion.py",
+      "backend/test_frontend_dashboard.py",
+      "frontend/index.html",
+      "frontend/styles.css",
+      "frontend/app.js"
+    ],
+    "details": [
+      "Created frontend/index.html, frontend/styles.css, and frontend/app.js providing a 4-view Educator Web Application served directly by FastAPI",
+      "Added /api/status, /api/models, /api/evaluation-summary, static file mounting, and initial Community Library course seeding in backend/app/main.py",
+      "Added provider and model overrides to /api/ingest/generate in backend/app/api/ingestion.py",
+      "Created and verified backend/test_frontend_dashboard.py (7/7 tests passed)"
+    ]
+  },
+  {
+    "version": "v0.8.1",
+    "folder": "version_backlog/v0.8.1_dynamic_topics_and_json_repair",
+    "timestamp": "2026-11-09 16:01:17",
+    "summary": "Dynamic ACM/IEEE CS2023 Custom Topic Engine, UI Custom Topic auto-clear, and Parser-Guided JSON Syntax Auto-Repair for OpenRouter 550B outputs.",
+    "changed_files": [
+      "backend/app/core/acm_ieee_resources.py",
+      "backend/app/services/synthesizer.py",
+      "frontend/index.html",
+      "frontend/app.js",
+      "backend/test_frontend_dashboard.py"
+    ],
+    "details": [
+      "Updated get_curriculum_resource(topic) in acm_ieee_resources.py to dynamically classify any custom topic into its matching ACM/IEEE CS2023 Knowledge Area (CS2023-AI, DM, SEC, NC, SPD, SE, SDF) with a tailored 5-unit outline and citations.",
+      "Added _repair_and_parse_json() in synthesizer.py to automatically repair unescaped newlines, missing commas (Expecting comma delimiter at char 31889), unescaped quotes, and token-limit truncations.",
+      "Added + Custom Topic (Clear Preset) chip button and automatic preset-notes clearing in frontend/index.html and frontend/app.js."
+    ]
+  },
+  {
+    "version": "v0.9",
+    "folder": "version_backlog/v0.9_multi_user_db_and_live_stage1_research_ai",
+    "timestamp": "2026-11-10 14:12:09",
+    "summary": "Multi-User Educator Database & Workspace Isolation (/api/users/register, /api/users/login, per-user courses, Community Library cloning) + Live Multi-Source Stage 1 AI Resource & Literature Discovery Engine (CrossRef Academic DOIs + Wikipedia API + Stage 1 AI Researcher).",
+    "changed_files": [
+      "backend/app/api/users.py",
+      "backend/app/api/courses.py",
+      "backend/app/core/database.py",
+      "backend/app/schemas/database.py",
+      "backend/app/schemas/curriculum.py",
+      "backend/app/services/retrieval.py",
+      "backend/app/services/pipeline.py",
+      "backend/app/main.py",
+      "frontend/index.html",
+      "frontend/app.js",
+      "backend/test_frontend_dashboard.py"
+    ],
+    "details": [
+      "Created backend/app/api/users.py with GET /api/users/, POST /api/users/register, POST /api/users/login, and GET /api/users/{id}, and seeded 3 default educator profiles in database.py.",
+      "Updated backend/app/api/courses.py with per-user filtering (?user_id=...), creator_name attribution, and POST /api/courses/{id}/clone?target_user_id=... for cloning Community Library courses into a user workspace.",
+      "Upgraded backend/app/services/retrieval.py to execute concurrent live Stage 1 resource discovery across CrossRef Academic DOIs, Wikipedia Technical API, and a dedicated Stage 1 AI Research Agent (openai/gpt-oss-120b / gemini-3-flash-preview / Perplexity).",
+      "Updated frontend/index.html and frontend/app.js with the Topbar Educator Account Switcher, Registration/Sign-In modal, Stage 1 Resource Discovery telemetry pill, per-user course views, and Community Library cloning."
+    ]
+  },
+  {
+    "version": "v0.9.1",
+    "folder": "version_backlog/v0.9.1_peer_reviewed_journals_and_notebooklm_stage1",
+    "timestamp": "2026-11-10 14:23:48",
+    "summary": "Removed Wikipedia completely and upgraded Stage 1 to OpenAlex Peer-Reviewed Journals & Full Abstracts (250M+ works, open equivalent of Google Scholar) + CrossRef Academic DOIs + NotebookLM-Style Source-Grounded Literature Synthesis AI.",
+    "changed_files": [
+      "backend/app/services/retrieval.py",
+      "frontend/index.html",
+      "frontend/app.js",
+      "backend/test_frontend_dashboard.py"
+    ],
+    "details": [
+      "Removed Wikipedia/MediaWiki lookup from RetrievalService so 100% of external citations come from peer-reviewed study papers, journals, conference proceedings, and textbooks.",
+      "Added _search_openalex_peer_reviewed_journals(topic) querying OpenAlex Scholarly Works API (https://api.openalex.org/works) to fetch peer-reviewed journal papers, citation counts, DOIs, and reconstruct full paper abstracts from abstract_inverted_index.",
+      "Upgraded _run_notebooklm_style_stage1_researcher() to ingest the retrieved OpenAlex/CrossRef paper abstracts and educator PDF/notes and synthesize a NotebookLM-style source-grounded academic literature briefing."
+    ]
+  },
+  {
+    "version": "v0.9.2",
+    "folder": "version_backlog/v0.9.2_supplemental_assets_and_multi_module_append",
+    "timestamp": "2026-11-10 16:35:13",
+    "summary": "Priority 1 Completed: Wired up the 4th ERD table (supplemental_assets: flashcard, slides, lecture_script) and added Multi-Module Course Appending (POST /api/courses/{id}/modules) for live sequence_order reordering.",
+    "changed_files": [
+      "backend/app/schemas/database.py",
+      "backend/app/api/courses.py",
+      "frontend/index.html",
+      "frontend/app.js",
+      "backend/test_frontend_dashboard.py"
+    ],
+    "details": [
+      "Added SupplementalAssetResponse to schemas/database.py and wired _build_supplemental_assets_payloads() and _persist_supplemental_assets_for_db_module() in api/courses.py.",
+      "Added POST /api/courses/{course_id}/modules (append_module_to_course) and POST /api/courses/{course_id}/modules/{module_id}/assets (regenerate_module_supplemental_assets).",
+      "Added the 6th Studio Tab (Supplemental Study Assets) with one-click .md downloads and the + Append Module course selector in frontend/index.html and frontend/app.js.",
+      "Added Test 12 in test_frontend_dashboard.py verifying multi-module appending, sequence_order swapping, and supplemental_assets persistence (12/12 passed)."
+    ]
+  },
+  {
+    "version": "v0.9.3",
+    "folder": "version_backlog/v0.9.3_header_and_profile_dropdown_simplification",
+    "timestamp": "2026-11-10 17:05:38",
+    "summary": "Simplified Topbar UI: Removed subtitle and Live AI Gateways pill, renamed navigation tabs to intuitive labels (Create Course, My Courses, Community Library, AI Benchmarks), and added a circular Profile Avatar button with a dropdown menu for profile switching and account settings.",
+    "changed_files": [
+      "frontend/index.html",
+      "frontend/styles.css",
+      "frontend/app.js"
+    ],
+    "details": [
+      "Removed the long subtitle under Scholar.AI and removed the Live AI Gateways status pill from the header in frontend/index.html.",
+      "Generalized the 4 primary navigation tabs to: Create Course, My Courses, Community Library, and AI Benchmarks.",
+      "Replaced the inline user select bar with a top-right circular Profile Avatar button (#btn-profile-avatar) that opens #profile-dropdown with active user info, profile switching, and Profile Settings & Sign In / Register."
+    ]
+  },
+  {
+    "version": "v0.9.4",
+    "folder": "version_backlog/v0.9.4_ai_testing_design_logs_pdf_outline_and_pptx_pdf_exports",
+    "timestamp": "2026-11-18 17:14:39",
+    "summary": "Added AI Testing & System Design Decision Log (EXP-01..EXP-07 + continuous live CSV/JSON/MD telemetry), direct PDF upload inside Course Outline section, and accessible Microsoft PowerPoint (.pptx) and Adobe PDF (.pdf) exports for all generated lesson resources.",
+    "changed_files": [
+      "backend/app/services/ai_test_logger.py",
+      "backend/app/services/exporter.py",
+      "backend/app/api/exports.py",
+      "backend/app/services/pipeline.py",
+      "backend/app/main.py",
+      "frontend/index.html",
+      "frontend/app.js",
+      "backend/test_frontend_dashboard.py",
+      "backend/ai_testing_logs/AI_TESTING_AND_DESIGN_DECISIONS.md",
+      "backend/ai_testing_logs/ai_design_decision_records.json",
+      "backend/ai_testing_logs/live_ai_test_telemetry.csv"
+    ],
+    "details": [
+      "Created backend/app/services/ai_test_logger.py and backend/ai_testing_logs/ (AI_TESTING_AND_DESIGN_DECISIONS.md, ai_design_decision_records.json, live_ai_test_telemetry.csv) recording controlled AI experiments and continuous pipeline test runs to guide system design decisions.",
+      "Created backend/app/services/exporter.py and backend/app/api/exports.py generating real widescreen PowerPoint (.pptx) presentations and formatted PDF (.pdf) documents for full lessons, flashcards, slides, and instructor lecture scripts.",
+      "Added direct PDF Course Outline upload (#course-outline-pdf) inside the Course Outline & Educator Constraints section in frontend/index.html and frontend/app.js.",
+      "Added Test 13 (.pptx/.pdf exports & Course Outline PDF extraction) and Test 14 (AI Testing & System Design Decision Log) in test_frontend_dashboard.py (14/14 passed)."
+    ]
+  },
+  {
+    "version": "v0.9.5",
+    "folder": "version_backlog/v0.9.5_spiral_curriculum_contradiction_reframing",
+    "timestamp": "2026-11-18 17:58:19",
+    "summary": "Implemented 4-Framework Topic-to-Complexity Contradiction Detector & Spiral/ZPD Pedagogical Reframing Engine (Bruner Spiral Curriculum, Harden 1999; 2D Bloom Taxonomy, Anderson & Krathwohl 2001; Vygotsky ZPD Scaffolding, Wood et al. 1976; ACM/IEEE CS2023) + EXP-08 in AI Design Decision Log.",
+    "changed_files": [
+      "backend/app/core/acm_ieee_resources.py",
+      "backend/app/services/retrieval.py",
+      "backend/app/services/pipeline.py",
+      "backend/app/api/exports.py",
+      "backend/app/services/ai_test_logger.py",
+      "frontend/index.html",
+      "frontend/app.js",
+      "backend/test_frontend_dashboard.py",
+      "backend/ai_testing_logs/AI_TESTING_AND_DESIGN_DECISIONS.md",
+      "backend/ai_testing_logs/ai_design_decision_records.json",
+      "backend/ai_testing_logs/live_ai_test_telemetry.csv"
+    ],
+    "details": [
+      "Added analyze_topic_complexity_alignment() in acm_ieee_resources.py to detect Up-Scaffolding (e.g. Programming 1 at Year 3 Advanced) and Down-Scaffolding (e.g. Distributed Consensus at Year 1 Foundational) contradictions and generate 4-Framework reframing directives and citations.",
+      "Added GET /api/check-alignment in api/exports.py and wired #alignment-alert-box in frontend/index.html and frontend/app.js with 1-click Switch to Recommended Tier vs. Keep Selected Tier & Apply Reframing.",
+      "Logged EXP-08 in AI_TESTING_AND_DESIGN_DECISIONS.md and verified with Test 15 in test_frontend_dashboard.py (15/15 passed)."
+    ]
+  },
+  {
+    "version": "v0.9.6",
+    "folder": "version_backlog/v0.9.6_ui_declutter_and_native_http_downloads",
+    "timestamp": "2026-11-18 18:42:24",
+    "summary": "Decluttered Create Course UI and fixed all download buttons (.pptx, .pdf, .md, .json) via browser-native HTTP Content-Disposition form submission (POST /api/export/download) + Cache-Control: no-store.",
+    "changed_files": [
+      "backend/app/api/exports.py",
+      "backend/app/main.py",
+      "frontend/index.html",
+      "frontend/styles.css",
+      "frontend/app.js",
+      "backend/test_frontend_dashboard.py"
+    ],
+    "details": [
+      "Added POST /api/export/download in backend/app/api/exports.py and #native-download-form in frontend/index.html + submitNativeDownloadForm() in frontend/app.js.",
+      "Added Cache-Control: no-store middleware on / and /static/ in backend/app/main.py and ?v=0.9.6 query strings in frontend/index.html.",
+      "Decluttered frontend/index.html by removing duplicate top PDF upload tabs, collapsing 4-stage AI telemetry into a details bar, and simplifying labels."
+    ]
+  },
+  {
+    "version": "v0.9.7",
+    "folder": "version_backlog/v0.9.7_multi_chapter_slide_sets_60_slides",
+    "timestamp": "2026-11-18 19:04:19",
+    "summary": "Expanded each chapter into a full 5-Slide Presentation Set (supporting 5, 8, 10, or 12 Chapters = up to 12 Slide Sets / 60 Slides total) with per-chapter and master all-chapters PowerPoint (.pptx) and PDF (.pdf) downloads.",
+    "changed_files": [
+      "backend/app/services/exporter.py",
+      "backend/app/api/exports.py",
+      "frontend/index.html",
+      "frontend/app.js",
+      "backend/test_frontend_dashboard.py"
+    ],
+    "details": [
+      "Added LessonResourceExporter.build_chapter_slide_sets(module, target_chapters=12) in exporter.py expanding each chapter into 5 structured slides (Overview & Objectives, Theoretical Architecture, Formal Rules & Invariants, Guided Coding Walkthrough, and Challenge & Review Quiz).",
+      "Updated POST /api/export/download, /api/export/pptx, and /api/export/pdf to support target_chapters (5..16) and chapter_index (1..N) for downloading either a single Chapter Set or the All-Chapters Master Deck, and added POST /api/export/chapter-sets.",
+      "Updated frontend/index.html and frontend/app.js with the Chapter Slide Sets selector (12, 10, 8, or 5 Chapters), interactive expandable Chapter Set cards, and per-chapter .pptx and .pdf download buttons."
+    ]
+  },
+  {
+    "version": "v0.9.8",
+    "folder": "version_backlog/v0.9.8_universal_semantic_ai_topic_classifier",
+    "timestamp": "2026-11-19 15:04:50",
+    "summary": "Implemented Universal Semantic AI Topic & Academic Level Classifier (_classify_topic_semantically_with_ai) evaluating ANY topic across ANY discipline (Mechanical/DIY Engineering, Biology, Physics, Chemistry, Economics, Mathematics, Computer Science) for canonical year level, 3-year depth ceiling map, and discipline-authentic Spiral/ZPD reframed outlines.",
+    "changed_files": [
+      "backend/app/core/acm_ieee_resources.py",
+      "backend/app/services/synthesizer.py",
+      "frontend/index.html",
+      "frontend/app.js",
+      "backend/test_frontend_dashboard.py"
+    ],
+    "details": [
+      "Added _classify_topic_semantically_with_ai() and _classify_topic_universal_fallback() in acm_ieee_resources.py using live AI (Groq/Gemini) with in-memory caching to detect academic discipline, canonical complexity (Foundational/Intermediate/Advanced), 3-tier depth_ceiling_map, and discipline-authentic reframed outlines.",
+      "Updated SynthesizerService.generate_course_module() in synthesizer.py to be domain-adaptive across all STEM, engineering, natural science, and academic disciplines.",
+      "Updated frontend/index.html and frontend/app.js to display the AI-detected discipline badge and expandable 3-year Depth Ceiling Map inside #alignment-alert-box.",
+      "Added Test 17 in test_frontend_dashboard.py verifying live semantic classification on DIY Mechanics using recycle material and Mendelian Genetics and Punnett Squares (17/17 passed)."
+    ]
+  },
+  {
+    "version": "v0.9.9",
+    "folder": "version_backlog/v0.9.9_lexend_sage_beige_single_panel_ui",
+    "timestamp": "2026-11-19 15:29:05",
+    "summary": "Redesigned UI with Lexend typography, Sage Green & Warm Beige color palette, separated single-panel Create Course and Lesson Viewer tabs, hidden AI Benchmarks tab and Quick Load Sample box, uniform download toolbars, and explicit dropdown chevron icons.",
+    "changed_files": [
+      "frontend/index.html",
+      "frontend/styles.css",
+      "frontend/app.js"
+    ],
+    "details": [
+      "Loaded Google Fonts Lexend and applied a soft Sage Green (#557a66 / #2f3e35) and Warm Beige (#f5f2eb / #fbf9f5) color scheme in frontend/index.html and frontend/styles.css.",
+      "Hidden the AI Benchmarks tab (#nav-benchmarks) and Quick Load Sample box (.quick-demo-box) for a clean teacher-focused workspace.",
+      "Streamlined Create Course (#view-studio) into a centered single-panel form and separated the generated lesson into a dedicated single-panel Lesson Viewer tab (#view-viewer).",
+      "Added .uniform-action-toolbar, .uniform-card-header, and .uniform-right-actions for consistent .pptx and .pdf button positioning, plus explicit chevron badges (.chevron-badge, .profile-chevron) on all expandable menus."
+    ]
+  },
+  {
+    "version": "v1.0.0",
+    "folder": "version_backlog/v1.0.0_customizable_lesson_outputs_and_clean_slides_ui",
+    "timestamp": "2026-11-19 16:00:03",
+    "summary": "Added customizable material tick-boxes (Presentation Slides, Lecture Notes/Scripts, Study Flashcards) and a Slides-per-Topic slider (3 to 10 slides) on Create Course; removed Open Current Lesson button; default-collapsed chapter slides on Lesson Viewer with dynamic down/up arrow toggling; removed emojis from download buttons; and removed Chapter 1 Deck (5 Slides) clutter badges.",
+    "changed_files": [
+      "backend/app/services/exporter.py",
+      "backend/app/api/exports.py",
+      "frontend/index.html",
+      "frontend/styles.css",
+      "frontend/app.js",
+      "backend/test_frontend_dashboard.py"
+    ],
+    "details": [
+      "Added #chk-gen-slides, #chk-gen-script, #chk-gen-flashcards and #slides-per-chapter-slider (3..10 slides) on Create Course",
+      "Removed #btn-goto-viewer (Open Current Lesson ->)",
+      "Updated exporter.py, exports.py, and app.js to generate 3..10 slides per chapter dynamically",
+      "Collapsed all chapter slide sets by default and wired toggle arrow (\u25be Slides <-> \u25b4 Slides)",
+      "Removed emojis from .pptx/.pdf buttons and removed Chapter X Deck (5 Slides) badges"
+    ]
+  },
+  {
+    "version": "v1.0.1",
+    "folder": "version_backlog/v1.0.1_context_aware_add_topic_and_duplicate_detector",
+    "timestamp": "2026-11-19 16:49:02",
+    "summary": "Implemented context-aware + Add New Topic to existing course with prior-module context injection and mid-course sequence_order insertion, smart duplicate topic / double-generation detection aligned with Capstone Proposal Pages 15-18 & 20, top-of-viewer Presentation Slides with Expand All toggle, and removal of all Tier X: subheaders.",
+    "changed_files": [
+      "backend/app/api/courses.py",
+      "frontend/index.html",
+      "frontend/app.js",
+      "backend/test_frontend_dashboard.py"
+    ],
+    "details": [
+      "Added GET /api/courses/check-duplicate for same-level, variant, and intra-course overlap detection",
+      "Added POST /api/courses/{course_id}/generate-module with _build_prior_course_context_prompt() and atomic mid-course insertion",
+      "Added #duplicate-course-alert soft warning banner on Create Course and #add-topic-modal inside My Courses",
+      "Moved #chapter-slides-section to the top of Lesson Viewer with Expand All toggle and removed all Tier X: / ERD subheaders"
+    ]
+  },
+  {
+    "version": "v1.0.2",
+    "folder": "version_backlog/v1.0.2_per_chapter_mini_challenges_quizzes_and_teacher_exports",
+    "timestamp": "2026-11-20 18:48:47",
+    "summary": "Added per-chapter formative Mini Problem-Solving Challenges and Mini Quizzes (default-collapsed with toggle arrows) plus Teacher Quiz Exports (Printable Student Quiz PDF without answers, Teacher Answer Key PDF, Google Forms Quiz Auto-Builder Script .gs modal with copy/download, and importable .csv).",
+    "changed_files": [
+      "backend/app/services/exporter.py",
+      "backend/app/api/exports.py",
+      "frontend/index.html",
+      "frontend/app.js",
+      "backend/test_frontend_dashboard.py"
+    ],
+    "details": [
+      "Added build_chapter_mini_challenges(), build_chapter_mini_quizzes(), generate_google_forms_script(), generate_quiz_csv_bytes(), and quiz_student/quiz_answer_key/challenge_handout PDF exports in exporter.py",
+      "Extended /api/export/download and added /api/export/google-forms-script and /api/export/chapter-assessments in exports.py",
+      "Added Per-Chapter Mini Challenges, Teacher Quiz Export Toolbar, Per-Chapter Mini Quizzes, and Google Forms modal in index.html & app.js",
+      "Verified 20/20 tests passing in test_frontend_dashboard.py"
+    ]
+  },
+  {
+    "version": "v1.0.3",
+    "folder": "version_backlog/v1.0.3_single_section_ai_regeneration_and_drag_drop_reorder",
+    "timestamp": "2026-11-24 16:03:38",
+    "summary": "Implemented Single-Section AI Regeneration (Proposal Pages 15 & 22), Native HTML5 Drag-and-Drop Module Reordering (Proposal Page 20), Delete Course/Module with sequence_order re-normalization, and fixed async/await execution on generate-module.",
+    "changed_files": [
+      "backend/app/services/synthesizer.py",
+      "backend/app/main.py",
+      "backend/app/api/courses.py",
+      "frontend/index.html",
+      "frontend/styles.css",
+      "frontend/app.js",
+      "backend/test_frontend_dashboard.py"
+    ],
+    "details": [
+      "Added SynthesizerService.regenerate_module_section() and POST /api/regenerate-section with Stage 3A prerequisite enforcement and optional SQLite persistence",
+      "Added Regenerate with AI buttons across all 4 Lesson Viewer tabs and #regen-section-modal with quick feedback presets",
+      "Implemented native HTML5 drag-and-drop reordering (.drag-handle, .dragging, .drag-over) persisting sequence_order via PUT /api/courses/{id}/reorder",
+      "Added DELETE /api/courses/{id} and DELETE /api/courses/{id}/modules/{mid} and fixed async/await in generate_and_add_topic_to_course",
+      "Verified 21/21 tests passing in test_frontend_dashboard.py"
+    ]
+  },
+  {
+    "version": "v1.0.4",
+    "folder": "version_backlog/v1.0.4_chapter_level_regen_labs_delete_and_drag_drop",
+    "timestamp": "2026-11-24 16:24:00",
+    "summary": "Implemented Specific-Chapter AI Regeneration, Per-Chapter Practical Labs (with printable Lab Handout PDF), Delete Unwanted Chapters, and Cross-Tab Chapter Drag-and-Drop Reordering synced across Slides, Labs, Mini Challenges, Mini Quizzes, and exports.",
+    "changed_files": [
+      "backend/app/schemas/curriculum.py",
+      "backend/app/services/exporter.py",
+      "backend/app/api/exports.py",
+      "backend/app/services/synthesizer.py",
+      "backend/app/main.py",
+      "frontend/index.html",
+      "frontend/styles.css",
+      "frontend/app.js",
+      "backend/test_frontend_dashboard.py"
+    ],
+    "details": [
+      "Added chapter_overrides on TheorySection for zero-migration SQLite persistence of per-chapter AI regenerations",
+      "Added build_chapter_practical_labs() and lab_handout PDF export in exporter.py & exports.py",
+      "Added SynthesizerService.regenerate_specific_chapter() and extended POST /api/regenerate-section with chapter_index/chapter_key",
+      "Added #chapter-practical-labs, #regen-chapter-select, deleteChapterAtIndex(), and bindChapterDragAndDrop() across all 4 chapter tabs",
+      "Verified 22/22 tests passing in test_frontend_dashboard.py"
+    ]
+  },
+  {
+    "version": "v1.0.5",
+    "folder": "version_backlog/v1.0.5_decluttered_action_menus_and_manual_chapter_editor",
+    "timestamp": "2026-11-24 16:44:22",
+    "summary": "Decluttered Actions dropdown menus across all 4 chapter tabs and Full Quiz toolbar, plus zero-AI Per-Chapter & Full-Quiz Manual Content Editor synced to all exports and SQLite.",
+    "changed_files": [
+      "frontend/styles.css",
+      "frontend/index.html",
+      "frontend/app.js",
+      "backend/test_frontend_dashboard.py"
+    ],
+    "details": [
+      "Consolidated per-chapter Export/Edit/Regenerate/Delete actions into crisp Actions dropdown menus (2 controls per row).",
+      "Consolidated Full Quiz toolbar into Export Quiz dropdown + Edit Quiz + Regenerate + Reveal Answers.",
+      "Added #chapter-edit-modal for direct manual editing of Chapter Slides, Practical Labs, Mini Challenges, Mini Quizzes, and Full Module Quiz.",
+      "Verified 23/23 automated tests pass including manual edits syncing to PPTX and Google Forms .gs exports."
+    ]
+  },
+  {
+    "version": "v1.0.6",
+    "folder": "version_backlog/v1.0.6_auth_hardening_safe_fallback_version_history_and_course_export",
+    "timestamp": "2026-11-24 17:05:59",
+    "summary": "Authentication hardening (PBKDF2-HMAC-SHA256, HS256 JWT, 401/403 ownership guards, AES-256-GCM BYOK key vault), explicit exponential backoff & SQLite safe cached fallback, non-destructive module version history & restore, and multi-module combined course exports (.zip/.pptx/.pdf).",
+    "changed_files": [
+      "backend/app/core/security.py",
+      "backend/app/services/cache_fallback.py",
+      "backend/app/core/config.py",
+      "backend/app/core/database.py",
+      "backend/app/models/entities.py",
+      "backend/app/schemas/database.py",
+      "backend/app/schemas/curriculum.py",
+      "backend/app/api/users.py",
+      "backend/app/services/synthesizer.py",
+      "backend/app/services/pipeline.py",
+      "backend/app/services/exporter.py",
+      "backend/app/api/courses.py",
+      "backend/app/main.py",
+      "frontend/index.html",
+      "frontend/styles.css",
+      "frontend/app.js",
+      "backend/test_frontend_dashboard.py"
+    ],
+    "details": [
+      "Added backend/app/core/security.py with PBKDF2-HMAC-SHA256, HS256 JWT sessions, ownership guard, and AES-256-GCM API key vault.",
+      "Added backend/app/services/cache_fallback.py and explicit jittered exponential backoff in SynthesizerService + pipeline recovery.",
+      "Added module_versions table, /versions & /restore non-destructive history API + modal UI.",
+      "Added multi-module combined course export API (ZIP bundle, Master PPTX, Course Handbook PDF) + Export Course dropdown in My Courses.",
+      "Verified all 26/26 automated tests pass."
+    ]
+  },
+  {
+    "version": "v1.0.7",
+    "folder": "version_backlog/v1.0.7_clearer_course_topic_ui_and_visible_version_history",
+    "timestamp": "2026-11-24 19:20:15",
+    "summary": "Made Version History always visible in Lesson Viewer and My Courses, and unified educator UI wording around Course -> Topic (Lesson) -> Chapter.",
+    "changed_files": [
+      "frontend/index.html",
+      "frontend/app.js"
+    ],
+    "details": [
+      "Removed hidden class from #btn-open-version-history and added #mod-course-context-badge + one-click Save Course Now prompt for unsaved drafts.",
+      "Added Version History into each Topic Actions dropdown in My Courses.",
+      "Unified Course -> Topic -> Lesson terminology and auto-selected the first course in My Courses so topics appear immediately."
+    ]
+  },
+  {
+    "version": "v1.0.8",
+    "folder": "version_backlog/v1.0.8_module_target_modal_and_single_column_my_courses",
+    "timestamp": "2026-11-25 18:00:21",
+    "summary": "Pre-generation Module destination popup (Create New vs Append to Existing Module) and single-column My Courses drill-down separated into Self-Made Modules and Saved Modules from Community Library.",
+    "changed_files": [
+      "backend/app/models/entities.py",
+      "backend/app/core/database.py",
+      "backend/app/schemas/database.py",
+      "backend/app/api/courses.py",
+      "frontend/index.html",
+      "frontend/styles.css",
+      "frontend/app.js",
+      "backend/test_frontend_dashboard.py"
+    ],
+    "details": [
+      "Added courses.source_type with idempotent SQLite migration (self_made vs community_saved).",
+      "Added #module-target-modal asking which Module to place generated topics under, with automatic save and Version History v1 activation.",
+      "Converted My Courses to single-column Module-first drill-down with Self-Made Modules and Saved Modules from Community Library containers.",
+      "Verified all 27/27 automated tests pass."
+    ]
+  },
+  {
+    "version": "v1.0.9",
+    "folder": "version_backlog/v1.0.9_community_topic_previews_and_generation_countdown",
+    "timestamp": "2026-11-25 18:25:16",
+    "summary": "Community Library complete module sharing with inline topic previews, plus full-panel generation loading screen hiding all inputs with a model-calibrated countdown timer.",
+    "changed_files": [
+      "backend/app/schemas/database.py",
+      "backend/app/api/courses.py",
+      "frontend/index.html",
+      "frontend/styles.css",
+      "frontend/app.js",
+      "backend/test_frontend_dashboard.py"
+    ],
+    "details": [
+      "Added topic_previews to CourseSummaryResponse and GET /api/courses/.",
+      "Upgraded Community Library cards with collapsible Preview Topics list, per-topic Preview buttons, and Save Module to My Courses.",
+      "Replaced inline loading banner with a full-panel generation loading screen that hides input controls and displays a live countdown timer, progress bar, and 3-stage pipeline indicators.",
+      "Verified all 28/28 automated tests pass."
+    ]
+  },
+  {
+    "version": "v1.1.0",
+    "folder": "version_backlog/v1.1.0_production_cloud_deployment_package",
+    "timestamp": "2026-11-30 16:39:49",
+    "summary": "Production cloud & HTTPS deployment hardening: security headers, configurable CORS, PostgreSQL/SQLite URL normalization, DB-backed /health probe, complete requirements.txt, Dockerfile, render.yaml, railway.json, Procfile, GitHub CI, and DEPLOYMENT.md.",
+    "changed_files": [
+      "backend/app/core/config.py",
+      "backend/app/core/database.py",
+      "backend/app/main.py",
+      "backend/requirements.txt",
+      "Dockerfile",
+      ".dockerignore",
+      "render.yaml",
+      "railway.json",
+      "Procfile",
+      ".gitignore",
+      "backend/.env.example",
+      ".github/workflows/ci.yml",
+      "DEPLOYMENT.md",
+      "backend/test_frontend_dashboard.py"
+    ],
+    "details": [
+      "Added production HTTPS security headers (HSTS, nosniff, SAMEORIGIN, Referrer-Policy, Permissions-Policy) and configurable CORS_ORIGINS.",
+      "Normalized postgres:// URLs and auto-created SQLite persistent mount directories with pool_pre_ping=True.",
+      "Completed backend/requirements.txt with cryptography, fpdf2, python-pptx, and psycopg2-binary.",
+      "Created Dockerfile, render.yaml, railway.json, Procfile, .gitignore, backend/.env.example, GitHub Actions CI, and DEPLOYMENT.md.",
+      "Verified all 29/29 automated tests pass."
+    ]
+  }
+]

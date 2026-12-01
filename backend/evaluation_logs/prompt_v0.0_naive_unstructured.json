@@ -1,0 +1,15 @@
+{
+  "prototype_version": "v0.0 (Naive Unstructured Prompt)",
+  "description": "Standard passive prompt without JSON Schema enforcement or ACM/IEEE CS2023 course outline resources.",
+  "prompt_used": "Write a lesson plan on Introduction to Object-Oriented Programming (OOP) using Python, focusing on Classes, Objects, Encapsulation, Inheritance, and Polymorphism. Include theory, a practical exercise, a problem scenario, and a short quiz.",
+  "resources_injected": "None",
+  "json_schema_enforced": false,
+  "latency_seconds": 6.8,
+  "structural_defects_observed": [
+    "Outputs unstructured flat Markdown text instead of deterministic JSON.",
+    "Cannot be parsed into relational CourseModule database tables without regex failures.",
+    "Zero verifiable external citations or ACM/IEEE CS2023 learning outcome mappings.",
+    "No programmatic guarantee that practical exercises match theory prerequisites."
+  ],
+  "original_raw_output_excerpt": "# Lesson Plan: Introduction to Object-Oriented Programming (OOP) in Python\n\n**Target Audience:** Beginner to Intermediate Programmers  \n**Duration:** 90\u2013120 Minutes  \n**Goal:** To understand the fundamental pillars of OOP and how to implement them using Python.\n\n---\n\n## 1. Theory Overview (The \"Why\")\nOOP is a paradigm based on the concept of \"objects,\" which contain data (attributes) and code (methods). It models real-world entities to make code more modular, reusable, and maintainable.\n\n*   **Class:** The blueprint or template for creating objects.\n*   **Object:** An instance of a class.\n*   **Encapsulation:** Bundling data and methods together and restricting direct access to some of an object's components (using `_` or `__` prefixes).\n*   **Inheritance:** Creating a new class from an existing class to reuse functionality.\n*   **Polymorphism:** The ability of different classes to be treated as instances of the same general class through a shared interface (e.g., different classes having a method with the same name).\n\n---\n\n## 2. Practical Syntax\n```python\n# Class and Object\nclass Animal:\n    def __init__(self, name):\n        self.name = name  # Attribute\n\n    def speak(self):\n    "
+}

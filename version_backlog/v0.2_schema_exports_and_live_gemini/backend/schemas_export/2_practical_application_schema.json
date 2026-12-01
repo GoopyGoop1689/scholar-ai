@@ -1,0 +1,87 @@
+{
+  "$defs": {
+    "PracticalStep": {
+      "properties": {
+        "step_number": {
+          "description": "Sequential step index",
+          "title": "Step Number",
+          "type": "integer"
+        },
+        "instruction": {
+          "description": "Actionable technical instruction",
+          "title": "Instruction",
+          "type": "string"
+        },
+        "code_or_command": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Code snippet or shell command to execute",
+          "title": "Code Or Command"
+        },
+        "expected_outcome": {
+          "description": "Expected observable output or verification check",
+          "title": "Expected Outcome",
+          "type": "string"
+        }
+      },
+      "required": [
+        "step_number",
+        "instruction",
+        "expected_outcome"
+      ],
+      "title": "PracticalStep",
+      "type": "object"
+    }
+  },
+  "properties": {
+    "project_title": {
+      "description": "Hands-on mini-project or lab title",
+      "title": "Project Title",
+      "type": "string"
+    },
+    "prerequisites_covered": {
+      "description": "List of concepts from Theory that this project utilizes",
+      "items": {
+        "type": "string"
+      },
+      "title": "Prerequisites Covered",
+      "type": "array"
+    },
+    "steps": {
+      "description": "Step-by-step implementation instructions",
+      "items": {
+        "$ref": "#/$defs/PracticalStep"
+      },
+      "minItems": 1,
+      "title": "Steps",
+      "type": "array"
+    },
+    "complete_solution_code": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Reference code implementation",
+      "title": "Complete Solution Code"
+    }
+  },
+  "required": [
+    "project_title",
+    "prerequisites_covered",
+    "steps"
+  ],
+  "title": "PracticalApplication",
+  "type": "object"
+}

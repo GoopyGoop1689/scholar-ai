@@ -1,0 +1,67 @@
+import hashlib
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker, Session
+from app.core.config import settings
+from app.models.entities import Base, User
+
+# Configure SQLite check_same_thread if using SQLite
+connect_args = {"check_same_thread": False} if "sqlite" in settings.DATABASE_URL else {}
+
+engine = create_engine(
+    settings.DATABASE_URL,
+    connect_args=connect_args,
+    echo=False
+)
+
+SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+
+
+def hash_password(password: str) -> str:
+    """Deterministic salted SHA-256 password hash for educator authentication."""
+    return hashlib.sha256(f"scholar_ai_salt::{password}".encode("utf-8")).hexdigest()
+
+
+def get_db():
+    """
+    FastAPI dependency yielding a database session.
+    """
+    db = SessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()
+
+
+def init_db():
+    """
+    Initializes database tables and seeds default multi-user educator accounts if none exist.
+    """
+    Base.metadata.create_all(bind=engine)
+
+    seed_accounts = [
+        ("Goo Wen Zhan (Lead Educator)", "wen.zhan@scholar.ai", "scholar123"),
+        ("Assoc. Prof. Dr Sim Tze Ying", "sim.tzeying@sunway.edu.my", "scholar123"),
+        ("Dr. Alan Turing (Visiting Faculty)", "turing@scholar.ai", "scholar123"),
+    ]
+
+    db = SessionLocal()
+    try:
+        # Update legacy default user if present so ID #1 has a clean institutional name
+        first_user = db.query(User).filter(User.user_id == 1).first()
+        if first_user and first_user.email == "educator@scholar.ai":
+            first_user.name = seed_accounts[0][0]
+            first_user.email = seed_accounts[0][1]
+            first_user.password_hash = hash_password(seed_accounts[0][2])
+            db.commit()
+
+        for name, email, pwd in seed_accounts:
+            existing = db.query(User).filter(User.email == email).first()
+            if not existing:
+                db.add(User(
+                    name=name,
+                    email=email,
+                    password_hash=hash_password(pwd)
+                ))
+        db.commit()
+    finally:
+        db.close()

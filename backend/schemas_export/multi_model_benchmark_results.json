@@ -1,0 +1,26 @@
+[
+  {
+    "label": "Google Gemini 3 Flash",
+    "provider": "Google Gemini Free Tier",
+    "model": "gemini-3-flash-preview",
+    "latency_seconds": 11.53,
+    "schema_compliant": true,
+    "pedagogical_valid": true,
+    "retry_count": 0,
+    "conversational_fluff": "None",
+    "module_title": "Introduction to Object-Oriented Programming (OOP) in Python",
+    "citations_count": 1
+  },
+  {
+    "label": "Google Gemini 3.1 Flash-Lite",
+    "provider": "Google Gemini Free Tier",
+    "model": "gemini-3.1-flash-lite-preview",
+    "latency_seconds": 6.19,
+    "schema_compliant": true,
+    "pedagogical_valid": true,
+    "retry_count": 0,
+    "conversational_fluff": "None",
+    "module_title": "Introduction to Object-Oriented Programming (OOP) in Python",
+    "citations_count": 1
+  }
+]

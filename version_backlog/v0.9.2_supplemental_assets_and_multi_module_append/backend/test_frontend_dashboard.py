@@ -1,0 +1,207 @@
+"""
+Scholar.AI v0.8 Frontend Dashboard & API Integration Test Suite
+Verifies static asset mounting, HTML dashboard serving, /api/status, /api/models,
+/api/evaluation-summary, Community Library seeding, and /api/validate Manual Override checks.
+"""
+import asyncio
+import time
+from fastapi.testclient import TestClient
+from app.main import app
+from app.core.acm_ieee_resources import get_curriculum_resource
+from app.services.synthesizer import SynthesizerService
+from app.services.retrieval import RetrievalService
+
+
+def run_v08_frontend_tests():
+    print("=" * 78)
+    print("  SCHOLAR.AI v0.9: MULTI-USER DB, STAGE 1 LIVE RESEARCH AI & FRONTEND SUITE")
+    print("=" * 78)
+
+    with TestClient(app) as client:
+        # 1. Verify HTML Dashboard at GET /
+        res_root = client.get("/")
+        assert res_root.status_code == 200, f"GET / failed: {res_root.status_code}"
+        assert "Scholar.AI" in res_root.text and "Curriculum Studio" in res_root.text
+        print("  [PASS] GET / serves frontend/index.html Educator Dashboard (200 OK)")
+
+        # 2. Verify Static CSS & JS Assets
+        res_css = client.get("/static/styles.css")
+        res_js = client.get("/static/app.js")
+        assert res_css.status_code == 200 and res_js.status_code == 200
+        print("  [PASS] GET /static/styles.css and /static/app.js served (200 OK)")
+
+        # 3. Verify /api/status
+        res_status = client.get("/api/status")
+        assert res_status.status_code == 200
+        status_data = res_status.json()
+        assert status_data["providers_configured"]["gemini"] is True
+        assert status_data["providers_configured"]["groq"] is True
+        assert status_data["providers_configured"]["openrouter"] is True
+        print("  [PASS] GET /api/status reports Gemini, Groq, and OpenRouter active")
+
+        # 4. Verify /api/models
+        res_models = client.get("/api/models")
+        assert res_models.status_code == 200
+        models_data = res_models.json()
+        assert len(models_data["models"]) == 6
+        assert len(models_data["acm_presets"]) == 2
+        print("  [PASS] GET /api/models returns 6 live AI models & 2 ACM/IEEE CS2023 presets")
+
+        # 5. Verify /api/evaluation-summary
+        res_eval = client.get("/api/evaluation-summary")
+        assert res_eval.status_code == 200
+        eval_data = res_eval.json()
+        assert len(eval_data["prompt_evolution"]) == 3
+        assert len(eval_data["model_benchmarks"]) == 6
+        print("  [PASS] GET /api/evaluation-summary returns 3 prompt stages & 6 AI model benchmarks")
+
+        # 6. Verify Community Library Seeding & Manual Override Validation
+        res_lib = client.get("/api/courses/?published_only=true")
+        assert res_lib.status_code == 200
+        lib_courses = res_lib.json()
+        assert len(lib_courses) >= 1
+        print(f"  [PASS] GET /api/courses/?published_only=true returns {len(lib_courses)} published course(s)")
+
+        sample_mod = eval_data["model_benchmarks"][0]["original_generated_module"]
+        res_val_ok = client.post("/api/validate", json=sample_mod)
+        assert res_val_ok.status_code == 200 and res_val_ok.json()["is_valid"] is True
+        print("  [PASS] POST /api/validate verifies valid Educator Manual Override payload")
+
+        # 8. Verify Dynamic Custom Topic ACM/IEEE CS2023 Mapping
+        for custom_topic, expected_prefix in [
+            ("Transformer Neural Networks & Deep Learning", "CS2023-AI"),
+            ("SQL Relational Databases & B-Tree Indexing", "CS2023-DM"),
+            ("Cybersecurity Zero-Trust Authentication & TLS", "CS2023-SEC"),
+            ("Distributed Systems & Cloud Microservices", "CS2023-NC"),
+            ("Autonomous Drone PID Flight Control", "CS2023-SPD"),
+            ("React Frontend State Management", "CS2023-SDF"),
+        ]:
+            resource = get_curriculum_resource(custom_topic)
+            assert resource["ku_code"].startswith(expected_prefix), (
+                f"Expected {expected_prefix} for '{custom_topic}', got {resource['ku_code']}"
+            )
+            assert len(resource["course_outline_weeks"]) == 5
+            assert custom_topic in resource["course_outline_weeks"][0]
+        print("  [PASS] Dynamic Custom Topic Engine maps any topic to tailored 5-unit CS2023 outline")
+
+        # 9. Verify OpenRouter 550B JSON Syntax Auto-Repair (_repair_and_parse_json)
+        broken_550b_json = (
+            "<think>Internal reasoning steps...</think>\n"
+            "{\n"
+            '  "module_title": "Mastering Autonomous Drone PID Control",\n'
+            '  "sequence_order": 1\n'
+            '  "target_complexity": "Intermediate",\n'
+            '  "code_sample": "def compute_pid(err):\n    return Kp * err",\n'
+            '  "tags": ["robotics", "pid",]\n'
+            "}"
+        )
+        repaired_obj, had_fluff = SynthesizerService._repair_and_parse_json(broken_550b_json)
+        assert repaired_obj["module_title"] == "Mastering Autonomous Drone PID Control"
+        assert repaired_obj["target_complexity"] == "Intermediate"
+        assert "return Kp * err" in repaired_obj["code_sample"]
+        assert repaired_obj["tags"] == ["robotics", "pid"]
+        print("  [PASS] _repair_and_parse_json auto-repairs missing commas, unescaped newlines & trailing commas")
+
+        # 10. Verify Multi-User Registration, Login, Per-User Course Isolation & Course Cloning
+        res_users = client.get("/api/users/")
+        assert res_users.status_code == 200
+        users_list = res_users.json()
+        assert len(users_list) >= 3
+        print(f"  [PASS] GET /api/users/ returns {len(users_list)} seeded educator profiles")
+
+        unique_email = f"educator_{int(time.time())}@scholar.ai"
+        res_reg = client.post("/api/users/register", json={
+            "name": "Prof. Barbara Liskov",
+            "email": unique_email,
+            "password": "liskov_password"
+        })
+        assert res_reg.status_code == 201
+        new_user_id = res_reg.json()["user_id"]
+
+        res_login = client.post("/api/users/login", json={
+            "email": unique_email,
+            "password": "liskov_password"
+        })
+        assert res_login.status_code == 200 and res_login.json()["user_id"] == new_user_id
+
+        # Verify new user starts with 0 courses in their private workspace
+        res_my_empty = client.get(f"/api/courses/?user_id={new_user_id}")
+        assert res_my_empty.status_code == 200 and len(res_my_empty.json()) == 0
+
+        # Clone a published Community Library course into the new user's workspace
+        pub_course_id = lib_courses[0]["course_id"]
+        res_clone = client.post(f"/api/courses/{pub_course_id}/clone?target_user_id={new_user_id}")
+        assert res_clone.status_code == 201
+        cloned_data = res_clone.json()
+        assert cloned_data["user_id"] == new_user_id
+        assert cloned_data["creator_name"] == "Prof. Barbara Liskov"
+
+        # Verify new user now has 1 course in their workspace, isolated from other users
+        res_my_after = client.get(f"/api/courses/?user_id={new_user_id}")
+        assert res_my_after.status_code == 200 and len(res_my_after.json()) == 1
+        print("  [PASS] Multi-User Registration, Login, Per-User Course Isolation & Community Cloning verified")
+
+        # 11. Verify Live Stage 1 Peer-Reviewed Journal & NotebookLM-Style Literature Discovery (No Wikipedia!)
+        retriever = RetrievalService()
+        stage1_res = asyncio.run(
+            retriever.retrieve_domain_context(
+                topic="Autonomous Drone PID Flight Control",
+                notes="Focus on proportional-integral-derivative stability"
+            )
+        )
+        assert stage1_res["external_resources_found"] >= 1
+        assert len(stage1_res["citations"]) > 3
+        assert "wikipedia" not in stage1_res["retrieval_source_used"].lower()
+        assert "STAGE 1 PEER-REVIEWED STUDY PAPERS, JOURNAL ABSTRACTS & NOTEBOOKLM-STYLE SYNTHESIS" in stage1_res["raw_context"]
+        print(
+            f"  [PASS] Stage 1 Peer-Reviewed Discovery ({stage1_res['retrieval_source_used']}) "
+            f"found {stage1_res['external_resources_found']} peer-reviewed study papers/references "
+            f"(Total citations: {len(stage1_res['citations'])}, 0 Wikipedia sources)"
+        )
+
+        # 12. Verify Priority 1: Multi-Module Appending, Reordering & ERD Table #4 (`supplemental_assets`)
+        target_cid = cloned_data["course_id"]
+        second_mod = eval_data["model_benchmarks"][1]["original_generated_module"]
+        res_append = client.post(f"/api/courses/{target_cid}/modules", json=second_mod)
+        assert res_append.status_code == 201
+        appended_course = res_append.json()
+        assert len(appended_course["modules"]) == 2
+        assert appended_course["modules"][0]["sequence_order"] == 1
+        assert appended_course["modules"][1]["sequence_order"] == 2
+
+        # Verify ERD Table #4 (`supplemental_assets`) has 3 assets ('flashcard', 'slides', 'lecture_script')
+        mod_2_assets = appended_course["modules"][1]["supplemental_assets"]
+        assert len(mod_2_assets) == 3
+        asset_types = {a["asset_type"] for a in mod_2_assets}
+        assert asset_types == {"flashcard", "slides", "lecture_script"}
+
+        # Test explicit regeneration endpoint for supplemental_assets
+        mod_2_id = appended_course["modules"][1]["module_id"]
+        res_regen_assets = client.post(f"/api/courses/{target_cid}/modules/{mod_2_id}/assets")
+        assert res_regen_assets.status_code == 200 and len(res_regen_assets.json()) == 3
+
+        # Test sequence_order Reordering (swap Module #1 and Module #2)
+        mod_1_id = appended_course["modules"][0]["module_id"]
+        res_reorder = client.put(
+            f"/api/courses/{target_cid}/reorder",
+            json={
+                "reorder_list": [
+                    {"module_id": mod_2_id, "new_sequence_order": 1},
+                    {"module_id": mod_1_id, "new_sequence_order": 2},
+                ]
+            }
+        )
+        assert res_reorder.status_code == 200
+        res_after_reorder = client.get(f"/api/courses/{target_cid}")
+        reordered_mods = res_after_reorder.json()["modules"]
+        assert reordered_mods[0]["module_id"] == mod_2_id and reordered_mods[0]["sequence_order"] == 1
+        assert reordered_mods[1]["module_id"] == mod_1_id and reordered_mods[1]["sequence_order"] == 2
+        print("  [PASS] Multi-Module Appending, Live sequence_order Reordering & `supplemental_assets` Table verified")
+
+    print("\n" + "=" * 78)
+    print("  ALL 12/12 v0.9.2 FULL ERD, MULTI-MODULE & STAGE 1 RESEARCH TESTS PASSED!")
+    print("=" * 78)
+
+
+if __name__ == "__main__":
+    run_v08_frontend_tests()

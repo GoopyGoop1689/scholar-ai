@@ -1,0 +1,1101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Scholar.AI — Curriculum Studio</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Lexend:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/styles.css?v=1.0.5" />
+</head>
+<body>
+  <!-- Top Navigation Header -->
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-badge">S.AI</div>
+      <h1>Scholar.AI</h1>
+    </div>
+
+    <nav class="main-nav" aria-label="Primary Workspace Navigation">
+      <button class="nav-btn active" data-view="studio" id="nav-studio">
+        Create Course
+      </button>
+      <button class="nav-btn" data-view="viewer" id="nav-viewer">
+        Lesson Viewer
+      </button>
+      <button class="nav-btn" data-view="courses" id="nav-courses">
+        My Courses
+      </button>
+      <button class="nav-btn" data-view="library" id="nav-library">
+        Community Library
+      </button>
+      <button class="nav-btn hidden" data-view="benchmarks" id="nav-benchmarks">
+        AI Benchmarks
+      </button>
+    </nav>
+
+    <!-- Top-Right Profile Avatar & Dropdown Menu -->
+    <div class="profile-menu-container" id="profile-menu-container">
+      <button type="button" class="profile-avatar-btn" id="btn-profile-avatar" aria-label="Open Profile Settings" aria-expanded="false">
+        <span class="avatar-circle" id="header-avatar-initials">GW</span>
+        <span class="profile-chevron" aria-hidden="true">▾</span>
+      </button>
+
+      <div class="profile-dropdown hidden" id="profile-dropdown" role="menu">
+        <div class="profile-dropdown-header">
+          <div class="avatar-circle large" id="dropdown-avatar-initials">GW</div>
+          <div class="profile-dropdown-info">
+            <strong id="dropdown-user-name">Goo Wen Zhan</strong>
+            <span class="muted small" id="dropdown-user-email">wen.zhan@scholar.ai</span>
+          </div>
+        </div>
+
+        <div class="profile-dropdown-section">
+          <span class="dropdown-section-label">Switch Profile</span>
+          <div id="dropdown-user-list" class="dropdown-user-list"></div>
+        </div>
+
+        <div class="profile-dropdown-footer">
+          <button type="button" class="dropdown-action-btn" id="btn-open-user-modal">
+            Profile Settings &amp; Sign In / Register
+          </button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Workspace Container -->
+  <main class="workspace">
+
+    <!-- =======================================================================
+         VIEW 1: CREATE COURSE (STREAMLINED SINGLE-PANEL FORM)
+         ======================================================================= -->
+    <section class="view-section active" id="view-studio">
+      <div class="single-panel-container">
+
+        <!-- Loading State Banner -->
+        <div id="loading-banner" class="loading-banner hidden">
+          <div class="spinner"></div>
+          <div>
+            <h3 id="loading-title">Generating &amp; Validating Your Course Module...</h3>
+            <p class="muted" id="loading-step">Retrieving peer-reviewed literature, synthesizing 4-tier lesson &amp; multi-chapter slide sets, and cross-validating accuracy...</p>
+          </div>
+        </div>
+
+        <!-- Error Alert Banner -->
+        <div id="error-banner" class="error-banner hidden"></div>
+
+        <div class="control-panel card">
+          <div class="card-header">
+            <h2>Create Course Module</h2>
+            <p class="muted">Enter a topic or upload a course outline PDF to generate a complete lesson and customized materials.</p>
+          </div>
+
+          <!-- Quick Topic Presets -->
+          <div class="preset-box" id="preset-box">
+            <span class="preset-label">Quick Presets:</span>
+            <div class="preset-buttons">
+              <button type="button" class="chip-btn" id="preset-oop">
+                Python OOP
+              </button>
+              <button type="button" class="chip-btn" id="preset-ds">
+                Data Structures
+              </button>
+              <button type="button" class="chip-btn secondary-chip" id="preset-custom">
+                + Custom Topic
+              </button>
+            </div>
+          </div>
+
+          <form id="generation-form">
+            <!-- Target Topic -->
+            <div class="form-group">
+              <label for="topic-input">Course Topic <span class="req">*</span></label>
+              <textarea id="topic-input" rows="2" required
+                placeholder="e.g., Introduction to Object-Oriented Programming in Python">Introduction to Object-Oriented Programming (OOP) using Python, focusing on Classes, Objects, Encapsulation, Inheritance, and Polymorphism</textarea>
+            </div>
+
+            <div class="two-col-meta" style="margin-bottom:0;">
+              <!-- Target Complexity + Topic-to-Level Contradiction Detector -->
+              <div class="form-group">
+                <label for="complexity-select">Academic Level</label>
+                <select id="complexity-select">
+                  <option value="Foundational" selected>Year 1 — Foundational</option>
+                  <option value="Intermediate">Year 2 — Intermediate</option>
+                  <option value="Advanced">Year 3 — Advanced</option>
+                </select>
+              </div>
+
+              <!-- Primary AI Synthesizer Model Selector -->
+              <div class="form-group">
+                <label for="model-select">AI Model</label>
+                <select id="model-select">
+                  <option value="groq|openai/gpt-oss-120b" selected>OpenAI GPT-OSS 120B (Fast &amp; Detailed)</option>
+                  <option value="gemini|gemini-3-flash-preview">Google Gemini 3 Flash (Balanced)</option>
+                  <option value="groq|qwen/qwen3.8-27b">Alibaba Qwen 3.8 27B (Fastest)</option>
+                  <option value="openrouter|nvidia/nemotron-3-ultra-550b-a55b:free">NVIDIA Nemotron 3 Ultra 550B (Deepest)</option>
+                  <option value="gemini|gemini-3.1-flash-lite-preview">Google Gemini 3.1 Flash-Lite</option>
+                  <option value="gemini|gemma-4-26b-a4b-it">Google Gemma 4 26B MoE</option>
+                </select>
+                <span id="peer-auditor-hint" class="hidden"></span>
+              </div>
+            </div>
+
+            <!-- Universal Semantic AI Contradiction & Depth Ceiling Banner -->
+            <div id="alignment-alert-box" class="challenge-callout hidden" style="margin-bottom:0.95rem; padding:0.85rem; font-size:0.82rem;">
+              <div style="margin-bottom:0.35rem;">
+                <span class="badge accent" id="alignment-discipline-badge">Discipline</span>
+                <div style="font-weight:700; color:#8c4f19; margin-top:0.2rem;" id="alignment-alert-title">
+                  ⚠️ Level Contradiction Detected
+                </div>
+              </div>
+              <p id="alignment-alert-msg" style="color:#693b12; margin-bottom:0.35rem;"></p>
+              <p class="small" style="color:#525c53; margin-bottom:0.5rem;">
+                <strong>Framework:</strong> <span id="alignment-framework-label"></span>
+              </p>
+              <details class="expandable-details" style="margin-bottom:0.65rem;">
+                <summary class="expandable-summary">
+                  <span>How In-Depth This Topic Can Get (Year 1 → Year 3 Depth Ceiling)</span>
+                  <span class="chevron-badge">▾ Show / Hide</span>
+                </summary>
+                <ul class="rule-list" id="alignment-depth-map" style="margin-top:0.5rem; font-size:0.78rem;"></ul>
+              </details>
+              <div class="action-buttons" id="alignment-action-buttons">
+                <button type="button" class="btn secondary small-btn" id="btn-align-canonical">
+                  Switch to Recommended Level
+                </button>
+                <button type="button" class="btn primary small-btn" id="btn-apply-spiral-reframe">
+                  Keep Level &amp; Reframe Outline
+                </button>
+              </div>
+            </div>
+
+            <!-- Duplicate Course / Double-Generation Soft Warning Banner -->
+            <div id="duplicate-course-alert" class="challenge-callout hidden" style="margin-bottom:0.95rem; padding:0.85rem; font-size:0.82rem; background:#f4f7f5; border-color:#bfd2c6;">
+              <div style="font-weight:700; color:var(--primary-hover); margin-bottom:0.25rem;" id="duplicate-alert-title">
+                Duplicate Topic Detected in Your Courses
+              </div>
+              <p id="duplicate-alert-msg" style="color:var(--text); margin-bottom:0.55rem;"></p>
+              <div class="action-buttons" id="duplicate-action-buttons">
+                <button type="button" class="btn primary small-btn" id="btn-dup-open-existing">
+                  Open Existing Course
+                </button>
+                <button type="button" class="btn outline small-btn" id="btn-dup-add-to-course">
+                  + Add as New Topic to Existing Course
+                </button>
+                <button type="button" class="btn secondary small-btn" id="btn-dup-create-anyway">
+                  Create Separate Version Anyway
+                </button>
+              </div>
+            </div>
+
+            <!-- Course Outline + Direct PDF Upload -->
+            <div class="form-group">
+              <div class="flex-between" style="margin-bottom:0.35rem;">
+                <label for="notes-input" style="margin-bottom:0;">Course Outline <span class="muted small">(Optional)</span></label>
+                <label for="course-outline-pdf" class="chip-btn" style="cursor:pointer; margin-bottom:0; font-size:0.78rem; padding:0.3rem 0.7rem;">
+                  Upload Outline PDF
+                </label>
+                <input type="file" id="course-outline-pdf" accept=".pdf,.txt,.md" class="hidden" />
+              </div>
+              <div id="outline-pdf-status" class="muted small hidden" style="margin-bottom:0.4rem; color:var(--emerald); font-weight:600;"></div>
+              <textarea id="notes-input" rows="3"
+                placeholder="Type subtopics here, or click 'Upload Outline PDF' to extract from a PDF syllabus...">Cover all 5 units of the ACM/IEEE CS2023-SDF-OOP Course Outline explicitly: Classes, Objects, __init__, self, Attributes, Methods, Encapsulation, Inheritance, super(), and Polymorphism.</textarea>
+            </div>
+
+            <!-- Customizable Output Tick-Boxes & Slides-per-Topic Slider -->
+            <div class="form-group materials-options-box">
+              <label class="materials-box-title">Materials to Generate</label>
+              <div class="checkbox-grid">
+                <label class="checkbox-label" for="chk-gen-slides">
+                  <input type="checkbox" id="chk-gen-slides" checked />
+                  <span>Presentation Slides (.pptx / .pdf)</span>
+                </label>
+                <label class="checkbox-label" for="chk-gen-script">
+                  <input type="checkbox" id="chk-gen-script" checked />
+                  <span>Lecture Notes / Scripts (.pdf / .md)</span>
+                </label>
+                <label class="checkbox-label" for="chk-gen-flashcards">
+                  <input type="checkbox" id="chk-gen-flashcards" checked />
+                  <span>Study Flashcards (.pdf / .md)</span>
+                </label>
+              </div>
+
+              <!-- Conditional Slider when Presentation Slides are selected -->
+              <div class="slides-slider-group" id="slides-slider-group">
+                <div class="flex-between" style="margin-bottom:0.35rem;">
+                  <label for="slides-per-chapter-slider" style="margin-bottom:0; font-size:0.82rem;">
+                    Slides per Topic / Chapter:
+                  </label>
+                  <span class="badge accent" style="margin-bottom:0;">
+                    <strong id="slides-per-chapter-val">5</strong> Slides per Topic
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  id="slides-per-chapter-slider"
+                  min="3"
+                  max="10"
+                  step="1"
+                  value="5"
+                  class="range-slider"
+                />
+                <div class="slider-scale-labels muted small">
+                  <span>3 (Concise)</span>
+                  <span>5 (Standard)</span>
+                  <span>8 (Detailed)</span>
+                  <span>10 (In-Depth)</span>
+                </div>
+              </div>
+            </div>
+
+            <button type="submit" class="btn primary full-width" id="btn-generate" style="padding:0.75rem 1.2rem; font-size:0.95rem;">
+              Generate Course Module &amp; Open Lesson Viewer
+            </button>
+          </form>
+
+          <!-- Instant Pre-Benchmarked Loader (Hidden per educator UI request) -->
+          <div class="quick-demo-box hidden">
+            <p class="preset-label">Quick Load Sample:</p>
+            <div class="preset-buttons" id="instant-load-buttons">
+              <button type="button" class="chip-btn secondary-chip" data-log-index="1">OpenAI 120B</button>
+              <button type="button" class="chip-btn secondary-chip" data-log-index="0">Gemini 3</button>
+              <button type="button" class="chip-btn secondary-chip" data-log-index="2">NVIDIA 550B</button>
+              <button type="button" class="chip-btn secondary-chip" data-log-index="3">Qwen 27B</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- =======================================================================
+         VIEW 1B: LESSON VIEWER (DEDICATED SINGLE-PANEL COURSE MODULE VIEW)
+         ======================================================================= -->
+    <section class="view-section hidden" id="view-viewer">
+      <div class="output-panel">
+        <!-- Empty State -->
+        <div id="empty-studio-state" class="card empty-state">
+          <h3>No Course Module Loaded Yet</h3>
+          <p class="muted">Go to <strong>Create Course</strong> to generate a lesson, or select a saved course from <strong>My Courses</strong> or <strong>Community Library</strong>.</p>
+        </div>
+
+        <!-- Populated Module Workspace -->
+        <div id="module-workspace" class="hidden">
+
+          <!-- Uniform Module Header, Uniform Action Toolbar & Collapsible AI Telemetry -->
+          <div class="telemetry-card card">
+            <div class="module-header-block">
+              <span class="badge accent" id="mod-complexity-badge">Foundational</span>
+              <h2 id="mod-title-display">Module Title</h2>
+            </div>
+
+            <!-- Uniform Action & Download Toolbar (Never jumps or wraps unevenly) -->
+            <div class="uniform-action-toolbar">
+              <div class="toolbar-group">
+                <button type="button" class="btn secondary small-btn" id="btn-back-to-create">
+                  ← Create New Course
+                </button>
+                <button type="button" class="btn secondary small-btn" id="btn-open-override">
+                  Edit Content
+                </button>
+                <button type="button" class="btn primary small-btn" id="btn-save-course">
+                  Save Course
+                </button>
+              </div>
+              <div class="toolbar-group">
+                <button type="button" class="btn outline small-btn" id="btn-export-pptx">
+                  Download All Slides (.pptx)
+                </button>
+                <button type="button" class="btn outline small-btn" id="btn-export-pdf">
+                  Download Lesson (.pdf)
+                </button>
+              </div>
+            </div>
+
+            <!-- Collapsible AI Verification & Advanced Course Actions with Explicit Dropdown Chevron -->
+            <details class="pipeline-details expandable-details">
+              <summary class="expandable-summary">
+                <span>
+                  <span class="pass-text">✓ AI Verified Module</span>
+                  <span class="muted small"> — Click to view AI validation details, add to an existing course, or download JSON</span>
+                </span>
+                <span class="chevron-badge">▾ Show / Hide Details</span>
+              </summary>
+
+              <div style="margin-top:0.85rem;">
+                <div class="flex-between" style="margin-bottom:0.75rem; padding-bottom:0.65rem; border-bottom:1px solid var(--border);">
+                  <div style="display:inline-flex; gap:0.4rem; align-items:center;">
+                    <label for="append-course-select" class="small muted" style="font-weight:600;">Add to Existing Course:</label>
+                    <select id="append-course-select" style="width:auto; min-width:180px; padding:0.3rem 0.5rem; font-size:0.8rem;">
+                      <option value="">Select Course...</option>
+                    </select>
+                    <button type="button" class="btn secondary small-btn" id="btn-append-module">
+                      + Append Module
+                    </button>
+                  </div>
+                  <button type="button" class="btn secondary small-btn" id="btn-export-json">
+                    Download Raw JSON
+                  </button>
+                </div>
+
+                <div class="audit-grid">
+                  <div class="audit-pill">
+                    <span class="audit-label">Stage 1 Academic Literature AI</span>
+                    <strong id="telemetry-stage1-source">OpenAlex + CrossRef + NotebookLM AI</strong>
+                    <span class="pass-text small" id="telemetry-stage1-count">Peer-Reviewed Study Papers Grounded</span>
+                  </div>
+                  <div class="audit-pill">
+                    <span class="audit-label">Stage 2 Synthesizer AI</span>
+                    <strong id="telemetry-synth-model">openai/gpt-oss-120b</strong>
+                    <span class="muted small" id="telemetry-synth-provider">Groq Cloud Free Tier</span>
+                  </div>
+                  <div class="audit-pill">
+                    <span class="audit-label">Stage 3A Schema &amp; Rules</span>
+                    <strong class="pass-text" id="telemetry-stage3a">100% Pydantic Pass</strong>
+                    <span class="muted small" id="telemetry-latency">Latency: 15.4s (0 retries)</span>
+                  </div>
+                  <div class="audit-pill highlight-audit">
+                    <span class="audit-label">Stage 3B Cross-Company Peer Auditor</span>
+                    <strong id="telemetry-auditor-model">gemini-3.1-flash-lite-preview</strong>
+                    <span class="pass-text small" id="telemetry-auditor-scores">Prerequisites: PASS • Quiz: PASS • Bloom's: PASS</span>
+                  </div>
+                </div>
+                <div class="auditor-notes-box" id="telemetry-auditor-notes"></div>
+              </div>
+            </details>
+          </div>
+
+          <!-- Simplified Lesson Navigation Tabs -->
+          <div class="tier-tabs" role="tablist">
+            <button type="button" class="tier-tab active" data-tier="tier-1" id="tab-btn-tier-1">
+              1. Theory &amp; Slides
+            </button>
+            <button type="button" class="tier-tab" data-tier="tier-2">
+              2. Practical Lab
+            </button>
+            <button type="button" class="tier-tab" data-tier="tier-3">
+              3. Problem Challenge
+            </button>
+            <button type="button" class="tier-tab" data-tier="tier-4">
+              4. Quiz
+            </button>
+            <button type="button" class="tier-tab" data-tier="tier-citations">
+              5. Citations (<span id="citation-count-badge">0</span>)
+            </button>
+            <button type="button" class="tier-tab" data-tier="tier-assets">
+              6. Lesson Downloads (<span id="assets-count-badge">3</span>)
+            </button>
+          </div>
+
+          <!-- THEORY & SLIDES SECTION -->
+          <article class="tier-panel active card" id="tier-1">
+            <div class="tier-header uniform-card-header">
+              <div>
+                <h3 id="theory-title">Theory Title</h3>
+              </div>
+              <div class="uniform-right-actions">
+                <button type="button" class="btn secondary small-btn" onclick="openRegenSectionModal('theory')">
+                  Regenerate Section with AI
+                </button>
+              </div>
+            </div>
+
+            <!-- Notice shown only if Presentation Slides checkbox is unticked -->
+            <div id="slides-disabled-notice" class="citation-item hidden" style="margin-bottom:1.1rem; background:var(--surface-alt);">
+              <div class="uniform-card-header">
+                <p class="muted small" style="margin:0;">Presentation Slides were unchecked on the <strong>Create Course</strong> tab.</p>
+                <button type="button" class="btn primary small-btn" id="btn-enable-slides-inline">
+                  Show Presentation Slides
+                </button>
+              </div>
+            </div>
+
+            <!-- Presentation Slide Sets (Prominent at top of Lesson Viewer) -->
+            <div class="section-block" id="chapter-slides-section">
+              <div class="uniform-card-header" style="margin-bottom:0.85rem;">
+                <div>
+                  <h4 style="margin-bottom:0.15rem;" id="chapter-sets-heading">Presentation Slide Sets</h4>
+                  <p class="muted small" id="chapter-sets-subtitle">12 Chapter Sets • 60 Presentation Slides Total — Click any chapter below to expand its slides or download PowerPoint (.pptx) / PDF (.pdf).</p>
+                </div>
+                <div class="uniform-right-actions">
+                  <label for="chapter-count-select" class="small muted" style="font-weight:600;">Chapters:</label>
+                  <select id="chapter-count-select" style="width:auto; padding:0.35rem 0.6rem; font-size:0.82rem;">
+                    <option value="12" selected>12 Chapters (12 Sets / 60 Slides)</option>
+                    <option value="10">10 Chapters (10 Sets / 50 Slides)</option>
+                    <option value="8">8 Chapters (8 Sets / 40 Slides)</option>
+                    <option value="5">5 Chapters (5 Sets / 25 Slides)</option>
+                  </select>
+                  <button type="button" class="btn secondary small-btn" id="btn-toggle-all-slides">
+                    Expand All
+                  </button>
+                  <button type="button" class="btn primary small-btn" onclick="exportCurrentModulePptx()">
+                    Download All Chapters (.pptx)
+                  </button>
+                </div>
+              </div>
+              <div id="theory-slides"></div>
+            </div>
+
+            <div class="two-col-meta">
+              <div>
+                <h4>Foundational Concepts</h4>
+                <div class="concept-chips" id="theory-concepts"></div>
+              </div>
+              <div>
+                <h4>Core Syntax &amp; Formal Rules</h4>
+                <ul class="rule-list" id="theory-rules"></ul>
+              </div>
+            </div>
+
+            <div class="section-block">
+              <h4>Detailed Academic Explanation</h4>
+              <div class="prose-box" id="theory-explanation"></div>
+            </div>
+          </article>
+
+            <!-- PRACTICAL APPLICATION -->
+            <article class="tier-panel card hidden" id="tier-2">
+              <div class="tier-header uniform-card-header">
+                <div>
+                  <h3 id="practical-title">Practical Project Title</h3>
+                  <p class="muted small">Full Module Guided Project &amp; Per-Chapter Hands-On Labs</p>
+                </div>
+                <div class="uniform-right-actions">
+                  <button type="button" class="btn secondary small-btn" onclick="openRegenSectionModal('practical_application')">
+                    Regenerate Lab with AI
+                  </button>
+                  <button type="button" class="btn outline small-btn" onclick="exportCurrentModulePdf('lab_handout')">
+                    Printable Lab (.pdf)
+                  </button>
+                </div>
+              </div>
+
+              <div class="section-block">
+                <h4>Prerequisites Covered</h4>
+                <div class="concept-chips" id="practical-prereqs"></div>
+              </div>
+
+              <div class="section-block">
+                <h4>Step-by-Step Implementation Lab</h4>
+                <div class="steps-container" id="practical-steps"></div>
+              </div>
+
+              <div class="section-block">
+                <h4>Complete Reference Solution Code</h4>
+                <pre class="code-block"><code id="practical-solution"></code></pre>
+              </div>
+
+              <!-- Per-Chapter Hands-On Practical Labs -->
+              <div class="section-block" style="margin-top:1.5rem; padding-top:1.25rem; border-top:1px solid var(--border);">
+                <div class="uniform-card-header" style="margin-bottom:0.85rem;">
+                  <div>
+                    <h4 style="margin-bottom:0.15rem;">Per-Chapter Practical Labs (20–30 min Hands-On Exercises)</h4>
+                    <p class="muted small" id="chapter-labs-subtitle">Focused coding &amp; practical lab exercises aligned to each chapter. Drag by the handle (⋮⋮) to reorder, regenerate any chapter, or print a lab handout.</p>
+                  </div>
+                  <div class="uniform-right-actions">
+                    <button type="button" class="btn secondary small-btn" id="btn-toggle-all-labs">
+                      Expand All
+                    </button>
+                  </div>
+                </div>
+                <div id="chapter-practical-labs"></div>
+              </div>
+            </article>
+
+            <!-- PROBLEM-SOLVING SCENARIO -->
+            <article class="tier-panel card hidden" id="tier-3">
+              <div class="tier-header uniform-card-header">
+                <div>
+                  <h3 id="scenario-title">Scenario Title</h3>
+                  <p class="muted small">Full Module Capstone Challenge (Summative)</p>
+                </div>
+                <div class="uniform-right-actions">
+                  <button type="button" class="btn secondary small-btn" onclick="openRegenSectionModal('problem_solving_scenario')">
+                    Regenerate Challenge with AI
+                  </button>
+                  <button type="button" class="btn outline small-btn" onclick="exportCurrentModulePdf('challenge_handout')">
+                    Printable Challenge (.pdf)
+                  </button>
+                </div>
+              </div>
+
+              <div class="section-block">
+                <h4>Real-World Context</h4>
+                <div class="prose-box" id="scenario-context"></div>
+              </div>
+
+              <div class="section-block challenge-callout">
+                <h4>Unguided Critical-Thinking Challenge</h4>
+                <p id="scenario-challenge"></p>
+              </div>
+
+              <div class="two-col-meta">
+                <div>
+                  <h4>Scaffolded Hints</h4>
+                  <ul class="rule-list" id="scenario-hints"></ul>
+                </div>
+                <div>
+                  <h4>Evaluation Criteria Rubric</h4>
+                  <ul class="rule-list" id="scenario-criteria"></ul>
+                </div>
+              </div>
+
+              <!-- Per-Chapter Mini Problem-Solving Challenges (Formative 10-15 min Activities) -->
+              <div class="section-block" style="margin-top:1.5rem; padding-top:1.25rem; border-top:1px solid var(--border);">
+                <div class="uniform-card-header" style="margin-bottom:0.85rem;">
+                  <div>
+                    <h4 style="margin-bottom:0.15rem;">Per-Chapter Mini Problem-Solving Challenges (10–15 min In-Class)</h4>
+                    <p class="muted small" id="chapter-challenges-subtitle">Focused weekly mini-challenges aligned to each chapter's concept and rule. Click any chapter to view or print its handout.</p>
+                  </div>
+                  <div class="uniform-right-actions">
+                    <button type="button" class="btn secondary small-btn" id="btn-toggle-all-challenges">
+                      Expand All
+                    </button>
+                  </div>
+                </div>
+                <div id="chapter-mini-challenges"></div>
+              </div>
+            </article>
+
+            <!-- QUIZ & TEACHER EXPORTS -->
+            <article class="tier-panel card hidden" id="tier-4">
+              <div class="tier-header uniform-card-header">
+                <div>
+                  <h3 id="quiz-title">Module Quiz</h3>
+                  <p class="muted small" style="margin-top:0.2rem;">Export printable student handouts, answer keys, or Google Forms scripts, or edit any question directly.</p>
+                </div>
+                <div class="uniform-right-actions">
+                  <div class="chapter-menu-wrap" onclick="event.stopPropagation();">
+                    <button type="button" class="btn primary small-btn" onclick="toggleChapterActionMenu(this)">
+                      Export Quiz ▾
+                    </button>
+                    <div class="chapter-menu-dropdown hidden">
+                      <span class="chapter-menu-group-label">Printable Handouts</span>
+                      <button type="button" class="chapter-menu-item" onclick="closeAllChapterMenus(); exportCurrentModulePdf('quiz_student')">Printable Student Quiz (.pdf)</button>
+                      <button type="button" class="chapter-menu-item" onclick="closeAllChapterMenus(); exportCurrentModulePdf('quiz_answer_key')">Teacher Answer Key (.pdf)</button>
+                      <div class="chapter-menu-divider"></div>
+                      <span class="chapter-menu-group-label">Online Form Import</span>
+                      <button type="button" class="chapter-menu-item" onclick="closeAllChapterMenus(); openGoogleFormsModal('')">Export to Google Forms (.gs)</button>
+                      <button type="button" class="chapter-menu-item" onclick="closeAllChapterMenus(); exportQuizCsv('')">Export Spreadsheet (.csv)</button>
+                    </div>
+                  </div>
+                  <button type="button" class="btn outline small-btn" onclick="openFullQuizManualEditor()">
+                    Edit Quiz
+                  </button>
+                  <button type="button" class="btn secondary small-btn" onclick="openRegenSectionModal('mini_assessment')">
+                    Regenerate
+                  </button>
+                  <button type="button" class="btn secondary small-btn" id="btn-toggle-answers">
+                    Reveal Answers
+                  </button>
+                </div>
+              </div>
+
+              <div class="quiz-container" id="quiz-questions"></div>
+
+              <!-- Per-Chapter Mini Quizzes (Weekly Exit Tickets) -->
+              <div class="section-block" style="margin-top:1.5rem; padding-top:1.25rem; border-top:1px solid var(--border);">
+                <div class="uniform-card-header" style="margin-bottom:0.85rem;">
+                  <div>
+                    <h4 style="margin-bottom:0.15rem;">Per-Chapter Mini Quizzes (Weekly Exit Tickets)</h4>
+                    <p class="muted small" id="chapter-quizzes-subtitle">Each chapter includes a 3-question mini quiz with standalone Printable Student PDF, Teacher Answer Key, Google Forms script, and CSV exports.</p>
+                  </div>
+                  <div class="uniform-right-actions">
+                    <button type="button" class="btn secondary small-btn" id="btn-toggle-all-quizzes">
+                      Expand All
+                    </button>
+                  </div>
+                </div>
+                <div id="chapter-mini-quizzes"></div>
+              </div>
+            </article>
+
+            <!-- CITATIONS PANEL -->
+            <article class="tier-panel card hidden" id="tier-citations">
+              <div class="tier-header">
+                <h3>Verified Citations &amp; Curriculum Sources</h3>
+              </div>
+              <div class="citations-list" id="citations-list"></div>
+            </article>
+
+            <!-- LESSON DOWNLOADS PANEL -->
+            <article class="tier-panel card hidden" id="tier-assets">
+              <div class="tier-header flex-between">
+                <div>
+                  <h3>Lesson Downloads &amp; Study Materials</h3>
+                </div>
+              </div>
+              <div class="citations-list" id="supplemental-assets-list"></div>
+            </article>
+
+          </div>
+        </div>
+    </section>
+
+    <!-- =======================================================================
+         VIEW 2: EDUCATOR COURSES, SEQUENCE REORDERING & MANUAL OVERRIDE
+         ======================================================================= -->
+    <section class="view-section hidden" id="view-courses">
+      <div class="courses-layout">
+        <div class="card">
+          <div class="card-header flex-between">
+            <div>
+              <h2 id="my-courses-heading">Educator Course Repository</h2>
+              <p class="muted" id="my-courses-subheading">Manage private &amp; published courses owned by the active educator account, reorder modules via <code>sequence_order</code>, or publish to the Community Library.</p>
+            </div>
+            <button type="button" class="btn secondary small-btn" id="btn-refresh-courses">Refresh</button>
+          </div>
+          <div id="my-courses-list" class="courses-list"></div>
+        </div>
+
+        <div class="card" id="course-detail-panel">
+          <div class="card-header flex-between">
+            <div>
+              <h2 id="selected-course-title">Select a Course to Manage Modules</h2>
+              <p class="muted" id="selected-course-meta">Click any course on the left to add new topics, drag-and-drop to reorder modules, or open a module in the Lesson Viewer.</p>
+            </div>
+            <button type="button" class="btn primary small-btn hidden" id="btn-open-add-topic-modal">
+              + Add New Topic
+            </button>
+          </div>
+          <div id="reorder-status-msg" class="muted small hidden" style="color:var(--emerald); font-weight:600; margin-bottom:0.65rem;"></div>
+          <div id="selected-course-modules" class="module-reorder-list"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- =======================================================================
+         VIEW 3: SHARED COMMUNITY LIBRARY (<1.0s Indexed Search)
+         ======================================================================= -->
+    <section class="view-section hidden" id="view-library">
+      <div class="card">
+        <div class="card-header flex-between">
+          <div>
+            <h2>Shared Community Library</h2>
+            <p class="muted">Browse peer-reviewed, schema-validated STEM curricula published by educators.</p>
+          </div>
+          <div class="search-bar">
+            <input type="search" id="library-search-input" placeholder="Search published courses (e.g., Python, OOP, Data Structures)..." />
+            <button type="button" class="btn primary small-btn" id="btn-library-search">Search</button>
+          </div>
+        </div>
+        <div id="library-courses-grid" class="library-grid"></div>
+      </div>
+    </section>
+
+    <!-- =======================================================================
+         VIEW 4: 6-AI MULTI-COMPANY BENCHMARK & PROMPT EVOLUTION (v0.0 -> v0.2)
+         ======================================================================= -->
+    <section class="view-section hidden" id="view-benchmarks">
+      <div class="card">
+        <div class="card-header">
+          <h2>6-AI Multi-Company Evaluation Matrix (Google, OpenAI, NVIDIA, Alibaba)</h2>
+          <p class="muted">Grounded in <strong>FLASK</strong> (Ye et al., 2024), <strong>G-Eval</strong> (Liu et al., 2023), <strong>SoEval</strong> (Liu et al., 2024), and <strong>ACM/IEEE CS2023</strong> (Kumar et al., 2024). Click <strong>"Inspect in Viewer"</strong> on any row to load that AI model's exact raw curriculum output.</p>
+        </div>
+        <div class="table-responsive">
+          <table class="benchmark-table" id="benchmark-table">
+            <thead>
+              <tr>
+                <th>AI Model &amp; Provider</th>
+                <th>Stage 3B Cross-Company Auditor</th>
+                <th>Latency</th>
+                <th>Correctness</th>
+                <th>Description</th>
+                <th>Comprehensiveness</th>
+                <th>Syllabus Coverage</th>
+                <th>Total Words</th>
+                <th>Citations</th>
+                <th>Overall Score</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody id="benchmark-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card" style="margin-top: 1.5rem;">
+        <div class="card-header">
+          <h2>Logged Prototype &amp; Prompt Evolution (<code>Prompt v0.0</code> → <code>v0.1</code> → <code>v0.2</code>)</h2>
+          <p class="muted">Demonstrates how progressive prompt engineering—from naive unstructured text (<code>v0.0</code>) to JSON schema enforcement (<code>v0.1</code>) to full ACM/IEEE CS2023 course outline injection (<code>v0.2</code>)—improves structural reliability and information comprehensiveness.</p>
+        </div>
+        <div class="evolution-grid" id="evolution-grid"></div>
+      </div>
+
+      <!-- NEW: AI TESTING & SYSTEM DESIGN DECISION LOG (Supervisor Feedback) -->
+      <div class="card" style="margin-top: 1.5rem;">
+        <div class="card-header flex-between">
+          <div>
+            <h2>AI Testing &amp; System Design Decision Log (<code>EXP-01</code> – <code>EXP-07</code> &amp; Live Telemetry)</h2>
+            <p class="muted">Empirical record of controlled AI experiments, observed failure modes, and the resulting architectural design decisions across Stage 1, Stage 2, and Stage 3.</p>
+          </div>
+          <div class="action-buttons">
+            <a href="/api/ai-testing-logs/export-md" class="btn secondary small-btn" download>
+              Download Design Report (.md)
+            </a>
+            <a href="/api/ai-testing-logs/export-csv" class="btn primary small-btn" download>
+              Download Telemetry Log (.csv)
+            </a>
+          </div>
+        </div>
+
+        <h4 style="margin-bottom: 0.6rem;">Part 1: Controlled AI Experiments &amp; Resulting System Design Decisions</h4>
+        <div class="table-responsive" style="margin-bottom: 1.5rem;">
+          <table class="benchmark-table">
+            <thead>
+              <tr>
+                <th>Exp ID</th>
+                <th>Pipeline Stage</th>
+                <th>Design Question Tested</th>
+                <th>Models Tested</th>
+                <th>Empirical Finding &amp; Failure Mode Observed</th>
+                <th>Resulting System Design Decision</th>
+              </tr>
+            </thead>
+            <tbody id="design-decisions-tbody"></tbody>
+          </table>
+        </div>
+
+        <h4 style="margin-bottom: 0.6rem;">Part 2: Continuous Recorded AI Test Runs (<code>live_ai_test_telemetry.csv</code>)</h4>
+        <div class="table-responsive">
+          <table class="benchmark-table">
+            <thead>
+              <tr>
+                <th>Test ID</th>
+                <th>Timestamp</th>
+                <th>Topic</th>
+                <th>Stage 1 Literature Sources</th>
+                <th>Stage 2 Synthesizer</th>
+                <th>Stage 3B Peer Auditor</th>
+                <th>Latency</th>
+                <th>Words</th>
+                <th>Design Decision / Telemetry Note</th>
+              </tr>
+            </thead>
+            <tbody id="live-test-runs-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- =======================================================================
+       MODAL DIALOG: MANUAL EDUCATOR OVERRIDE EDITOR (Proposal Page 15)
+       ======================================================================= -->
+  <dialog id="override-modal" class="override-dialog">
+    <form method="dialog" id="override-form">
+      <div class="dialog-header">
+        <div>
+          <h3>Manual Educator Override &amp; Live Pedagogical Validator</h3>
+          <p class="muted small">Edit any section below. Stage 3A Pedagogical Validator automatically verifies that Practical prerequisites remain grounded in Theory foundational concepts before saving.</p>
+        </div>
+        <button type="button" class="btn-close" id="btn-close-override" aria-label="Close modal">&times;</button>
+      </div>
+
+      <div id="override-validation-alert" class="error-banner hidden"></div>
+
+      <div class="dialog-body">
+        <div class="form-group">
+          <label for="edit-module-title">Module Title</label>
+          <input type="text" id="edit-module-title" required />
+        </div>
+
+        <div class="two-col-meta">
+          <div class="form-group">
+            <label for="edit-theory-concepts">Foundational Concepts (One per line)</label>
+            <textarea id="edit-theory-concepts" rows="4" required></textarea>
+          </div>
+          <div class="form-group">
+            <label for="edit-practical-prereqs">Practical Prerequisites Covered (Must match Foundational Concepts)</label>
+            <textarea id="edit-practical-prereqs" rows="4" required></textarea>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="edit-theory-explanation">Detailed Theory Explanation</label>
+          <textarea id="edit-theory-explanation" rows="6" required></textarea>
+        </div>
+
+        <div class="form-group">
+          <label for="edit-practical-code">Reference Solution Code</label>
+          <textarea id="edit-practical-code" rows="6" class="mono-textarea"></textarea>
+        </div>
+
+        <div class="form-group">
+          <label for="edit-scenario-challenge">Unguided Problem-Solving Challenge</label>
+          <textarea id="edit-scenario-challenge" rows="3" required></textarea>
+        </div>
+      </div>
+
+      <div class="dialog-footer">
+        <button type="button" class="btn secondary" id="btn-cancel-override">Cancel</button>
+        <button type="submit" class="btn primary" id="btn-apply-override">
+          Verify Pedagogical Consistency &amp; Apply Override
+        </button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- =======================================================================
+       MODAL DIALOG: MULTI-USER EDUCATOR REGISTRATION & LOGIN (Proposal Page 20)
+       ======================================================================= -->
+  <dialog id="user-modal" class="override-dialog" style="max-width:520px;">
+    <form method="dialog" id="user-auth-form">
+      <div class="dialog-header">
+        <div>
+          <h3>Educator Account Registration &amp; Sign-In</h3>
+          <p class="muted small">Register a new educator profile in the SQLite <code>users</code> table or sign in to an existing account. Each user gets an isolated private course repository.</p>
+        </div>
+        <button type="button" class="btn-close" id="btn-close-user-modal" aria-label="Close modal">&times;</button>
+      </div>
+
+      <div id="user-auth-alert" class="error-banner hidden"></div>
+
+      <div class="dialog-body">
+        <div class="form-group">
+          <label for="auth-mode-select">Action</label>
+          <select id="auth-mode-select">
+            <option value="register" selected>Register New Educator Account</option>
+            <option value="login">Sign In to Existing Account</option>
+          </select>
+        </div>
+
+        <div class="form-group" id="auth-name-group">
+          <label for="auth-name-input">Educator Full Name &amp; Title <span class="req">*</span></label>
+          <input type="text" id="auth-name-input" placeholder="e.g., Dr. Grace Hopper (Senior Lecturer)" />
+        </div>
+
+        <div class="form-group">
+          <label for="auth-email-input">Institutional Email Address <span class="req">*</span></label>
+          <input type="text" id="auth-email-input" placeholder="e.g., grace.hopper@university.edu" required />
+        </div>
+
+        <div class="form-group">
+          <label for="auth-password-input">Password <span class="req">*</span></label>
+          <input type="password" id="auth-password-input" value="scholar123" required style="width:100%; padding:0.6rem 0.75rem; border:1px solid #cbd5e1; border-radius:7px;" />
+        </div>
+      </div>
+
+      <div class="dialog-footer">
+        <button type="button" class="btn secondary" id="btn-cancel-user-modal">Cancel</button>
+        <button type="submit" class="btn primary" id="btn-submit-user-auth">
+          Create &amp; Switch to Educator Account
+        </button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- =======================================================================
+       MODAL DIALOG: CONTEXT-AWARE ADD NEW TOPIC TO EXISTING COURSE
+       ======================================================================= -->
+  <dialog id="add-topic-modal" class="override-dialog" style="max-width:640px;">
+    <form method="dialog" id="add-topic-form">
+      <div class="dialog-header">
+        <div>
+          <h3>Add New Topic to Course</h3>
+          <p class="muted small" id="add-topic-course-context">
+            Scholar.AI automatically reads existing modules in this course so the new topic builds on prior concepts without repeating them.
+          </p>
+        </div>
+        <button type="button" class="btn-close" id="btn-close-add-topic" aria-label="Close modal">&times;</button>
+      </div>
+
+      <div id="add-topic-alert" class="error-banner hidden" style="margin:0.85rem 1.35rem 0;"></div>
+      <div id="add-topic-loading" class="loading-banner hidden" style="margin:0.85rem 1.35rem 0;">
+        <div class="spinner"></div>
+        <div>
+          <strong>Generating Context-Aware Topic...</strong>
+          <p class="muted small">Injecting prior course modules, retrieving peer-reviewed literature, and verifying cross-module continuity.</p>
+        </div>
+      </div>
+
+      <div class="dialog-body">
+        <div class="form-group">
+          <label for="add-topic-input">New Topic Title <span class="req">*</span></label>
+          <input type="text" id="add-topic-input" required placeholder="e.g., Exception Handling & File I/O in Python" />
+        </div>
+
+        <!-- Intra-Course Duplicate Module Warning -->
+        <div id="add-topic-dup-warning" class="challenge-callout hidden" style="margin-bottom:0.95rem; padding:0.75rem; font-size:0.82rem;">
+          <strong style="color:#8c4f19;">Overlapping Topic Already in This Course</strong>
+          <p id="add-topic-dup-msg" style="margin-top:0.2rem; color:#693b12;"></p>
+        </div>
+
+        <div class="two-col-meta" style="margin-bottom:0;">
+          <div class="form-group">
+            <label for="add-topic-position-select">Insert Position in Syllabus</label>
+            <select id="add-topic-position-select">
+              <option value="">Append at End of Course</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="add-topic-model-select">AI Model</label>
+            <select id="add-topic-model-select">
+              <option value="groq|openai/gpt-oss-120b" selected>OpenAI GPT-OSS 120B (Fast &amp; Detailed)</option>
+              <option value="gemini|gemini-3-flash-preview">Google Gemini 3 Flash (Balanced)</option>
+              <option value="groq|qwen/qwen3.8-27b">Alibaba Qwen 3.8 27B (Fastest)</option>
+              <option value="openrouter|nvidia/nemotron-3-ultra-550b-a55b:free">NVIDIA Nemotron 3 Ultra 550B (Deepest)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="add-topic-notes">Specific Subtopics or Syllabus Notes <span class="muted small">(Optional)</span></label>
+          <textarea id="add-topic-notes" rows="3" placeholder="Optional subtopics, lab requirements, or learning outcomes..."></textarea>
+        </div>
+      </div>
+
+      <div class="dialog-footer">
+        <button type="button" class="btn secondary" id="btn-cancel-add-topic">Cancel</button>
+        <button type="submit" class="btn primary" id="btn-submit-add-topic">
+          Generate &amp; Add Topic to Course
+        </button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- =======================================================================
+       MODAL DIALOG: GOOGLE FORMS QUIZ AUTO-BUILDER (.gs) EXPORT
+       ======================================================================= -->
+  <dialog id="google-forms-modal" class="override-dialog" style="max-width:740px;">
+    <div class="dialog-header">
+      <div>
+        <h3 id="gforms-modal-title">Export Quiz to Google Forms</h3>
+        <p class="muted small">Generate a graded Google Form Quiz in ~15 seconds with all options, correct answers, point values, and feedback automatically configured.</p>
+      </div>
+      <button type="button" class="btn-close" id="btn-close-gforms" aria-label="Close modal">&times;</button>
+    </div>
+
+    <div class="dialog-body">
+      <div class="citation-item" style="background:var(--surface-alt); margin-bottom:0.9rem;">
+        <h4 style="margin-bottom:0.35rem; font-size:0.86rem;">How to Import into Google Forms (4 Quick Steps):</h4>
+        <ol class="rule-list" style="font-size:0.82rem; margin:0;">
+          <li>Open <a href="https://script.google.com" target="_blank" rel="noopener noreferrer">script.google.com</a> and click <strong>New project</strong>.</li>
+          <li>Click <strong>Copy Script</strong> below, replace the placeholder code in the editor, and paste.</li>
+          <li>Click <strong>Save</strong>, then click <strong>Run</strong> (approve Google Forms permission once).</li>
+          <li>Check the <strong>Execution Log</strong> at the bottom for your live <strong>Teacher Edit URL</strong> and <strong>Student Share URL</strong>.</li>
+        </ol>
+      </div>
+
+      <div id="gforms-copy-status" class="muted small hidden" style="color:var(--emerald); font-weight:600; margin-bottom:0.45rem;"></div>
+      <pre class="code-block" style="max-height:310px; overflow-y:auto;"><code id="gforms-script-preview">Loading Google Apps Script...</code></pre>
+    </div>
+
+    <div class="dialog-footer">
+      <button type="button" class="btn secondary" id="btn-cancel-gforms">Close</button>
+      <button type="button" class="btn outline" id="btn-download-gforms-script">Download (.gs) File</button>
+      <button type="button" class="btn primary" id="btn-copy-gforms-script">Copy Script to Clipboard</button>
+    </div>
+  </dialog>
+
+  <!-- =======================================================================
+       MODAL DIALOG: SINGLE-SECTION AI REGENERATION (PROPOSAL PAGES 15 & 22)
+       ======================================================================= -->
+  <dialog id="regen-section-modal" class="override-dialog" style="max-width:620px;">
+    <form method="dialog" id="regen-section-form">
+      <div class="dialog-header">
+        <div>
+          <h3 id="regen-section-heading">Regenerate Section with AI</h3>
+          <p class="muted small" id="regen-section-desc">
+            Only this section will be regenerated; the other sections of your lesson remain untouched and prerequisite alignment is verified automatically.
+          </p>
+        </div>
+        <button type="button" class="btn-close" id="btn-close-regen" aria-label="Close modal">&times;</button>
+      </div>
+
+      <div id="regen-alert" class="error-banner hidden" style="margin:0.85rem 1.35rem 0;"></div>
+      <div id="regen-loading" class="loading-banner hidden" style="margin:0.85rem 1.35rem 0;">
+        <div class="spinner"></div>
+        <div>
+          <strong>Regenerating Selected Section...</strong>
+          <p class="muted small">Applying your feedback while keeping all other sections and prerequisites intact.</p>
+        </div>
+      </div>
+
+      <div class="dialog-body">
+        <div class="form-group">
+          <label for="regen-chapter-select">Target Scope (Entire Section or Specific Chapter)</label>
+          <select id="regen-chapter-select">
+            <option value="">Entire Section (All Chapters)</option>
+          </select>
+        </div>
+
+        <div class="form-group">
+          <label>Quick Feedback Presets</label>
+          <div class="preset-buttons" id="regen-quick-chips">
+            <button type="button" class="chip-btn secondary-chip" data-feedback="Simplify the explanation and examples for Year 1 beginners with clearer step-by-step scaffolding.">Simplify for Beginners</button>
+            <button type="button" class="chip-btn secondary-chip" data-feedback="Replace the current example with a fresh, practical real-world industry scenario.">New Real-World Example</button>
+            <button type="button" class="chip-btn secondary-chip" data-feedback="Add deeper technical rigor, clearer edge cases, and more detailed verification steps.">More Technical Depth</button>
+            <button type="button" class="chip-btn secondary-chip" data-feedback="Make the questions more challenging with code-tracing and misconception distractors.">Harder Questions</button>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="regen-feedback-input">Educator Feedback / Regeneration Instructions</label>
+          <textarea id="regen-feedback-input" rows="3" placeholder="Tell the AI what to improve or change in this section (optional — leave blank for a fresh alternative)..."></textarea>
+        </div>
+
+        <div class="form-group">
+          <label for="regen-model-select">AI Model</label>
+          <select id="regen-model-select">
+            <option value="groq|openai/gpt-oss-120b" selected>OpenAI GPT-OSS 120B (Fast &amp; Detailed)</option>
+            <option value="gemini|gemini-3-flash-preview">Google Gemini 3 Flash (Balanced)</option>
+            <option value="groq|qwen/qwen3.8-27b">Alibaba Qwen 3.8 27B (Fastest)</option>
+            <option value="openrouter|nvidia/nemotron-3-ultra-550b-a55b:free">NVIDIA Nemotron 3 Ultra 550B (Deepest)</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="dialog-footer">
+        <button type="button" class="btn secondary" id="btn-cancel-regen">Cancel</button>
+        <button type="submit" class="btn primary" id="btn-submit-regen">
+          Regenerate This Section Only
+        </button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- =======================================================================
+       MODAL DIALOG: PER-CHAPTER & QUIZ MANUAL CONTENT EDITOR
+       ======================================================================= -->
+  <dialog id="chapter-edit-modal" class="override-dialog" style="max-width:780px;">
+    <form method="dialog" id="chapter-edit-form">
+      <div class="dialog-header">
+        <div>
+          <h3 id="chapter-edit-heading">Edit Chapter Content</h3>
+          <p class="muted small" id="chapter-edit-desc">
+            Edit any text, slide bullet, code snippet, or quiz question directly without regenerating with AI. Changes sync automatically to exports and saved courses.
+          </p>
+        </div>
+        <button type="button" class="btn-close" id="btn-close-chapter-edit" aria-label="Close modal">&times;</button>
+      </div>
+
+      <div id="chapter-edit-alert" class="error-banner hidden" style="margin:0.85rem 1.35rem 0;"></div>
+
+      <div class="dialog-body" id="chapter-edit-fields"></div>
+
+      <div class="dialog-footer">
+        <button type="button" class="btn secondary" id="btn-cancel-chapter-edit">Cancel</button>
+        <button type="submit" class="btn primary" id="btn-save-chapter-edit">
+          Save Manual Changes
+        </button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Hidden Browser-Native Download Form (bypasses blob URL restrictions in all browsers/webviews) -->
+  <form id="native-download-form" method="POST" action="/api/export/download" class="hidden">
+    <input type="hidden" name="module_json" id="dl-module-json" />
+    <input type="hidden" name="format_type" id="dl-format-type" />
+    <input type="hidden" name="doc_type" id="dl-doc-type" />
+    <input type="hidden" name="raw_text" id="dl-raw-text" />
+    <input type="hidden" name="target_chapters" id="dl-target-chapters" value="12" />
+    <input type="hidden" name="chapter_index" id="dl-chapter-index" value="" />
+    <input type="hidden" name="slides_per_chapter" id="dl-slides-per-chapter" value="5" />
+  </form>
+
+  <script src="/static/app.js?v=1.0.5"></script>
+</body>
+</html>

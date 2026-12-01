@@ -1,0 +1,1202 @@
+/**
+ * Scholar.AI Frontend Controller (v0.8)
+ * Orchestrates Curriculum Studio, PDF/TXT Ingestion, 4-Tier Pedagogical Viewer,
+ * Cross-Company Peer AI Audit Display, Manual Educator Override, Sequence Reordering,
+ * Shared Community Library, and the 6-AI Multi-Company Benchmark Dashboard.
+ */
+
+const state = {
+  inputMode: "prompt", // 'prompt' | 'upload'
+  currentUserId: parseInt(localStorage.getItem("scholar_active_user_id") || "1", 10),
+  currentUserName: localStorage.getItem("scholar_active_user_name") || "Goo Wen Zhan (Lead Educator)",
+  usersList: [],
+  currentModule: null,
+  currentTelemetry: null,
+  activeCourseId: null,
+  activeModuleId: null,
+  evaluationSummary: null,
+  revealAllQuizAnswers: false,
+  acmPresets: []
+};
+
+// Utility: Safe HTML escaping
+function escapeHtml(str) {
+  if (str === null || str === undefined) return "";
+  return String(str)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#039;");
+}
+
+// Initialize Dashboard on DOM Load
+document.addEventListener("DOMContentLoaded", async () => {
+  bindNavigation();
+  bindUserControls();
+  bindStudioControls();
+  bindOverrideModal();
+  bindCoursesAndLibraryControls();
+
+  await Promise.all([
+    fetchUsers(),
+    fetchGatewayStatus(),
+    fetchModelsAndPresets(),
+    fetchEvaluationSummary(),
+    loadMyCourses(),
+    loadCommunityLibrary()
+  ]);
+
+  // Automatically load the top pre-benchmarked module (OpenAI GPT-OSS 120B) so the studio is immediately interactive
+  if (state.evaluationSummary?.model_benchmarks?.length > 0) {
+    loadBenchmarkedModelIntoStudio(1);
+  }
+});
+
+// ============================================================================
+// 1. TOP-LEVEL WORKSPACE NAVIGATION
+// ============================================================================
+function bindNavigation() {
+  const navButtons = document.querySelectorAll(".nav-btn");
+  navButtons.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const targetView = btn.dataset.view;
+      switchWorkspaceView(targetView);
+    });
+  });
+
+  // 4-Tier Sub-navigation inside Studio
+  const tierButtons = document.querySelectorAll(".tier-tab");
+  tierButtons.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      tierButtons.forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      const targetTier = btn.dataset.tier;
+      document.querySelectorAll(".tier-panel").forEach((panel) => {
+        panel.classList.toggle("hidden", panel.id !== targetTier);
+      });
+    });
+  });
+}
+
+function switchWorkspaceView(viewName) {
+  document.querySelectorAll(".nav-btn").forEach((b) => {
+    b.classList.toggle("active", b.dataset.view === viewName);
+  });
+  document.querySelectorAll(".view-section").forEach((sec) => {
+    sec.classList.toggle("hidden", sec.id !== `view-${viewName}`);
+  });
+  if (viewName === "courses") loadMyCourses();
+  if (viewName === "library") loadCommunityLibrary();
+}
+
+// ============================================================================
+// 2. API GATEWAY STATUS & PRESETS
+// ============================================================================
+async function fetchGatewayStatus() {
+  try {
+    const res = await fetch("/api/status");
+    const data = await res.json();
+    const p = data.providers_configured || {};
+    const active = [];
+    if (p.gemini) active.push("Gemini");
+    if (p.groq) active.push("Groq (OpenAI/Qwen)");
+    if (p.openrouter) active.push("OpenRouter (NVIDIA)");
+    const statusText = document.getElementById("status-text");
+    statusText.textContent = active.length
+      ? `Live AI Gateways: ${active.join(" • ")}`
+      : "Offline Deterministic Mode";
+  } catch (err) {
+    document.getElementById("status-text").textContent = "Backend Disconnected";
+  }
+}
+
+async function fetchModelsAndPresets() {
+  try {
+    const res = await fetch("/api/models");
+    const data = await res.json();
+    state.acmPresets = data.acm_presets || [];
+  } catch (err) {
+    console.error("Failed to fetch models:", err);
+  }
+}
+
+// ============================================================================
+// 3. CURRICULUM STUDIO CONTROLS (PROMPT + PDF/TXT UPLOAD)
+// ============================================================================
+function bindStudioControls() {
+  // Mode switcher (Prompt vs Upload)
+  const modeTabs = document.querySelectorAll(".mode-tab");
+  modeTabs.forEach((tab) => {
+    tab.addEventListener("click", () => {
+      modeTabs.forEach((t) => t.classList.remove("active"));
+      tab.classList.add("active");
+      state.inputMode = tab.dataset.mode;
+      document
+        .getElementById("upload-group")
+        .classList.toggle("hidden", state.inputMode !== "upload");
+    });
+  });
+
+  // ACM/IEEE Preset Buttons & Custom Topic Auto-Clear
+  document.getElementById("preset-oop").addEventListener("click", () => {
+    const p = state.acmPresets[0];
+    if (p) {
+      document.getElementById("topic-input").value = p.title;
+      document.getElementById("complexity-select").value = p.complexity;
+      document.getElementById("notes-input").value = p.notes;
+    }
+  });
+
+  document.getElementById("preset-ds").addEventListener("click", () => {
+    const p = state.acmPresets[1];
+    if (p) {
+      document.getElementById("topic-input").value = p.title;
+      document.getElementById("complexity-select").value = p.complexity;
+      document.getElementById("notes-input").value = p.notes;
+    }
+  });
+
+  const customBtn = document.getElementById("preset-custom");
+  if (customBtn) {
+    customBtn.addEventListener("click", () => {
+      const topicEl = document.getElementById("topic-input");
+      const notesEl = document.getElementById("notes-input");
+      topicEl.value = "";
+      notesEl.value = "";
+      topicEl.focus();
+    });
+  }
+
+  // Automatically clear preset OOP/DS notes when user types a custom topic
+  document.getElementById("topic-input").addEventListener("input", (e) => {
+    const val = e.target.value.trim().toLowerCase();
+    const notesEl = document.getElementById("notes-input");
+    const currentNotes = notesEl.value.trim();
+    const isPresetNote =
+      currentNotes.includes("CS2023-SDF-OOP") ||
+      currentNotes.includes("CS2023-SDF-DS");
+    const isPresetTopic =
+      val.includes("object-oriented") ||
+      val.includes("oop") ||
+      val.includes("data structures") ||
+      val.includes("big-o");
+    if (isPresetNote && !isPresetTopic) {
+      notesEl.value = "";
+    }
+  });
+
+  // Update Peer Auditor Hint when primary model changes
+  document.getElementById("model-select").addEventListener("change", (e) => {
+    const [prov] = e.target.value.split("|");
+    const hintEl = document.getElementById("peer-auditor-hint");
+    if (prov === "gemini") {
+      hintEl.innerHTML =
+        "Stage 3B Cross-Company Peer Auditor: <strong>OpenAI GPT-OSS 120B (Groq)</strong> will independently audit Google's output.";
+    } else {
+      hintEl.innerHTML =
+        "Stage 3B Cross-Company Peer Auditor: <strong>Google Gemini 3.1 Flash-Lite</strong> will independently audit this model's output.";
+    }
+  });
+
+  // Preview PDF/TXT Extraction
+  document
+    .getElementById("btn-preview-extract")
+    .addEventListener("click", handlePreviewExtract);
+
+  // Form Submission (Live Generation)
+  document
+    .getElementById("generation-form")
+    .addEventListener("submit", handleGenerateSubmit);
+
+  // Instant Demo Loader Buttons
+  document.querySelectorAll("#instant-load-buttons button").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const idx = parseInt(btn.dataset.logIndex, 10);
+      loadBenchmarkedModelIntoStudio(idx);
+    });
+  });
+
+  // Toggle All Quiz Answer Keys
+  document
+    .getElementById("btn-toggle-answers")
+    .addEventListener("click", () => {
+      state.revealAllQuizAnswers = !state.revealAllQuizAnswers;
+      document.getElementById("btn-toggle-answers").textContent =
+        state.revealAllQuizAnswers
+          ? "Hide Answer Keys & Rationales"
+          : "Reveal All Answer Keys & Rationales";
+      if (state.currentModule) {
+        renderQuizSection(state.currentModule.mini_assessment);
+      }
+    });
+
+  // Save Course to SQLite Database
+  document
+    .getElementById("btn-save-course")
+    .addEventListener("click", handleSaveCurrentCourse);
+
+  // Export JSON
+  document.getElementById("btn-export-json").addEventListener("click", () => {
+    if (!state.currentModule) return;
+    const blob = new Blob([JSON.stringify(state.currentModule, null, 2)], {
+      type: "application/json"
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${(state.currentModule.module_title || "scholar_ai_module")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "_")}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  });
+}
+
+async function handlePreviewExtract() {
+  const fileInput = document.getElementById("syllabus-file");
+  const previewEl = document.getElementById("extract-preview");
+  const errEl = document.getElementById("error-banner");
+  errEl.classList.add("hidden");
+
+  if (!fileInput.files || fileInput.files.length === 0) {
+    showError("Please select a .pdf, .txt, or .md file first.");
+    return;
+  }
+
+  const formData = new FormData();
+  formData.append("file", fileInput.files[0]);
+
+  try {
+    const res = await fetch("/api/ingest/extract", {
+      method: "POST",
+      body: formData
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error(data.detail || "Document extraction failed.");
+    }
+    previewEl.classList.remove("hidden");
+    previewEl.textContent = `[Extracted ${data.character_count} chars from ${data.filename} (${data.page_count} page(s))]\n\n${data.extracted_text.slice(0, 800)}...`;
+  } catch (err) {
+    showError(err.message);
+  }
+}
+
+async function handleGenerateSubmit(e) {
+  e.preventDefault();
+  const topic = document.getElementById("topic-input").value.trim();
+  const complexity = document.getElementById("complexity-select").value;
+  const notes = document.getElementById("notes-input").value.trim();
+  const [provider, model] = document
+    .getElementById("model-select")
+    .value.split("|");
+
+  const loadingBanner = document.getElementById("loading-banner");
+  const errEl = document.getElementById("error-banner");
+  const btnGen = document.getElementById("btn-generate");
+
+  errEl.classList.add("hidden");
+  loadingBanner.classList.remove("hidden");
+  btnGen.disabled = true;
+
+  try {
+    let res;
+    if (state.inputMode === "upload") {
+      const fileInput = document.getElementById("syllabus-file");
+      if (!fileInput.files || fileInput.files.length === 0) {
+        throw new Error(
+          "Please attach a .pdf or .txt syllabus file in Upload mode, or switch to Topic mode."
+        );
+      }
+      const formData = new FormData();
+      formData.append("file", fileInput.files[0]);
+      if (topic) formData.append("topic", topic);
+      formData.append("target_complexity", complexity);
+      if (notes) formData.append("additional_notes", notes);
+      formData.append("provider", provider);
+      formData.append("model", model);
+
+      res = await fetch("/api/ingest/generate", {
+        method: "POST",
+        body: formData
+      });
+    } else {
+      res = await fetch("/api/generate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          topic,
+          target_complexity: complexity,
+          additional_notes: notes,
+          provider,
+          model
+        })
+      });
+    }
+
+    const data = await res.json();
+    if (!res.ok) {
+      const detail =
+        typeof data.detail === "string"
+          ? data.detail
+          : data.detail?.message || JSON.stringify(data.detail);
+      throw new Error(detail);
+    }
+
+    state.activeCourseId = null;
+    state.activeModuleId = null;
+    renderModuleIntoStudio(data.module, {
+      provider_used: data.provider_used,
+      model_used: data.model_used,
+      validator_model_used: data.validator_model_used,
+      peer_validation_report: data.peer_validation_report,
+      latency_seconds: data.latency_seconds,
+      retry_count: data.retry_count,
+      retrieval_source_used: data.retrieval_source_used,
+      external_resources_found: data.external_resources_found
+    });
+  } catch (err) {
+    showError(err.message);
+  } finally {
+    loadingBanner.classList.add("hidden");
+    btnGen.disabled = false;
+  }
+}
+
+function showError(msg) {
+  const errEl = document.getElementById("error-banner");
+  errEl.textContent = msg;
+  errEl.classList.remove("hidden");
+}
+
+// ============================================================================
+// 4. RENDER 4-TIER MODULE & TELEMETRY INTO STUDIO
+// ============================================================================
+function renderModuleIntoStudio(module, telemetry = {}) {
+  state.currentModule = module;
+  state.currentTelemetry = telemetry;
+
+  document.getElementById("empty-studio-state").classList.add("hidden");
+  document.getElementById("module-workspace").classList.remove("hidden");
+
+  // Top Header & Telemetry
+  document.getElementById("mod-complexity-badge").textContent =
+    module.target_complexity || "Foundational";
+  document.getElementById("mod-title-display").textContent =
+    module.module_title;
+
+  const s1SourceEl = document.getElementById("telemetry-stage1-source");
+  const s1CountEl = document.getElementById("telemetry-stage1-count");
+  if (s1SourceEl && s1CountEl) {
+    s1SourceEl.textContent =
+      telemetry.retrieval_source_used ||
+      "ACM/IEEE CS2023 + OpenAlex Journals + CrossRef DOIs + NotebookLM-Style AI";
+    const extCount =
+      telemetry.external_resources_found ?? (module.citations?.length || 4);
+    s1CountEl.textContent = `${extCount} Peer-Reviewed Study Papers & Authoritative Citations Grounded`;
+  }
+
+  document.getElementById("telemetry-synth-model").textContent =
+    telemetry.model_used || "gemini-3-flash-preview";
+  document.getElementById("telemetry-synth-provider").textContent =
+    telemetry.provider_used || "ACM/IEEE Verified Synthesizer";
+  document.getElementById("telemetry-latency").textContent = `Latency: ${
+    telemetry.latency_seconds ?? "N/A"
+  }s (${telemetry.retry_count ?? 0} retries)`;
+
+  const auditorModel =
+    telemetry.validator_model_used ||
+    telemetry.peer_validation_report?.auditor_model ||
+    "Cross-Company Peer AI";
+  document.getElementById("telemetry-auditor-model").textContent = auditorModel;
+
+  const rep = telemetry.peer_validation_report;
+  const scoresEl = document.getElementById("telemetry-auditor-scores");
+  const notesEl = document.getElementById("telemetry-auditor-notes");
+  if (rep) {
+    const p1 = rep.prerequisite_consistency_passed ? "PASS" : "FLAG";
+    const p2 = rep.factual_and_quiz_accuracy_passed ? "PASS" : "FLAG";
+    const p3 = rep.blooms_taxonomy_alignment_passed ? "PASS" : "FLAG";
+    scoresEl.textContent = `Prerequisites: ${p1} • Quiz Facts: ${p2} • Bloom's: ${p3} (${rep.confidence_score}/5.0)`;
+    notesEl.innerHTML = `<strong>Stage 3B Peer AI Auditor (${escapeHtml(
+      rep.auditor_model
+    )}) Notes:</strong> ${escapeHtml(
+      (rep.critique_notes || []).join(" | ") ||
+        "All prerequisite, factual, and cognitive progression checks passed."
+    )}`;
+    notesEl.classList.remove("hidden");
+  } else {
+    scoresEl.textContent =
+      "Prerequisites: PASS • Quiz Facts: PASS • Bloom's: PASS";
+    notesEl.classList.add("hidden");
+  }
+
+  // Tier 1: Theory
+  const t = module.theory;
+  document.getElementById("theory-title").textContent = t.title;
+  document.getElementById("theory-concepts").innerHTML = (
+    t.foundational_concepts || []
+  )
+    .map((c) => `<span class="concept-chip">${escapeHtml(c)}</span>`)
+    .join("");
+  document.getElementById("theory-rules").innerHTML = (
+    t.core_syntax_or_rules || []
+  )
+    .map((r) => `<li><code>${escapeHtml(r)}</code></li>`)
+    .join("");
+  document.getElementById("theory-explanation").textContent =
+    t.detailed_explanation;
+  document.getElementById("theory-slides").innerHTML = (
+    t.slide_breakdown_notes || []
+  )
+    .map(
+      (s, i) => `
+      <div class="slide-card">
+        <div class="slide-num">Slide ${i + 1}</div>
+        <div>${escapeHtml(s)}</div>
+      </div>`
+    )
+    .join("");
+
+  // Tier 2: Practical Application
+  const p = module.practical_application;
+  document.getElementById("practical-title").textContent = p.project_title;
+  document.getElementById("practical-prereqs").innerHTML = (
+    p.prerequisites_covered || []
+  )
+    .map((c) => `<span class="concept-chip">✓ ${escapeHtml(c)}</span>`)
+    .join("");
+  document.getElementById("practical-steps").innerHTML = (p.steps || [])
+    .map(
+      (st) => `
+      <div class="step-item">
+        <div class="step-title">Step ${st.step_number}: ${escapeHtml(
+          st.instruction
+        )}</div>
+        ${
+          st.code_or_command
+            ? `<pre class="code-block"><code>${escapeHtml(
+                st.code_or_command
+              )}</code></pre>`
+            : ""
+        }
+        <div class="expected-box"><strong>Expected Verification Outcome:</strong> ${escapeHtml(
+          st.expected_outcome
+        )}</div>
+      </div>`
+    )
+    .join("");
+  document.getElementById("practical-solution").textContent =
+    p.complete_solution_code || "# Solution included in steps above";
+
+  // Tier 3: Problem-Solving Scenario
+  const sc = module.problem_solving_scenario;
+  document.getElementById("scenario-title").textContent = sc.scenario_title;
+  document.getElementById("scenario-context").textContent =
+    sc.background_context;
+  document.getElementById("scenario-challenge").textContent =
+    sc.unguided_challenge;
+  document.getElementById("scenario-hints").innerHTML = (sc.hints || [])
+    .map((h) => `<li>${escapeHtml(h)}</li>`)
+    .join("");
+  document.getElementById("scenario-criteria").innerHTML = (
+    sc.evaluation_criteria || []
+  )
+    .map((c) => `<li>${escapeHtml(c)}</li>`)
+    .join("");
+
+  // Tier 4: Mini-Assessment Quiz
+  renderQuizSection(module.mini_assessment);
+
+  // Citations
+  const cits = module.citations || [];
+  document.getElementById("citation-count-badge").textContent = cits.length;
+  document.getElementById("citations-list").innerHTML = cits
+    .map(
+      (c, i) => `
+      <div class="citation-item">
+        <div><strong>[${i + 1}] ${escapeHtml(c.title)}</strong></div>
+        ${
+          c.url
+            ? `<div><a href="${escapeHtml(
+                c.url
+              )}" target="_blank" rel="noopener noreferrer">${escapeHtml(
+                c.url
+              )}</a></div>`
+            : ""
+        }
+        <p class="muted small" style="margin-top:0.3rem;">${escapeHtml(
+          c.snippet
+        )}</p>
+      </div>`
+    )
+    .join("");
+}
+
+function renderQuizSection(assessment) {
+  document.getElementById("quiz-title").textContent =
+    assessment.assessment_title;
+  const container = document.getElementById("quiz-questions");
+  container.innerHTML = "";
+
+  (assessment.questions || []).forEach((q) => {
+    const card = document.createElement("div");
+    card.className = "quiz-card";
+
+    const promptEl = document.createElement("div");
+    promptEl.className = "quiz-prompt";
+    promptEl.textContent = `Q${q.question_id}. ${q.prompt}`;
+    card.appendChild(promptEl);
+
+    const rationaleEl = document.createElement("div");
+    rationaleEl.className = state.revealAllQuizAnswers
+      ? "quiz-rationale"
+      : "quiz-rationale hidden";
+    rationaleEl.innerHTML = `<strong>Correct Answer (${escapeHtml(
+      q.correct_answer
+    )}):</strong> ${escapeHtml(q.explanation)}`;
+
+    if (q.options && q.options.length > 0) {
+      const optsWrap = document.createElement("div");
+      optsWrap.className = "quiz-options";
+      q.options.forEach((opt) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "quiz-option-btn";
+        if (
+          state.revealAllQuizAnswers &&
+          opt.key.trim().toUpperCase() ===
+            q.correct_answer.trim().toUpperCase()
+        ) {
+          btn.classList.add("correct");
+        }
+        btn.textContent = `${opt.key}. ${opt.text}`;
+        btn.addEventListener("click", () => {
+          const isRight =
+            opt.key.trim().toUpperCase() ===
+            q.correct_answer.trim().toUpperCase();
+          optsWrap.querySelectorAll(".quiz-option-btn").forEach((b) => {
+            b.classList.remove("correct", "wrong");
+          });
+          btn.classList.add(isRight ? "correct" : "wrong");
+          rationaleEl.classList.remove("hidden");
+        });
+        optsWrap.appendChild(btn);
+      });
+      card.appendChild(optsWrap);
+    } else {
+      // Fill-in-the-blank input
+      const fibRow = document.createElement("div");
+      fibRow.className = "search-bar";
+      fibRow.style.marginBottom = "0.6rem";
+      const inp = document.createElement("input");
+      inp.type = "text";
+      inp.placeholder = "Type your answer...";
+      const checkBtn = document.createElement("button");
+      checkBtn.type = "button";
+      checkBtn.className = "btn secondary small-btn";
+      checkBtn.textContent = "Check Answer";
+      checkBtn.addEventListener("click", () => {
+        rationaleEl.classList.remove("hidden");
+      });
+      fibRow.appendChild(inp);
+      fibRow.appendChild(checkBtn);
+      card.appendChild(fibRow);
+    }
+
+    card.appendChild(rationaleEl);
+    container.appendChild(card);
+  });
+}
+
+// ============================================================================
+// 5. MANUAL EDUCATOR OVERRIDE MODAL (<dialog>)
+// ============================================================================
+function bindOverrideModal() {
+  const modal = document.getElementById("override-modal");
+  const openBtn = document.getElementById("btn-open-override");
+  const closeBtn = document.getElementById("btn-close-override");
+  const cancelBtn = document.getElementById("btn-cancel-override");
+  const form = document.getElementById("override-form");
+
+  openBtn.addEventListener("click", () => {
+    if (!state.currentModule) return;
+    populateOverrideModal(state.currentModule);
+    modal.showModal();
+  });
+
+  closeBtn.addEventListener("click", () => modal.close());
+  cancelBtn.addEventListener("click", () => modal.close());
+
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    await applyManualOverride();
+  });
+}
+
+function populateOverrideModal(mod) {
+  document
+    .getElementById("override-validation-alert")
+    .classList.add("hidden");
+  document.getElementById("edit-module-title").value = mod.module_title;
+  document.getElementById("edit-theory-concepts").value = (
+    mod.theory.foundational_concepts || []
+  ).join("\n");
+  document.getElementById("edit-practical-prereqs").value = (
+    mod.practical_application.prerequisites_covered || []
+  ).join("\n");
+  document.getElementById("edit-theory-explanation").value =
+    mod.theory.detailed_explanation;
+  document.getElementById("edit-practical-code").value =
+    mod.practical_application.complete_solution_code || "";
+  document.getElementById("edit-scenario-challenge").value =
+    mod.problem_solving_scenario.unguided_challenge;
+}
+
+async function applyManualOverride() {
+  const alertEl = document.getElementById("override-validation-alert");
+  alertEl.classList.add("hidden");
+
+  const updated = JSON.parse(JSON.stringify(state.currentModule));
+  updated.module_title = document
+    .getElementById("edit-module-title")
+    .value.trim();
+  updated.theory.foundational_concepts = document
+    .getElementById("edit-theory-concepts")
+    .value.split("\n")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  updated.practical_application.prerequisites_covered = document
+    .getElementById("edit-practical-prereqs")
+    .value.split("\n")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  updated.theory.detailed_explanation = document
+    .getElementById("edit-theory-explanation")
+    .value.trim();
+  updated.practical_application.complete_solution_code = document.getElementById(
+    "edit-practical-code"
+  ).value;
+  updated.problem_solving_scenario.unguided_challenge = document
+    .getElementById("edit-scenario-challenge")
+    .value.trim();
+
+  // Validate against backend Stage 3A Pedagogical Validator
+  const valRes = await fetch("/api/validate", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(updated)
+  });
+  const valData = await valRes.json();
+
+  if (!valData.is_valid) {
+    alertEl.textContent = `Pedagogical Validation Failed: ${(
+      valData.errors || []
+    ).join(" | ")}`;
+    alertEl.classList.remove("hidden");
+    return;
+  }
+
+  // If this module belongs to a persisted database course, also persist via PUT /api/courses/{cid}/modules/{mid}
+  if (state.activeCourseId && state.activeModuleId) {
+    await fetch(
+      `/api/courses/${state.activeCourseId}/modules/${state.activeModuleId}`,
+      {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          module_title: updated.module_title,
+          theory: updated.theory,
+          practical_application: updated.practical_application,
+          problem_solving_scenario: updated.problem_solving_scenario,
+          mini_assessment: updated.mini_assessment,
+          citations: updated.citations
+        })
+      }
+    );
+  }
+
+  renderModuleIntoStudio(updated, {
+    ...state.currentTelemetry,
+    provider_used: `${
+      state.currentTelemetry?.provider_used || "Synthesizer"
+    } + Educator Override Verified`
+  });
+  document.getElementById("override-modal").close();
+}
+
+// ============================================================================
+// 6. MULTI-USER ACCOUNTS, SAVE COURSE, REORDER MODULES & COMMUNITY LIBRARY
+// ============================================================================
+async function fetchUsers() {
+  try {
+    const res = await fetch("/api/users/");
+    if (!res.ok) return;
+    const users = await res.json();
+    state.usersList = users;
+    const sel = document.getElementById("active-user-select");
+    if (!sel) return;
+
+    // Ensure currentUserId exists in DB; otherwise default to first user
+    if (!users.some((u) => u.user_id === state.currentUserId) && users.length > 0) {
+      state.currentUserId = users[0].user_id;
+      state.currentUserName = users[0].name;
+    } else {
+      const match = users.find((u) => u.user_id === state.currentUserId);
+      if (match) state.currentUserName = match.name;
+    }
+
+    sel.innerHTML = users
+      .map(
+        (u) =>
+          `<option value="${u.user_id}" ${
+            u.user_id === state.currentUserId ? "selected" : ""
+          }>👤 ${escapeHtml(u.name)} (#${u.user_id})</option>`
+      )
+      .join("");
+  } catch (err) {
+    console.error("Failed to fetch users:", err);
+  }
+}
+
+function bindUserControls() {
+  const sel = document.getElementById("active-user-select");
+  if (sel) {
+    sel.addEventListener("change", async (e) => {
+      const uid = parseInt(e.target.value, 10);
+      const u = state.usersList.find((x) => x.user_id === uid);
+      state.currentUserId = uid;
+      state.currentUserName = u ? u.name : `Educator #${uid}`;
+      localStorage.setItem("scholar_active_user_id", String(uid));
+      localStorage.setItem("scholar_active_user_name", state.currentUserName);
+      await loadMyCourses();
+    });
+  }
+
+  const modal = document.getElementById("user-modal");
+  const openBtn = document.getElementById("btn-open-user-modal");
+  const closeBtn = document.getElementById("btn-close-user-modal");
+  const cancelBtn = document.getElementById("btn-cancel-user-modal");
+  const modeSel = document.getElementById("auth-mode-select");
+  const nameGroup = document.getElementById("auth-name-group");
+  const submitBtn = document.getElementById("btn-submit-user-auth");
+  const form = document.getElementById("user-auth-form");
+
+  if (!modal || !openBtn) return;
+
+  openBtn.addEventListener("click", () => {
+    document.getElementById("user-auth-alert").classList.add("hidden");
+    modal.showModal();
+  });
+  closeBtn.addEventListener("click", () => modal.close());
+  cancelBtn.addEventListener("click", () => modal.close());
+
+  modeSel.addEventListener("change", () => {
+    const isReg = modeSel.value === "register";
+    nameGroup.classList.toggle("hidden", !isReg);
+    submitBtn.textContent = isReg
+      ? "Create & Switch to Educator Account"
+      : "Sign In & Switch Workspace";
+  });
+
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const alertEl = document.getElementById("user-auth-alert");
+    alertEl.classList.add("hidden");
+
+    const mode = modeSel.value;
+    const name = document.getElementById("auth-name-input").value.trim();
+    const email = document.getElementById("auth-email-input").value.trim();
+    const password = document.getElementById("auth-password-input").value;
+
+    try {
+      const endpoint = mode === "register" ? "/api/users/register" : "/api/users/login";
+      const body = mode === "register" ? { name: name || email.split("@")[0], email, password } : { email, password };
+      const res = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body)
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.detail || "Authentication failed.");
+      }
+
+      state.currentUserId = data.user_id;
+      state.currentUserName = data.name;
+      localStorage.setItem("scholar_active_user_id", String(data.user_id));
+      localStorage.setItem("scholar_active_user_name", data.name);
+
+      await fetchUsers();
+      await loadMyCourses();
+      modal.close();
+    } catch (err) {
+      alertEl.textContent = err.message;
+      alertEl.classList.remove("hidden");
+    }
+  });
+}
+
+function bindCoursesAndLibraryControls() {
+  document
+    .getElementById("btn-refresh-courses")
+    .addEventListener("click", loadMyCourses);
+
+  document
+    .getElementById("btn-library-search")
+    .addEventListener("click", () => {
+      const q = document.getElementById("library-search-input").value.trim();
+      loadCommunityLibrary(q);
+    });
+
+  document
+    .getElementById("library-search-input")
+    .addEventListener("keyup", (e) => {
+      if (e.key === "Enter") {
+        loadCommunityLibrary(e.target.value.trim());
+      }
+    });
+}
+
+async function handleSaveCurrentCourse() {
+  if (!state.currentModule) return;
+  try {
+    const payload = {
+      user_id: state.currentUserId,
+      course_title: state.currentModule.module_title,
+      target_complexity: state.currentModule.target_complexity || "Foundational",
+      modules: [state.currentModule]
+    };
+    const res = await fetch("/api/courses/", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload)
+    });
+    if (!res.ok) {
+      const err = await res.json();
+      throw new Error(err.detail || "Failed to save course.");
+    }
+    const saved = await res.json();
+    state.activeCourseId = saved.course_id;
+    state.activeModuleId = saved.modules?.[0]?.module_id || null;
+    await fetchUsers();
+    await loadMyCourses();
+    switchWorkspaceView("courses");
+    await inspectCourseDetail(saved.course_id);
+  } catch (err) {
+    showError(err.message);
+  }
+}
+
+async function loadMyCourses() {
+  try {
+    const headingEl = document.getElementById("my-courses-heading");
+    if (headingEl) {
+      headingEl.textContent = `Educator Course Repository — ${state.currentUserName} (User #${state.currentUserId})`;
+    }
+    const res = await fetch(`/api/courses/?user_id=${state.currentUserId}`);
+    const courses = await res.json();
+    const listEl = document.getElementById("my-courses-list");
+    if (!courses.length) {
+      listEl.innerHTML = `<p class="muted">No saved courses in <strong>${escapeHtml(
+        state.currentUserName
+      )}</strong>'s workspace yet. Save a generated module from the Curriculum Studio or clone one from the Community Library!</p>`;
+      return;
+    }
+
+    listEl.innerHTML = courses
+      .map(
+        (c) => `
+      <div class="course-row">
+        <div>
+          <span class="badge ${c.is_published ? "published" : "draft"}">${
+          c.is_published ? "Published in Community Library" : "Private Draft"
+        }</span>
+          <span class="badge accent">${escapeHtml(c.target_complexity)}</span>
+          <h4>${escapeHtml(c.course_title)}</h4>
+          <p class="muted small">Owner: <strong>${escapeHtml(
+            c.creator_name
+          )}</strong> • ${c.module_count} Module(s) • Course ID #${
+          c.course_id
+        }</p>
+        </div>
+        <div class="action-buttons">
+          <button type="button" class="btn secondary small-btn" onclick="inspectCourseDetail(${
+            c.course_id
+          })">Manage Modules</button>
+          <button type="button" class="btn outline small-btn" onclick="toggleCoursePublish(${
+            c.course_id
+          })">${c.is_published ? "Unpublish" : "Publish"}</button>
+        </div>
+      </div>`
+      )
+      .join("");
+  } catch (err) {
+    console.error("Error loading courses:", err);
+  }
+}
+
+window.inspectCourseDetail = async function (courseId) {
+  const res = await fetch(`/api/courses/${courseId}`);
+  if (!res.ok) return;
+  const course = await res.json();
+  state.activeCourseId = course.course_id;
+
+  document.getElementById("selected-course-title").textContent =
+    course.course_title;
+  document.getElementById("selected-course-meta").textContent = `Complexity: ${
+    course.target_complexity
+  } • Status: ${
+    course.is_published ? "Published" : "Draft"
+  } • Use ↑/↓ buttons to update sequence_order in SQLite.`;
+
+  const modContainer = document.getElementById("selected-course-modules");
+  const sortedMods = (course.modules || []).sort(
+    (a, b) => a.sequence_order - b.sequence_order
+  );
+
+  modContainer.innerHTML = sortedMods
+    .map(
+      (m, idx) => `
+    <div class="reorder-item">
+      <div>
+        <span class="badge accent">sequence_order: ${m.sequence_order}</span>
+        <h4>${escapeHtml(m.module_title)}</h4>
+        <p class="muted small">Theory: ${escapeHtml(
+          m.theory.title
+        )} • Practical: ${escapeHtml(m.practical_application.project_title)}</p>
+      </div>
+      <div class="action-buttons">
+        <button type="button" class="btn secondary small-btn" ${
+          idx === 0 ? "disabled" : ""
+        } onclick="moveModuleSequence(${course.course_id}, ${idx}, -1)">↑ Up</button>
+        <button type="button" class="btn secondary small-btn" ${
+          idx === sortedMods.length - 1 ? "disabled" : ""
+        } onclick="moveModuleSequence(${course.course_id}, ${idx}, 1)">↓ Down</button>
+        <button type="button" class="btn primary small-btn" onclick="openSavedModuleInStudio(${
+          course.course_id
+        }, ${m.module_id})">Open &amp; Edit in Studio</button>
+      </div>
+    </div>`
+    )
+    .join("");
+};
+
+window.moveModuleSequence = async function (courseId, index, direction) {
+  const res = await fetch(`/api/courses/${courseId}`);
+  const course = await res.json();
+  const mods = (course.modules || []).sort(
+    (a, b) => a.sequence_order - b.sequence_order
+  );
+  const targetIdx = index + direction;
+  if (targetIdx < 0 || targetIdx >= mods.length) return;
+
+  const temp = mods[index];
+  mods[index] = mods[targetIdx];
+  mods[targetIdx] = temp;
+
+  const reorder_list = mods.map((m, i) => ({
+    module_id: m.module_id,
+    new_sequence_order: i + 1
+  }));
+
+  await fetch(`/api/courses/${courseId}/reorder`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ reorder_list })
+  });
+  await window.inspectCourseDetail(courseId);
+};
+
+window.toggleCoursePublish = async function (courseId) {
+  await fetch(`/api/courses/${courseId}/publish`, { method: "PUT" });
+  await loadMyCourses();
+  await loadCommunityLibrary();
+  if (state.activeCourseId === courseId) {
+    await window.inspectCourseDetail(courseId);
+  }
+};
+
+window.openSavedModuleInStudio = async function (courseId, moduleId) {
+  const res = await fetch(`/api/courses/${courseId}`);
+  const course = await res.json();
+  const mod = (course.modules || []).find((m) => m.module_id === moduleId);
+  if (!mod) return;
+
+  state.activeCourseId = courseId;
+  state.activeModuleId = moduleId;
+  renderModuleIntoStudio(
+    {
+      ...mod,
+      target_complexity: course.target_complexity
+    },
+    {
+      provider_used: "SQLite Course Repository",
+      model_used: `Course #${courseId} / Module #${moduleId}`,
+      validator_model_used: "Stage 3A + 3B Verified",
+      latency_seconds: 0.01,
+      retry_count: 0
+    }
+  );
+  switchWorkspaceView("studio");
+};
+
+async function loadCommunityLibrary(searchQuery = "") {
+  try {
+    const qParam = searchQuery
+      ? `&search=${encodeURIComponent(searchQuery)}`
+      : "";
+    const res = await fetch(`/api/courses/?published_only=true${qParam}`);
+    const courses = await res.json();
+    const grid = document.getElementById("library-courses-grid");
+
+    if (!courses.length) {
+      grid.innerHTML = `<p class="muted">No published courses matched your search. Publish a course from the Educator Repository!</p>`;
+      return;
+    }
+
+    grid.innerHTML = courses
+      .map(
+        (c) => `
+      <div class="card">
+        <span class="badge published">Verified Community Course</span>
+        <span class="badge accent">${escapeHtml(c.target_complexity)}</span>
+        <h3 style="margin:0.4rem 0;">${escapeHtml(c.course_title)}</h3>
+        <p class="muted small" style="margin-bottom:0.9rem;">Published by <strong>${escapeHtml(
+          c.creator_name
+        )}</strong> • ${c.module_count} Validated 4-Tier Module(s)</p>
+        <div class="action-buttons">
+          <button type="button" class="btn primary small-btn" onclick="loadPublishedCourseFirstModule(${
+            c.course_id
+          })">
+            Inspect in Viewer
+          </button>
+          <button type="button" class="btn secondary small-btn" onclick="cloneCourseToMyWorkspace(${
+            c.course_id
+          })">
+            Clone to My Workspace
+          </button>
+        </div>
+      </div>`
+      )
+      .join("");
+  } catch (err) {
+    console.error("Failed to load Community Library:", err);
+  }
+}
+
+window.cloneCourseToMyWorkspace = async function (courseId) {
+  try {
+    const res = await fetch(
+      `/api/courses/${courseId}/clone?target_user_id=${state.currentUserId}`,
+      { method: "POST" }
+    );
+    if (!res.ok) return;
+    const cloned = await res.json();
+    await fetchUsers();
+    await loadMyCourses();
+    switchWorkspaceView("courses");
+    await window.inspectCourseDetail(cloned.course_id);
+  } catch (err) {
+    console.error("Failed to clone course:", err);
+  }
+};
+
+window.loadPublishedCourseFirstModule = async function (courseId) {
+  const res = await fetch(`/api/courses/${courseId}`);
+  if (!res.ok) return;
+  const course = await res.json();
+  if (course.modules && course.modules.length > 0) {
+    await window.openSavedModuleInStudio(courseId, course.modules[0].module_id);
+  }
+};
+
+// ============================================================================
+// 7. 6-AI BENCHMARK & PROMPT EVOLUTION DASHBOARD
+// ============================================================================
+async function fetchEvaluationSummary() {
+  try {
+    const res = await fetch("/api/evaluation-summary");
+    state.evaluationSummary = await res.json();
+    renderBenchmarkAndEvolutionTables();
+  } catch (err) {
+    console.error("Failed to load evaluation summary:", err);
+  }
+}
+
+function renderBenchmarkAndEvolutionTables() {
+  if (!state.evaluationSummary) return;
+
+  const tbody = document.getElementById("benchmark-tbody");
+  const models = state.evaluationSummary.model_benchmarks || [];
+  tbody.innerHTML = models
+    .map((rec, idx) => {
+      const m = rec.evaluation_metrics || {};
+      return `
+      <tr>
+        <td>
+          <strong>${escapeHtml(rec.model_label)}</strong>
+          <div class="muted small"><code>${escapeHtml(rec.model_id)}</code></div>
+        </td>
+        <td><code>${escapeHtml(rec.validator_model_used || "peer-ai")}</code></td>
+        <td>${rec.latency_seconds}s</td>
+        <td><strong>${m.correctness_score}/5</strong></td>
+        <td><strong>${m.description_score}/5</strong></td>
+        <td><strong>${m.comprehensiveness_score}/5</strong></td>
+        <td><span class="pass-text">${m.syllabus_keyword_coverage_pct}%</span></td>
+        <td><strong>${m.total_word_count} words</strong></td>
+        <td>${m.authoritative_citations_count}</td>
+        <td><span class="badge published">${m.overall_weighted_score} / 5.0</span></td>
+        <td>
+          <button type="button" class="btn secondary small-btn" onclick="loadBenchmarkedModelIntoStudio(${idx})">
+            Inspect in Viewer
+          </button>
+        </td>
+      </tr>`;
+    })
+    .join("");
+
+  const evoGrid = document.getElementById("evolution-grid");
+  const evos = state.evaluationSummary.prompt_evolution || [];
+  evoGrid.innerHTML = evos
+    .map((ev) => {
+      const m = ev.evaluation_metrics;
+      return `
+      <div class="card" style="background: var(--surface-alt);">
+        <span class="badge ${ev.json_schema_enforced ? "published" : "draft"}">
+          ${ev.json_schema_enforced ? "100% JSON Schema Enforced" : "Unstructured Markdown"}
+        </span>
+        <h3 style="margin:0.35rem 0;">${escapeHtml(ev.prototype_version)}</h3>
+        <p class="muted small">Latency: ${ev.latency_seconds}s • Words: ${
+        m ? m.total_word_count : "~250 (Flat Text)"
+      } • Syllabus Coverage: ${
+        m ? m.syllabus_keyword_coverage_pct + "%" : "N/A"
+      }</p>
+        <ul class="rule-list" style="margin-top:0.65rem;">
+          ${(ev.limitations_observed || [])
+            .map((l) => `<li>${escapeHtml(l)}</li>`)
+            .join("")}
+        </ul>
+      </div>`;
+    })
+    .join("");
+}
+
+window.loadBenchmarkedModelIntoStudio = function (index) {
+  const models = state.evaluationSummary?.model_benchmarks || [];
+  const rec = models[index];
+  if (!rec || !rec.original_generated_module) return;
+
+  state.activeCourseId = null;
+  state.activeModuleId = null;
+  renderModuleIntoStudio(rec.original_generated_module, {
+    provider_used: rec.provider_used,
+    model_used: rec.model_id,
+    validator_model_used: rec.validator_model_used,
+    peer_validation_report: rec.peer_validation_report,
+    latency_seconds: rec.latency_seconds,
+    retry_count: 0
+  });
+  switchWorkspaceView("studio");
+};

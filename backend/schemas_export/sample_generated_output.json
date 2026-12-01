@@ -1,0 +1,147 @@
+{
+  "module_title": "Introduction to Object-Oriented Programming (OOP) in Python",
+  "sequence_order": 1,
+  "target_complexity": "Foundational",
+  "theory": {
+    "title": "The Blueprint of Code: Classes, Objects, and Inheritance",
+    "foundational_concepts": [
+      "Class Definition",
+      "Object Instantiation",
+      "Attributes and Methods",
+      "Inheritance"
+    ],
+    "core_syntax_or_rules": [
+      "class ClassName: # Define a class",
+      "def __init__(self): # Constructor method for initializing attributes",
+      "self.attribute = value # Instance attribute assignment",
+      "class SubClass(BaseClass): # Inheritance syntax"
+    ],
+    "detailed_explanation": "Object-Oriented Programming (OOP) is a paradigm based on the concept of 'objects', which can contain data and code. A **Class** acts as a blueprint or template for creating objects. An **Object** is a specific instance of a class. **Attributes** are variables that belong to the object, while **Methods** are functions defined inside a class that describe the behaviors of the object. **Inheritance** allows a new class (child) to inherit the attributes and methods of an existing class (parent), promoting code reusability and hierarchical organization.",
+    "slide_breakdown_notes": [
+      "Introduction to OOP: Moving from procedural to object-based logic.",
+      "Classes vs. Objects: The 'Cookie Cutter' vs. the 'Cookie' analogy.",
+      "The __init__ method: Understanding the constructor and the 'self' keyword.",
+      "Inheritance: How subclasses extend the functionality of base classes."
+    ]
+  },
+  "practical_application": {
+    "project_title": "Building a Digital Zoo Hierarchy",
+    "prerequisites_covered": [
+      "Class Definition",
+      "Object Instantiation",
+      "Attributes and Methods",
+      "Inheritance"
+    ],
+    "steps": [
+      {
+        "step_number": 1,
+        "instruction": "Define a base class named 'Animal' with an __init__ method that takes 'name' as an argument.",
+        "code_or_command": "class Animal:\n    def __init__(self, name):\n        self.name = name\n    def speak(self):\n        return 'Generic sound'",
+        "expected_outcome": "A base class 'Animal' is defined with a name attribute and a placeholder speak method."
+      },
+      {
+        "step_number": 2,
+        "instruction": "Create a subclass 'Dog' that inherits from 'Animal' and overrides the 'speak' method.",
+        "code_or_command": "class Dog(Animal):\n    def speak(self):\n        return 'Woof!'",
+        "expected_outcome": "The Dog class inherits the name attribute but provides its own implementation of the speak method."
+      },
+      {
+        "step_number": 3,
+        "instruction": "Instantiate an object of the Dog class and call its methods.",
+        "code_or_command": "my_dog = Dog('Buddy')\nprint(my_dog.name)\nprint(my_dog.speak())",
+        "expected_outcome": "Output should show 'Buddy' and 'Woof!'."
+      }
+    ],
+    "complete_solution_code": "class Animal:\n    def __init__(self, name):\n        self.name = name\n    def speak(self):\n        pass\n\nclass Dog(Animal):\n    def speak(self):\n        return 'Woof!'\n\nclass Cat(Animal):\n    def speak(self):\n        return 'Meow!'\n\nbuddy = Dog('Buddy')\nwhiskers = Cat('Whiskers')\nprint(f'{buddy.name} says {buddy.speak()}')\nprint(f'{whiskers.name} says {whiskers.speak()}')"
+  },
+  "problem_solving_scenario": {
+    "scenario_title": "The Smart Warehouse Inventory System",
+    "background_context": "A logistics company needs to track different types of inventory items. All items have a serial number and weight, but 'Electronic' items also have a voltage requirement, while 'Perishable' items have an expiration date.",
+    "unguided_challenge": "Design a class hierarchy where a base class 'Item' handles common data, and subclasses 'Electronic' and 'Perishable' handle specific data. Implement a method in each to display a summary of the item's details.",
+    "hints": [
+      "Use super().__init__() in the subclasses to initialize the serial number and weight from the parent class.",
+      "Ensure the base class contains attributes common to all items to avoid repetition."
+    ],
+    "evaluation_criteria": [
+      "Correct use of inheritance from the Item base class.",
+      "Proper implementation of the __init__ method using super().",
+      "Successful instantiation of both Electronic and Perishable objects.",
+      "Methods correctly display both shared and unique attributes."
+    ]
+  },
+  "mini_assessment": {
+    "assessment_title": "OOP Fundamentals Quiz",
+    "questions": [
+      {
+        "question_id": 1,
+        "question_type": "multiple_choice",
+        "prompt": "What is the primary purpose of the '__init__' method in a Python class?",
+        "options": [
+          {
+            "key": "A",
+            "text": "To delete an object from memory."
+          },
+          {
+            "key": "B",
+            "text": "To initialize the attributes of a new object."
+          },
+          {
+            "key": "C",
+            "text": "To define the class as a subclass."
+          },
+          {
+            "key": "D",
+            "text": "To make the class run faster."
+          }
+        ],
+        "correct_answer": "B",
+        "explanation": "The __init__ method is the constructor in Python, called automatically when a new instance of a class is created to set initial values for attributes."
+      },
+      {
+        "question_id": 2,
+        "question_type": "fill_in_the_blank",
+        "prompt": "In Python, to create a subclass 'Car' that inherits from 'Vehicle', the syntax is: class Car(_______):",
+        "options": null,
+        "correct_answer": "Vehicle",
+        "explanation": "Inheritance is specified by placing the parent class name in parentheses after the child class name in the class definition."
+      },
+      {
+        "question_id": 3,
+        "question_type": "multiple_choice",
+        "prompt": "Which of the following best describes the relationship between a Class and an Object?",
+        "options": [
+          {
+            "key": "A",
+            "text": "An Object is a blueprint for a Class."
+          },
+          {
+            "key": "B",
+            "text": "A Class is an instance of an Object."
+          },
+          {
+            "key": "C",
+            "text": "An Object is a specific instance of a Class."
+          },
+          {
+            "key": "D",
+            "text": "There is no difference between them."
+          }
+        ],
+        "correct_answer": "C",
+        "explanation": "A class defines the structure and behavior (the blueprint), while an object is the actual realization (the instance) of that blueprint in memory."
+      }
+    ]
+  },
+  "citations": [
+    {
+      "title": "Python Documentation: Classes",
+      "url": "https://docs.python.org/3/tutorial/classes.html",
+      "snippet": "Classes provide a means of bundling data and functionality together. Creating a new class creates a new type of object, allowing new instances of that type to be made."
+    },
+    {
+      "title": "Real Python: Object-Oriented Programming (OOP) in Python 3",
+      "url": null,
+      "snippet": "Inheritance is the process by which one class takes on the attributes and methods of another. Newly formed classes are called child classes, and the classes that child classes are derived from are called parent classes."
+    }
+  ]
+}

@@ -1,0 +1,47 @@
+name: Scholar.AI CI — Build & Deployment Verification
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Install backend dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r backend/requirements.txt
+
+      - name: Run offline health, security, version history & export smoke checks
+        working-directory: backend
+        env:
+          ENVIRONMENT: production
+          USE_MOCK_AI: "true"
+          DATABASE_URL: sqlite:///./ci_test.db
+          JWT_SECRET_KEY: ci-verification-jwt-secret-key-at-least-32-chars
+          VAULT_MASTER_KEY: ci-verification-vault-key-at-least-32-chars
+        run: |
+          python -c "
+          from fastapi.testclient import TestClient
+          from app.main import app
+          with TestClient(app) as client:
+              r = client.get('/health')
+              assert r.status_code == 200 and r.json()['status'] == 'healthy'
+              assert r.headers.get('x-content-type-options') == 'nosniff'
+              assert r.headers.get('strict-transport-security')
+              assert client.get('/').status_code == 200
+              assert client.get('/api/users/me').status_code == 401
+              print('CI verification passed successfully!')
+          "

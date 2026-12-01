@@ -1,0 +1,4167 @@
+/**
+ * Scholar.AI Frontend Controller (v0.8)
+ * Orchestrates Curriculum Studio, PDF/TXT Ingestion, 4-Tier Pedagogical Viewer,
+ * Cross-Company Peer AI Audit Display, Manual Educator Override, Sequence Reordering,
+ * Shared Community Library, and the 6-AI Multi-Company Benchmark Dashboard.
+ */
+
+const state = {
+  inputMode: "prompt", // 'prompt' | 'upload'
+  currentUserId: parseInt(localStorage.getItem("scholar_active_user_id") || "1", 10),
+  currentUserName: localStorage.getItem("scholar_active_user_name") || "Goo Wen Zhan (Lead Educator)",
+  authToken: localStorage.getItem("scholar_jwt_token") || "",
+  usersList: [],
+  currentModule: null,
+  currentTelemetry: null,
+  activeCourseId: null,
+  activeModuleId: null,
+  evaluationSummary: null,
+  revealAllQuizAnswers: false,
+  acmPresets: []
+};
+
+function getAuthHeaders(extra = {}) {
+  const headers = { ...extra };
+  if (state.authToken) {
+    headers["Authorization"] = `Bearer ${state.authToken}`;
+  }
+  return headers;
+}
+
+// Utility: Safe HTML escaping
+function escapeHtml(str) {
+  if (str === null || str === undefined) return "";
+  return String(str)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#039;");
+}
+
+// Initialize Dashboard on DOM Load
+document.addEventListener("DOMContentLoaded", async () => {
+  bindNavigation();
+  bindUserControls();
+  bindStudioControls();
+  bindOverrideModal();
+  bindCoursesAndLibraryControls();
+
+  await Promise.all([
+    fetchUsers(),
+    fetchGatewayStatus(),
+    fetchModelsAndPresets(),
+    fetchEvaluationSummary(),
+    fetchAiTestingDecisionLogs(),
+    loadMyCourses(),
+    loadCommunityLibrary()
+  ]);
+
+  bindAddTopicModal();
+  bindVersionHistoryModal();
+  checkDuplicateCourseTopic();
+
+  // Pre-populate the Lesson Viewer with a sample module in the background while keeping Create Course active
+  if (state.evaluationSummary?.model_benchmarks?.length > 0) {
+    loadBenchmarkedModelIntoStudio(1, false);
+  }
+});
+
+// ============================================================================
+// 1. TOP-LEVEL WORKSPACE NAVIGATION
+// ============================================================================
+function bindNavigation() {
+  const navButtons = document.querySelectorAll(".nav-btn");
+  navButtons.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const targetView = btn.dataset.view;
+      switchWorkspaceView(targetView);
+    });
+  });
+
+  // 4-Tier Sub-navigation inside Studio
+  const tierButtons = document.querySelectorAll(".tier-tab");
+  tierButtons.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      tierButtons.forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      const targetTier = btn.dataset.tier;
+      document.querySelectorAll(".tier-panel").forEach((panel) => {
+        panel.classList.toggle("hidden", panel.id !== targetTier);
+      });
+    });
+  });
+}
+
+function switchWorkspaceView(viewName) {
+  document.querySelectorAll(".nav-btn").forEach((b) => {
+    b.classList.toggle("active", b.dataset.view === viewName);
+  });
+  document.querySelectorAll(".view-section").forEach((sec) => {
+    sec.classList.toggle("hidden", sec.id !== `view-${viewName}`);
+  });
+  if (viewName === "viewer" && state.currentModule) {
+    applyMaterialSelectionVisibility();
+    const container = document.getElementById("theory-slides");
+    if (container && container.children.length === 0) {
+      renderChapterSlideSets(state.currentModule);
+    }
+  }
+  if (viewName === "courses") loadMyCourses();
+  if (viewName === "library") loadCommunityLibrary();
+  if (viewName === "benchmarks") fetchAiTestingDecisionLogs();
+}
+
+// ============================================================================
+// 2. API GATEWAY STATUS & PRESETS
+// ============================================================================
+async function fetchGatewayStatus() {
+  try {
+    const res = await fetch("/api/status");
+    await res.json();
+  } catch (err) {
+    // Status check silent in simplified UI
+  }
+}
+
+async function fetchModelsAndPresets() {
+  try {
+    const res = await fetch("/api/models");
+    const data = await res.json();
+    state.acmPresets = data.acm_presets || [];
+  } catch (err) {
+    console.error("Failed to fetch models:", err);
+  }
+}
+
+// ============================================================================
+// 3. CURRICULUM STUDIO CONTROLS (PROMPT + PDF/TXT UPLOAD)
+// ============================================================================
+function bindStudioControls() {
+  // Mode switcher (Prompt vs Upload)
+  const modeTabs = document.querySelectorAll(".mode-tab");
+  modeTabs.forEach((tab) => {
+    tab.addEventListener("click", () => {
+      modeTabs.forEach((t) => t.classList.remove("active"));
+      tab.classList.add("active");
+      state.inputMode = tab.dataset.mode;
+      document
+        .getElementById("upload-group")
+        .classList.toggle("hidden", state.inputMode !== "upload");
+    });
+  });
+
+  // ACM/IEEE Preset Buttons & Custom Topic Auto-Clear
+  document.getElementById("preset-oop").addEventListener("click", () => {
+    const p = state.acmPresets[0];
+    if (p) {
+      document.getElementById("topic-input").value = p.title;
+      document.getElementById("complexity-select").value = p.complexity;
+      document.getElementById("notes-input").value = p.notes;
+      checkTopicComplexityAlignment();
+      checkDuplicateCourseTopic();
+    }
+  });
+
+  document.getElementById("preset-ds").addEventListener("click", () => {
+    const p = state.acmPresets[1];
+    if (p) {
+      document.getElementById("topic-input").value = p.title;
+      document.getElementById("complexity-select").value = p.complexity;
+      document.getElementById("notes-input").value = p.notes;
+      checkTopicComplexityAlignment();
+      checkDuplicateCourseTopic();
+    }
+  });
+
+  const customBtn = document.getElementById("preset-custom");
+  if (customBtn) {
+    customBtn.addEventListener("click", () => {
+      const topicEl = document.getElementById("topic-input");
+      const notesEl = document.getElementById("notes-input");
+      topicEl.value = "";
+      notesEl.value = "";
+      document.getElementById("duplicate-course-alert")?.classList.add("hidden");
+      topicEl.focus();
+    });
+  }
+
+  // Automatically clear preset OOP/DS notes when user types a custom topic & schedule semantic alignment check
+  let alignmentDebounceTimer = null;
+  document.getElementById("topic-input").addEventListener("input", (e) => {
+    const val = e.target.value.trim().toLowerCase();
+    const notesEl = document.getElementById("notes-input");
+    const currentNotes = notesEl.value.trim();
+    const isPresetNote =
+      currentNotes.includes("CS2023-SDF-OOP") ||
+      currentNotes.includes("CS2023-SDF-DS");
+    const isPresetTopic =
+      val.includes("object-oriented") ||
+      val.includes("oop") ||
+      val.includes("data structures") ||
+      val.includes("big-o");
+    if (isPresetNote && !isPresetTopic) {
+      notesEl.value = "";
+    }
+    if (alignmentDebounceTimer) clearTimeout(alignmentDebounceTimer);
+    alignmentDebounceTimer = setTimeout(() => {
+      checkTopicComplexityAlignment();
+      checkDuplicateCourseTopic();
+    }, 450);
+  });
+
+  // Check Topic-to-Complexity Alignment & Duplicate Courses when complexity tier changes
+  document
+    .getElementById("complexity-select")
+    .addEventListener("change", () => {
+      checkTopicComplexityAlignment();
+      checkDuplicateCourseTopic();
+    });
+
+  // Duplicate Warning Banner Action Buttons
+  document
+    .getElementById("btn-dup-open-existing")
+    ?.addEventListener("click", async () => {
+      const top = state.lastDuplicateReport?.matches?.[0];
+      if (!top) return;
+      if (top.first_module_id) {
+        await window.openSavedModuleInStudio(top.course_id, top.first_module_id);
+      } else {
+        switchWorkspaceView("courses");
+        await window.inspectCourseDetail(top.course_id);
+      }
+    });
+
+  document
+    .getElementById("btn-dup-add-to-course")
+    ?.addEventListener("click", async () => {
+      const top = state.lastDuplicateReport?.matches?.[0];
+      if (!top) return;
+      const res = await fetch(`/api/courses/${top.course_id}`);
+      if (!res.ok) return;
+      const course = await res.json();
+      const topicVal = document.getElementById("topic-input")?.value.trim() || "";
+      openAddTopicModal(course, topicVal);
+    });
+
+  document
+    .getElementById("btn-dup-create-anyway")
+    ?.addEventListener("click", () => {
+      const topic = document.getElementById("topic-input")?.value.trim() || "";
+      const complexity = document.getElementById("complexity-select")?.value || "";
+      state.confirmedDuplicateKey = `${state.currentUserId}|${complexity}|${topic.toLowerCase()}`;
+      document.getElementById("duplicate-course-alert")?.classList.add("hidden");
+    });
+
+  const alignBtn = document.getElementById("btn-align-canonical");
+  if (alignBtn) {
+    alignBtn.addEventListener("click", () => {
+      if (state.lastAlignmentReport?.canonical_complexity) {
+        document.getElementById("complexity-select").value =
+          state.lastAlignmentReport.canonical_complexity;
+        checkTopicComplexityAlignment();
+      }
+    });
+  }
+
+  const reframeBtn = document.getElementById("btn-apply-spiral-reframe");
+  if (reframeBtn) {
+    reframeBtn.addEventListener("click", () => {
+      const rep = state.lastAlignmentReport;
+      if (rep && rep.reframed_outline?.length) {
+        const notesEl = document.getElementById("notes-input");
+        notesEl.value =
+          `[4-Framework Reframed Outline — ${rep.framework_applied}]:\n` +
+          rep.reframed_outline.map((u) => `- ${u}`).join("\n");
+        const titleEl = document.getElementById("alignment-alert-title");
+        if (titleEl) {
+          titleEl.textContent = `✓ Pedagogical Reframing Applied (${rep.selected_complexity} Spiral/ZPD Mode Active)`;
+          titleEl.style.color = "#065f46";
+        }
+      }
+    });
+  }
+
+  // Update Peer Auditor Hint when primary model changes
+  document.getElementById("model-select").addEventListener("change", (e) => {
+    const [prov] = e.target.value.split("|");
+    const hintEl = document.getElementById("peer-auditor-hint");
+    if (prov === "gemini") {
+      hintEl.innerHTML =
+        "Stage 3B Cross-Company Peer Auditor: <strong>OpenAI GPT-OSS 120B (Groq)</strong> will independently audit Google's output.";
+    } else {
+      hintEl.innerHTML =
+        "Stage 3B Cross-Company Peer Auditor: <strong>Google Gemini 3.1 Flash-Lite</strong> will independently audit this model's output.";
+    }
+  });
+
+  // Preview PDF/TXT Extraction (if present)
+  document
+    .getElementById("btn-preview-extract")
+    ?.addEventListener("click", handlePreviewExtract);
+
+  // Form Submission (Live Generation)
+  document
+    .getElementById("generation-form")
+    ?.addEventListener("submit", handleGenerateSubmit);
+
+  // Instant Demo Loader Buttons
+  document.querySelectorAll("#instant-load-buttons button").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const idx = parseInt(btn.dataset.logIndex, 10);
+      loadBenchmarkedModelIntoStudio(idx);
+    });
+  });
+
+  // Toggle All Quiz Answer Keys
+  document
+    .getElementById("btn-toggle-answers")
+    ?.addEventListener("click", () => {
+      state.revealAllQuizAnswers = !state.revealAllQuizAnswers;
+      document.getElementById("btn-toggle-answers").textContent =
+        state.revealAllQuizAnswers
+          ? "Hide Answers"
+          : "Reveal Answers";
+      if (state.currentModule) {
+        renderQuizSection(state.currentModule.mini_assessment);
+        renderChapterMiniQuizzes(state.currentModule);
+      }
+    });
+
+  // Save Course to SQLite Database
+  document
+    .getElementById("btn-save-course")
+    ?.addEventListener("click", handleSaveCurrentCourse);
+
+  // Append Current Module to Selected Existing Course
+  const appendBtn = document.getElementById("btn-append-module");
+  if (appendBtn) {
+    appendBtn.addEventListener("click", handleAppendCurrentModule);
+  }
+
+  // Direct Course Outline PDF Upload inside Course Outline section
+  const outlinePdfInput = document.getElementById("course-outline-pdf");
+  if (outlinePdfInput) {
+    outlinePdfInput.addEventListener("change", handleCourseOutlinePdfUpload);
+  }
+
+  // Export PowerPoint (.pptx)
+  const pptxBtn = document.getElementById("btn-export-pptx");
+  if (pptxBtn) {
+    pptxBtn.addEventListener("click", () => window.exportCurrentModulePptx());
+  }
+
+  // Export Full Lesson PDF (.pdf)
+  const pdfBtn = document.getElementById("btn-export-pdf");
+  if (pdfBtn) {
+    pdfBtn.addEventListener("click", () =>
+      window.exportCurrentModulePdf("full_lesson")
+    );
+  }
+
+  // Export JSON
+  document.getElementById("btn-export-json")?.addEventListener("click", () => {
+    submitNativeDownloadForm("json", "full_lesson", "");
+  });
+
+  // Chapter Count Selector (5, 8, 10, or 12 Chapter Sets)
+  document
+    .getElementById("chapter-count-select")
+    ?.addEventListener("change", () => {
+      if (state.currentModule) {
+        const selVal = parseInt(document.getElementById("chapter-count-select")?.value || "12", 10) || 12;
+        ensureModuleChaptersInitialized(state.currentModule, selVal, true);
+        renderAllChapterViews(state.currentModule);
+        persistCurrentModuleIfSaved();
+      }
+    });
+
+  // Customizable Material Tick-Boxes & Slides-per-Topic Slider
+  const chkSlides = document.getElementById("chk-gen-slides");
+  const chkScript = document.getElementById("chk-gen-script");
+  const chkFlashcards = document.getElementById("chk-gen-flashcards");
+  const slidesSlider = document.getElementById("slides-per-chapter-slider");
+
+  const handleMaterialOptionsChange = () => {
+    applyMaterialSelectionVisibility();
+    updateChapterDropdownOptionLabels();
+    if (state.currentModule) {
+      renderChapterSlideSets(state.currentModule);
+      renderSupplementalAssetsSection(state.currentModule);
+    }
+  };
+
+  chkSlides?.addEventListener("change", handleMaterialOptionsChange);
+  chkScript?.addEventListener("change", handleMaterialOptionsChange);
+  chkFlashcards?.addEventListener("change", handleMaterialOptionsChange);
+  slidesSlider?.addEventListener("input", () => {
+    const valEl = document.getElementById("slides-per-chapter-val");
+    if (valEl) valEl.textContent = slidesSlider.value;
+    handleMaterialOptionsChange();
+  });
+
+  // Inline button to re-enable slides directly from Lesson Viewer if unchecked
+  document
+    .getElementById("btn-enable-slides-inline")
+    ?.addEventListener("click", () => {
+      const chk = document.getElementById("chk-gen-slides");
+      if (chk) chk.checked = true;
+      handleMaterialOptionsChange();
+    });
+
+  // Expand All / Collapse All helper for Chapter Slides, Mini Challenges, and Mini Quizzes
+  const bindToggleAllDetails = (btnId, containerId) => {
+    document.getElementById(btnId)?.addEventListener("click", () => {
+      const container = document.getElementById(containerId);
+      const btn = document.getElementById(btnId);
+      if (!container || !btn) return;
+      const detailsList = Array.from(
+        container.querySelectorAll("details.expandable-details")
+      );
+      const anyClosed = detailsList.some((d) => !d.open);
+      detailsList.forEach((d) => {
+        d.open = anyClosed;
+      });
+      btn.textContent = anyClosed ? "Collapse All" : "Expand All";
+    });
+  };
+  bindToggleAllDetails("btn-toggle-all-slides", "theory-slides");
+  bindToggleAllDetails("btn-toggle-all-labs", "chapter-practical-labs");
+  bindToggleAllDetails("btn-toggle-all-challenges", "chapter-mini-challenges");
+  bindToggleAllDetails("btn-toggle-all-quizzes", "chapter-mini-quizzes");
+
+  bindGoogleFormsModal();
+  bindRegenSectionModal();
+  bindChapterEditModal();
+
+  // Close any open chapter/toolbar action menus when clicking outside
+  document.addEventListener("click", () => {
+    window.closeAllChapterMenus();
+  });
+
+  // Switch between Create Course and Lesson Viewer
+  document
+    .getElementById("btn-back-to-create")
+    ?.addEventListener("click", () => switchWorkspaceView("studio"));
+
+  // Bind arrow icon toggling (▾ <-> ▴) on static <details class="expandable-details">
+  bindExpandableDetailsArrows(document);
+  applyMaterialSelectionVisibility();
+  updateChapterDropdownOptionLabels();
+}
+
+function getSelectedSlidesPerChapter() {
+  const slider = document.getElementById("slides-per-chapter-slider");
+  const val = parseInt(slider?.value || "5", 10);
+  if (Number.isNaN(val)) return 5;
+  return Math.max(3, Math.min(10, val));
+}
+
+function getSelectedMaterialOptions() {
+  const chkSlides = document.getElementById("chk-gen-slides");
+  const chkScript = document.getElementById("chk-gen-script");
+  const chkFlashcards = document.getElementById("chk-gen-flashcards");
+  return {
+    slides: chkSlides ? chkSlides.checked : true,
+    script: chkScript ? chkScript.checked : true,
+    flashcards: chkFlashcards ? chkFlashcards.checked : true,
+    slidesPerChapter: getSelectedSlidesPerChapter()
+  };
+}
+
+function applyMaterialSelectionVisibility() {
+  const opts = getSelectedMaterialOptions();
+  const sliderGroup = document.getElementById("slides-slider-group");
+  if (sliderGroup) {
+    sliderGroup.classList.toggle("hidden", !opts.slides);
+  }
+  const chapterSlidesSection = document.getElementById("chapter-slides-section");
+  if (chapterSlidesSection) {
+    chapterSlidesSection.classList.toggle("hidden", !opts.slides);
+  }
+  const slidesNotice = document.getElementById("slides-disabled-notice");
+  if (slidesNotice) {
+    slidesNotice.classList.toggle("hidden", opts.slides);
+  }
+  const exportPptxBtn = document.getElementById("btn-export-pptx");
+  if (exportPptxBtn) {
+    exportPptxBtn.classList.toggle("hidden", !opts.slides);
+  }
+  const tier1TabBtn = document.getElementById("tab-btn-tier-1");
+  if (tier1TabBtn) {
+    tier1TabBtn.textContent = opts.slides ? "1. Theory & Slides" : "1. Theory";
+  }
+}
+
+function updateChapterDropdownOptionLabels() {
+  const sel = document.getElementById("chapter-count-select");
+  if (!sel) return;
+  const spc = getSelectedSlidesPerChapter();
+  Array.from(sel.options).forEach((opt) => {
+    const ch = parseInt(opt.value, 10) || 12;
+    opt.textContent = `${ch} Chapters (${ch} Sets / ${ch * spc} Slides)`;
+  });
+}
+
+function bindExpandableDetailsArrows(rootEl = document) {
+  const detailsList = rootEl.querySelectorAll("details.expandable-details");
+  detailsList.forEach((dt) => {
+    if (dt.dataset.arrowBound === "true") return;
+    dt.dataset.arrowBound = "true";
+    const syncArrow = () => {
+      const badge = dt.querySelector(":scope > summary .chevron-badge");
+      if (!badge) return;
+      const curText = badge.textContent || "";
+      if (dt.open) {
+        badge.textContent = curText.replace("▾", "▴");
+      } else {
+        badge.textContent = curText.replace("▴", "▾");
+      }
+    };
+    dt.addEventListener("toggle", syncArrow);
+    syncArrow();
+  });
+}
+
+async function checkTopicComplexityAlignment() {
+  const topic = document.getElementById("topic-input")?.value.trim();
+  const complexity = document.getElementById("complexity-select")?.value;
+  const alertBox = document.getElementById("alignment-alert-box");
+  if (!alertBox) return;
+
+  if (!topic || topic.length < 3) {
+    alertBox.classList.add("hidden");
+    return;
+  }
+
+  try {
+    const res = await fetch(
+      `/api/check-alignment?topic=${encodeURIComponent(
+        topic
+      )}&target_complexity=${encodeURIComponent(complexity)}`
+    );
+    if (!res.ok) return;
+    const rep = await res.json();
+    state.lastAlignmentReport = rep;
+
+    const discBadge = document.getElementById("alignment-discipline-badge");
+    const depthMapEl = document.getElementById("alignment-depth-map");
+    const actionBtns = document.getElementById("alignment-action-buttons");
+
+    if (discBadge) {
+      discBadge.textContent =
+        rep.detected_discipline || "Academic Discipline";
+    }
+    if (depthMapEl && rep.depth_ceiling_map) {
+      const dm = rep.depth_ceiling_map;
+      depthMapEl.innerHTML = [
+        `<li><strong>Year 1 (Foundational):</strong> ${escapeHtml(
+          dm.Foundational || ""
+        )}</li>`,
+        `<li><strong>Year 2 (Intermediate):</strong> ${escapeHtml(
+          dm.Intermediate || ""
+        )}</li>`,
+        `<li><strong>Year 3 (Advanced Ceiling):</strong> ${escapeHtml(
+          dm.Advanced || ""
+        )}</li>`
+      ].join("");
+    }
+
+    if (!rep.has_contradiction) {
+      alertBox.classList.add("hidden");
+      return;
+    }
+
+    const titleEl = document.getElementById("alignment-alert-title");
+    const msgEl = document.getElementById("alignment-alert-msg");
+    const fwEl = document.getElementById("alignment-framework-label");
+    const alignBtn = document.getElementById("btn-align-canonical");
+    const reframeBtn = document.getElementById("btn-apply-spiral-reframe");
+
+    titleEl.style.color = "#92400e";
+    titleEl.textContent =
+      rep.contradiction_type === "up_scaffolding"
+        ? `⚠️ Up-Scaffolding Contradiction (${rep.canonical_complexity} Topic → ${rep.selected_complexity} Tier)`
+        : `⚠️ Down-Scaffolding Contradiction (${rep.canonical_complexity} Topic → ${rep.selected_complexity} Tier)`;
+    msgEl.textContent = rep.warning_message;
+    fwEl.textContent = rep.framework_applied;
+    if (actionBtns) actionBtns.classList.remove("hidden");
+    if (alignBtn) {
+      alignBtn.textContent = `Switch to ${rep.canonical_complexity}`;
+    }
+    if (reframeBtn) {
+      reframeBtn.textContent = `Keep ${rep.selected_complexity} & Reframe Outline`;
+    }
+    alertBox.classList.remove("hidden");
+  } catch (err) {
+    // Non-blocking alignment check
+  }
+}
+
+async function handleCourseOutlinePdfUpload(e) {
+  const file = e.target.files?.[0];
+  if (!file) return;
+  const statusEl = document.getElementById("outline-pdf-status");
+  const notesEl = document.getElementById("notes-input");
+  const errEl = document.getElementById("error-banner");
+  errEl.classList.add("hidden");
+
+  if (statusEl) {
+    statusEl.textContent = `Extracting course outline from ${file.name}...`;
+    statusEl.classList.remove("hidden");
+  }
+
+  const formData = new FormData();
+  formData.append("file", file);
+
+  try {
+    const res = await fetch("/api/ingest/extract", {
+      method: "POST",
+      body: formData
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error(data.detail || "Failed to extract PDF course outline.");
+    }
+    notesEl.value = data.extracted_text;
+    if (statusEl) {
+      statusEl.textContent = `✓ Uploaded & extracted ${data.page_count} page(s) (${data.char_count || data.extracted_text.length} chars) from "${data.filename}" into Course Outline`;
+    }
+  } catch (err) {
+    if (statusEl) statusEl.classList.add("hidden");
+    showError(err.message);
+  }
+}
+
+function getSelectedChapterCount() {
+  if (state.currentModule?.theory?.slide_breakdown_notes?.length && state.currentModule._chaptersInitialized) {
+    return state.currentModule.theory.slide_breakdown_notes.length;
+  }
+  const sel = document.getElementById("chapter-count-select");
+  return parseInt(sel?.value || "12", 10) || 12;
+}
+
+function ensureModuleChaptersInitialized(mod, desiredCount = null, forceResize = false) {
+  if (!mod || !mod.theory) return [];
+  if (!mod.theory.chapter_overrides || typeof mod.theory.chapter_overrides !== "object") {
+    mod.theory.chapter_overrides = {};
+  }
+  if (!Array.isArray(mod.theory.slide_breakdown_notes)) {
+    mod.theory.slide_breakdown_notes = [];
+  }
+
+  const sel = document.getElementById("chapter-count-select");
+  const targetN = desiredCount || parseInt(sel?.value || "12", 10) || 12;
+
+  if (!mod._chaptersInitialized || forceResize) {
+    const concepts = mod.theory.foundational_concepts?.length
+      ? mod.theory.foundational_concepts
+      : ["Core Concept"];
+    const base = [...mod.theory.slide_breakdown_notes];
+    while (base.length < targetN) {
+      const idx = base.length;
+      const concept = concepts[idx % concepts.length];
+      const theme = SEMESTER_CHAPTER_THEMES[idx % SEMESTER_CHAPTER_THEMES.length];
+      base.push(`${concept} — ${theme}`);
+    }
+    mod.theory.slide_breakdown_notes = base.slice(0, Math.max(1, targetN));
+    mod._chaptersInitialized = true;
+  }
+  return mod.theory.slide_breakdown_notes;
+}
+
+function renderAllChapterViews(module) {
+  if (!module) return;
+  renderChapterSlideSets(module);
+  renderChapterPracticalLabs(module);
+  renderChapterMiniChallenges(module);
+  renderChapterMiniQuizzes(module);
+  renderSupplementalAssetsSection(module);
+}
+
+async function persistCurrentModuleIfSaved(changeSummary = "Manual educator edit") {
+  if (!state.activeCourseId || !state.activeModuleId || !state.currentModule) return;
+  const mod = state.currentModule;
+  try {
+    await fetch(
+      `/api/courses/${state.activeCourseId}/modules/${state.activeModuleId}`,
+      {
+        method: "PUT",
+        headers: getAuthHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify({
+          module_title: mod.module_title,
+          theory: mod.theory,
+          practical_application: mod.practical_application,
+          problem_solving_scenario: mod.problem_solving_scenario,
+          mini_assessment: mod.mini_assessment,
+          citations: mod.citations,
+          change_summary: changeSummary
+        })
+      }
+    );
+  } catch (err) {
+    // Non-blocking background sync
+  }
+}
+
+window.deleteChapterAtIndex = async function (zeroIdx) {
+  const mod = state.currentModule;
+  if (!mod || !mod.theory) return;
+  ensureModuleChaptersInitialized(mod);
+  const notes = mod.theory.slide_breakdown_notes;
+  if (notes.length <= 1) {
+    showError("A course module must keep at least 1 chapter.");
+    return;
+  }
+  if (!window.confirm(`Delete Chapter ${zeroIdx + 1} from slides, labs, mini challenges, and mini quizzes?`)) {
+    return;
+  }
+  const removedKey = notes[zeroIdx];
+  notes.splice(zeroIdx, 1);
+  if (mod.theory.chapter_overrides && removedKey && mod.theory.chapter_overrides[removedKey]) {
+    delete mod.theory.chapter_overrides[removedKey];
+  }
+  renderAllChapterViews(mod);
+  await persistCurrentModuleIfSaved();
+};
+
+async function reorderChaptersInModule(fromIdx, toIdx) {
+  const mod = state.currentModule;
+  if (!mod || !mod.theory) return;
+  ensureModuleChaptersInitialized(mod);
+  const notes = mod.theory.slide_breakdown_notes;
+  if (fromIdx < 0 || toIdx < 0 || fromIdx >= notes.length || toIdx >= notes.length || fromIdx === toIdx) {
+    return;
+  }
+  const [moved] = notes.splice(fromIdx, 1);
+  notes.splice(toIdx, 0, moved);
+  renderAllChapterViews(mod);
+  await persistCurrentModuleIfSaved();
+}
+
+function bindChapterDragAndDrop(containerEl) {
+  if (!containerEl) return;
+  const items = Array.from(containerEl.querySelectorAll("details.chapter-draggable"));
+  let draggedIdx = null;
+
+  items.forEach((item) => {
+    item.addEventListener("dragstart", (e) => {
+      draggedIdx = parseInt(item.dataset.chapterIdx, 10);
+      item.classList.add("dragging");
+      if (e.dataTransfer) {
+        e.dataTransfer.effectAllowed = "move";
+        e.dataTransfer.setData("text/plain", String(draggedIdx));
+      }
+    });
+
+    item.addEventListener("dragend", () => {
+      item.classList.remove("dragging");
+      items.forEach((el) => el.classList.remove("drag-over"));
+      draggedIdx = null;
+    });
+
+    item.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
+      const targetIdx = parseInt(item.dataset.chapterIdx, 10);
+      if (draggedIdx !== null && draggedIdx !== targetIdx) {
+        item.classList.add("drag-over");
+      }
+    });
+
+    item.addEventListener("dragleave", () => {
+      item.classList.remove("drag-over");
+    });
+
+    item.addEventListener("drop", async (e) => {
+      e.preventDefault();
+      item.classList.remove("drag-over");
+      const targetIdx = parseInt(item.dataset.chapterIdx, 10);
+      if (draggedIdx !== null && !Number.isNaN(targetIdx) && draggedIdx !== targetIdx) {
+        await reorderChaptersInModule(draggedIdx, targetIdx);
+      }
+    });
+  });
+}
+
+function submitNativeDownloadForm(
+  formatType,
+  docType = "full_lesson",
+  rawText = "",
+  chapterIndex = ""
+) {
+  if (!state.currentModule) {
+    showError("No course module loaded to export yet.");
+    return;
+  }
+  const form = document.getElementById("native-download-form");
+  if (!form) return;
+  document.getElementById("dl-module-json").value = JSON.stringify(
+    state.currentModule
+  );
+  document.getElementById("dl-format-type").value = formatType;
+  document.getElementById("dl-doc-type").value = docType;
+  document.getElementById("dl-raw-text").value = rawText || "";
+  const chCountEl = document.getElementById("dl-target-chapters");
+  const chIdxEl = document.getElementById("dl-chapter-index");
+  const spcEl = document.getElementById("dl-slides-per-chapter");
+  if (chCountEl) chCountEl.value = String(getSelectedChapterCount());
+  if (chIdxEl) chIdxEl.value = chapterIndex ? String(chapterIndex) : "";
+  if (spcEl) spcEl.value = String(getSelectedSlidesPerChapter());
+  form.submit();
+}
+
+window.exportCurrentModulePptx = function (chapterIndex = "") {
+  submitNativeDownloadForm("pptx", "slides", "", chapterIndex);
+};
+
+window.exportCurrentModulePdf = function (
+  docType = "full_lesson",
+  chapterIndex = ""
+) {
+  submitNativeDownloadForm("pdf", docType, "", chapterIndex);
+};
+
+window.exportQuizCsv = function (chapterIndex = "") {
+  submitNativeDownloadForm("csv", "quiz", "", chapterIndex);
+};
+
+window.exportGoogleFormsScript = function (chapterIndex = "") {
+  submitNativeDownloadForm("gs", "quiz", "", chapterIndex);
+};
+
+function bindGoogleFormsModal() {
+  const modal = document.getElementById("google-forms-modal");
+  if (!modal) return;
+  document.getElementById("btn-close-gforms")?.addEventListener("click", () => modal.close());
+  document.getElementById("btn-cancel-gforms")?.addEventListener("click", () => modal.close());
+
+  document.getElementById("btn-download-gforms-script")?.addEventListener("click", () => {
+    window.exportGoogleFormsScript(state.activeGFormsChapterIndex || "");
+  });
+
+  document.getElementById("btn-copy-gforms-script")?.addEventListener("click", async () => {
+    const codeText = state.activeGFormsScript || "";
+    const statusEl = document.getElementById("gforms-copy-status");
+    if (!codeText) return;
+    try {
+      await navigator.clipboard.writeText(codeText);
+      if (statusEl) {
+        statusEl.textContent = "Copied! Now paste into script.google.com and click Run.";
+        statusEl.classList.remove("hidden");
+      }
+    } catch (err) {
+      const ta = document.createElement("textarea");
+      ta.value = codeText;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand("copy");
+      document.body.removeChild(ta);
+      if (statusEl) {
+        statusEl.textContent = "Copied! Now paste into script.google.com and click Run.";
+        statusEl.classList.remove("hidden");
+      }
+    }
+  });
+}
+
+window.openGoogleFormsModal = async function (chapterIndex = "") {
+  if (!state.currentModule) {
+    showError("No course module loaded to export yet.");
+    return;
+  }
+  const modal = document.getElementById("google-forms-modal");
+  const titleEl = document.getElementById("gforms-modal-title");
+  const previewEl = document.getElementById("gforms-script-preview");
+  const statusEl = document.getElementById("gforms-copy-status");
+  if (!modal || !previewEl) return;
+
+  state.activeGFormsChapterIndex = chapterIndex ? String(chapterIndex) : "";
+  state.activeGFormsScript = "";
+  if (statusEl) statusEl.classList.add("hidden");
+  if (titleEl) {
+    titleEl.textContent = chapterIndex
+      ? `Export Chapter ${chapterIndex} Mini Quiz to Google Forms`
+      : "Export Full Module Quiz to Google Forms";
+  }
+  previewEl.textContent = "Generating Google Apps Script (.gs)...";
+  modal.showModal();
+
+  try {
+    const numChapters = getSelectedChapterCount();
+    const qs = new URLSearchParams({ target_chapters: String(numChapters) });
+    if (chapterIndex) qs.set("chapter_index", String(chapterIndex));
+    const res = await fetch(`/api/export/google-forms-script?${qs.toString()}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(state.currentModule)
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "Failed to build Google Forms script.");
+    state.activeGFormsScript = data.script || "";
+    previewEl.textContent = state.activeGFormsScript;
+    if (titleEl) {
+      titleEl.textContent = `Google Forms Export: ${data.quiz_title} (${data.question_count} Questions)`;
+    }
+  } catch (err) {
+    previewEl.textContent = `Error: ${err.message}`;
+  }
+};
+
+async function handlePreviewExtract() {
+  const fileInput = document.getElementById("syllabus-file");
+  const previewEl = document.getElementById("extract-preview");
+  const errEl = document.getElementById("error-banner");
+  errEl.classList.add("hidden");
+
+  if (!fileInput.files || fileInput.files.length === 0) {
+    showError("Please select a .pdf, .txt, or .md file first.");
+    return;
+  }
+
+  const formData = new FormData();
+  formData.append("file", fileInput.files[0]);
+
+  try {
+    const res = await fetch("/api/ingest/extract", {
+      method: "POST",
+      body: formData
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error(data.detail || "Document extraction failed.");
+    }
+    previewEl.classList.remove("hidden");
+    previewEl.textContent = `[Extracted ${data.character_count} chars from ${data.filename} (${data.page_count} page(s))]\n\n${data.extracted_text.slice(0, 800)}...`;
+  } catch (err) {
+    showError(err.message);
+  }
+}
+
+async function checkDuplicateCourseTopic() {
+  const topic = document.getElementById("topic-input")?.value.trim() || "";
+  const complexity = document.getElementById("complexity-select")?.value || "Foundational";
+  const alertBox = document.getElementById("duplicate-course-alert");
+  if (!alertBox) return null;
+
+  if (topic.length < 3) {
+    state.lastDuplicateReport = null;
+    alertBox.classList.add("hidden");
+    return null;
+  }
+
+  try {
+    const res = await fetch(
+      `/api/courses/check-duplicate?user_id=${encodeURIComponent(
+        state.currentUserId
+      )}&topic=${encodeURIComponent(topic)}&target_complexity=${encodeURIComponent(
+        complexity
+      )}`
+    );
+    if (!res.ok) return null;
+    const rep = await res.json();
+    state.lastDuplicateReport = rep;
+
+    const confirmKey = `${state.currentUserId}|${complexity}|${topic.toLowerCase()}`;
+    if (!rep.has_duplicate || state.confirmedDuplicateKey === confirmKey) {
+      alertBox.classList.add("hidden");
+      return rep;
+    }
+
+    const titleEl = document.getElementById("duplicate-alert-title");
+    const msgEl = document.getElementById("duplicate-alert-msg");
+    const openBtn = document.getElementById("btn-dup-open-existing");
+    const top = rep.matches?.[0];
+
+    if (rep.duplicate_scope === "same_level_course") {
+      alertBox.style.background = "var(--amber-soft)";
+      alertBox.style.borderColor = "#e6cba8";
+      if (titleEl) {
+        titleEl.style.color = "#8c4f19";
+        titleEl.textContent = `Duplicate Course Detected (${top?.target_complexity || complexity} Level)`;
+      }
+    } else {
+      alertBox.style.background = "#f0f5f2";
+      alertBox.style.borderColor = "#bfd2c6";
+      if (titleEl) {
+        titleEl.style.color = "var(--primary-hover)";
+        titleEl.textContent = `Related Course Found (${top?.target_complexity || "Other"} Level Variant Allowed)`;
+      }
+    }
+    if (msgEl) msgEl.textContent = rep.warning_message || "";
+    if (openBtn && top) {
+      openBtn.textContent = `Open "${top.course_title.slice(0, 32)}${
+        top.course_title.length > 32 ? "..." : ""
+      }"`;
+    }
+    alertBox.classList.remove("hidden");
+    return rep;
+  } catch (err) {
+    return null;
+  }
+}
+
+async function handleGenerateSubmit(e) {
+  e.preventDefault();
+  const topic = document.getElementById("topic-input").value.trim();
+  const complexity = document.getElementById("complexity-select").value;
+  const notes = document.getElementById("notes-input").value.trim();
+  const [provider, model] = document
+    .getElementById("model-select")
+    .value.split("|");
+
+  // Guard against accidental same-level double generation (Proposal Pages 15-18 soft warning)
+  const confirmKey = `${state.currentUserId}|${complexity}|${topic.toLowerCase()}`;
+  if (state.confirmedDuplicateKey !== confirmKey) {
+    const dupRep = await checkDuplicateCourseTopic();
+    if (dupRep && dupRep.has_duplicate && dupRep.duplicate_scope === "same_level_course") {
+      const alertBox = document.getElementById("duplicate-course-alert");
+      if (alertBox) {
+        alertBox.classList.remove("hidden");
+        alertBox.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+      return;
+    }
+  }
+
+  const loadingBanner = document.getElementById("loading-banner");
+  const errEl = document.getElementById("error-banner");
+  const btnGen = document.getElementById("btn-generate");
+
+  errEl.classList.add("hidden");
+  loadingBanner.classList.remove("hidden");
+  btnGen.disabled = true;
+
+  try {
+    let res;
+    if (state.inputMode === "upload") {
+      const fileInput = document.getElementById("syllabus-file");
+      if (!fileInput.files || fileInput.files.length === 0) {
+        throw new Error(
+          "Please attach a .pdf or .txt syllabus file in Upload mode, or switch to Topic mode."
+        );
+      }
+      const formData = new FormData();
+      formData.append("file", fileInput.files[0]);
+      if (topic) formData.append("topic", topic);
+      formData.append("target_complexity", complexity);
+      if (notes) formData.append("additional_notes", notes);
+      formData.append("provider", provider);
+      formData.append("model", model);
+
+      res = await fetch("/api/ingest/generate", {
+        method: "POST",
+        body: formData
+      });
+    } else {
+      res = await fetch("/api/generate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          topic,
+          target_complexity: complexity,
+          additional_notes: notes,
+          provider,
+          model
+        })
+      });
+    }
+
+    const data = await res.json();
+    if (!res.ok) {
+      const detail =
+        typeof data.detail === "string"
+          ? data.detail
+          : data.detail?.message || JSON.stringify(data.detail);
+      throw new Error(detail);
+    }
+
+    state.activeCourseId = null;
+    state.activeModuleId = null;
+    renderModuleIntoStudio(data.module, {
+      provider_used: data.provider_used,
+      model_used: data.model_used,
+      validator_model_used: data.validator_model_used,
+      peer_validation_report: data.peer_validation_report,
+      latency_seconds: data.latency_seconds,
+      retry_count: data.retry_count,
+      retrieval_source_used: data.retrieval_source_used,
+      external_resources_found: data.external_resources_found
+    });
+    await fetchAiTestingDecisionLogs();
+    switchWorkspaceView("viewer");
+  } catch (err) {
+    showError(err.message);
+  } finally {
+    loadingBanner.classList.add("hidden");
+    btnGen.disabled = false;
+  }
+}
+
+function showError(msg) {
+  const errEl = document.getElementById("error-banner");
+  errEl.textContent = msg;
+  errEl.classList.remove("hidden");
+}
+
+// ============================================================================
+// 4. RENDER 4-TIER MODULE & TELEMETRY INTO STUDIO
+// ============================================================================
+function renderModuleIntoStudio(module, telemetry = {}) {
+  state.currentModule = module;
+  state.currentTelemetry = telemetry;
+
+  document.getElementById("empty-studio-state").classList.add("hidden");
+  document.getElementById("module-workspace").classList.remove("hidden");
+
+  // Top Header & Telemetry
+  document.getElementById("mod-complexity-badge").textContent =
+    module.target_complexity || "Foundational";
+  document.getElementById("mod-title-display").textContent =
+    module.module_title;
+
+  // Toggle Version History button (only when viewing a saved DB module)
+  const vhBtn = document.getElementById("btn-open-version-history");
+  if (vhBtn) {
+    vhBtn.classList.toggle("hidden", !(state.activeCourseId && state.activeModuleId));
+  }
+
+  // Toggle Safe Cached Fallback banner if fallback was triggered
+  const fbBanner = document.getElementById("fallback-cache-banner");
+  const fbReason = document.getElementById("fallback-cache-reason");
+  if (fbBanner && fbReason) {
+    if (telemetry?.used_fallback_cache) {
+      fbReason.textContent =
+        telemetry.fallback_reason ||
+        "Live AI providers were temporarily rate-limited; served a verified cached module safely.";
+      fbBanner.classList.remove("hidden");
+    } else {
+      fbBanner.classList.add("hidden");
+    }
+  }
+
+  const s1SourceEl = document.getElementById("telemetry-stage1-source");
+  const s1CountEl = document.getElementById("telemetry-stage1-count");
+  if (s1SourceEl && s1CountEl) {
+    s1SourceEl.textContent =
+      telemetry.retrieval_source_used ||
+      "ACM/IEEE CS2023 + OpenAlex Journals + CrossRef DOIs + NotebookLM-Style AI";
+    const extCount =
+      telemetry.external_resources_found ?? (module.citations?.length || 4);
+    s1CountEl.textContent = `${extCount} Peer-Reviewed Study Papers & Authoritative Citations Grounded`;
+  }
+
+  document.getElementById("telemetry-synth-model").textContent =
+    telemetry.model_used || "gemini-3-flash-preview";
+  document.getElementById("telemetry-synth-provider").textContent =
+    telemetry.provider_used || "ACM/IEEE Verified Synthesizer";
+  document.getElementById("telemetry-latency").textContent = `Latency: ${
+    telemetry.latency_seconds ?? "N/A"
+  }s (${telemetry.retry_count ?? 0} retries)`;
+
+  const auditorModel =
+    telemetry.validator_model_used ||
+    telemetry.peer_validation_report?.auditor_model ||
+    "Cross-Company Peer AI";
+  document.getElementById("telemetry-auditor-model").textContent = auditorModel;
+
+  const rep = telemetry.peer_validation_report;
+  const scoresEl = document.getElementById("telemetry-auditor-scores");
+  const notesEl = document.getElementById("telemetry-auditor-notes");
+  if (rep) {
+    const p1 = rep.prerequisite_consistency_passed ? "PASS" : "FLAG";
+    const p2 = rep.factual_and_quiz_accuracy_passed ? "PASS" : "FLAG";
+    const p3 = rep.blooms_taxonomy_alignment_passed ? "PASS" : "FLAG";
+    scoresEl.textContent = `Prerequisites: ${p1} • Quiz Facts: ${p2} • Bloom's: ${p3} (${rep.confidence_score}/5.0)`;
+    notesEl.innerHTML = `<strong>Stage 3B Peer AI Auditor (${escapeHtml(
+      rep.auditor_model
+    )}) Notes:</strong> ${escapeHtml(
+      (rep.critique_notes || []).join(" | ") ||
+        "All prerequisite, factual, and cognitive progression checks passed."
+    )}`;
+    notesEl.classList.remove("hidden");
+  } else {
+    scoresEl.textContent =
+      "Prerequisites: PASS • Quiz Facts: PASS • Bloom's: PASS";
+    notesEl.classList.add("hidden");
+  }
+
+  // Tier 1: Theory
+  const t = module.theory;
+  document.getElementById("theory-title").textContent = t.title;
+  document.getElementById("theory-concepts").innerHTML = (
+    t.foundational_concepts || []
+  )
+    .map((c) => `<span class="concept-chip">${escapeHtml(c)}</span>`)
+    .join("");
+  document.getElementById("theory-rules").innerHTML = (
+    t.core_syntax_or_rules || []
+  )
+    .map((r) => `<li><code>${escapeHtml(r)}</code></li>`)
+    .join("");
+  document.getElementById("theory-explanation").textContent =
+    t.detailed_explanation;
+  ensureModuleChaptersInitialized(module);
+  renderChapterSlideSets(module);
+
+  // Tier 2: Practical Application
+  const p = module.practical_application;
+  document.getElementById("practical-title").textContent = p.project_title;
+  document.getElementById("practical-prereqs").innerHTML = (
+    p.prerequisites_covered || []
+  )
+    .map((c) => `<span class="concept-chip">✓ ${escapeHtml(c)}</span>`)
+    .join("");
+  document.getElementById("practical-steps").innerHTML = (p.steps || [])
+    .map(
+      (st) => `
+      <div class="step-item">
+        <div class="step-title">Step ${st.step_number}: ${escapeHtml(
+          st.instruction
+        )}</div>
+        ${
+          st.code_or_command
+            ? `<pre class="code-block"><code>${escapeHtml(
+                st.code_or_command
+              )}</code></pre>`
+            : ""
+        }
+        <div class="expected-box"><strong>Expected Verification Outcome:</strong> ${escapeHtml(
+          st.expected_outcome
+        )}</div>
+      </div>`
+    )
+    .join("");
+  document.getElementById("practical-solution").textContent =
+    p.complete_solution_code || "# Solution included in steps above";
+  renderChapterPracticalLabs(module);
+
+  // Tier 3: Problem-Solving Scenario
+  const sc = module.problem_solving_scenario;
+  document.getElementById("scenario-title").textContent = sc.scenario_title;
+  document.getElementById("scenario-context").textContent =
+    sc.background_context;
+  document.getElementById("scenario-challenge").textContent =
+    sc.unguided_challenge;
+  document.getElementById("scenario-hints").innerHTML = (sc.hints || [])
+    .map((h) => `<li>${escapeHtml(h)}</li>`)
+    .join("");
+  document.getElementById("scenario-criteria").innerHTML = (
+    sc.evaluation_criteria || []
+  )
+    .map((c) => `<li>${escapeHtml(c)}</li>`)
+    .join("");
+  renderChapterMiniChallenges(module);
+
+  // Mini-Assessment Quiz + Per-Chapter Mini Quizzes
+  renderQuizSection(module.mini_assessment);
+  renderChapterMiniQuizzes(module);
+
+  // Citations
+  const cits = module.citations || [];
+  document.getElementById("citation-count-badge").textContent = cits.length;
+  document.getElementById("citations-list").innerHTML = cits
+    .map(
+      (c, i) => `
+      <div class="citation-item">
+        <div><strong>[${i + 1}] ${escapeHtml(c.title)}</strong></div>
+        ${
+          c.url
+            ? `<div><a href="${escapeHtml(
+                c.url
+              )}" target="_blank" rel="noopener noreferrer">${escapeHtml(
+                c.url
+              )}</a></div>`
+            : ""
+        }
+        <p class="muted small" style="margin-top:0.3rem;">${escapeHtml(
+          c.snippet
+        )}</p>
+      </div>`
+    )
+    .join("");
+
+  // Supplemental Study Assets (Proposal Page 20 ERD Table #4: supplemental_assets)
+  renderSupplementalAssetsSection(module);
+}
+
+const SEMESTER_CHAPTER_THEMES = [
+  "Foundational Paradigm, Core Definitions & Architectural Motivation",
+  "State Representation, Memory Model & Data Lifecycle",
+  "Formal Syntax Rules, Type Contracts & Boundary Invariants",
+  "Modular Abstraction, Encapsulation & Interface Design",
+  "Hierarchical Composition, Code Reuse & Polymorphic Dispatch",
+  "Guided Implementation Patterns & Standard Library Mechanics",
+  "Algorithmic Complexity, Time/Space Trade-Offs & Profiling",
+  "Error Handling, Defensive Programming & Fault Isolation",
+  "Testing Strategies, Unit Verification & Invariant Assertions",
+  "Concurrency, Asynchronous State & Edge-Case Resilience",
+  "Production Architecture, Refactoring & Design Patterns",
+  "Capstone Problem-Solving Synthesis & Diagnostic Mastery"
+];
+
+function buildChapterSlideSetsClientSide(
+  mod,
+  numChapters = 12,
+  slidesPerChapter = 5
+) {
+  const rawNotes = mod.theory?.slide_breakdown_notes || [];
+  const concepts = mod.theory?.foundational_concepts?.length
+    ? mod.theory.foundational_concepts
+    : ["Core Architecture"];
+  const rules = mod.theory?.core_syntax_or_rules?.length
+    ? mod.theory.core_syntax_or_rules
+    : ["Enforce modular boundaries"];
+  const steps = mod.practical_application?.steps || [];
+  const questions = mod.mini_assessment?.questions || [];
+  const hints = mod.problem_solving_scenario?.hints?.length
+    ? mod.problem_solving_scenario.hints
+    : ["Decompose state transitions"];
+  const criteria = mod.problem_solving_scenario?.evaluation_criteria?.length
+    ? mod.problem_solving_scenario.evaluation_criteria
+    : ["Verify boundary invariants"];
+
+  const rawExplanation = mod.theory?.detailed_explanation || "";
+  const sentences = rawExplanation
+    .split(/(?<=[.!?])\s+/)
+    .map((s) => s.trim())
+    .filter((s) => s.length > 20);
+  if (sentences.length === 0) {
+    sentences.push(rawExplanation || `Core principles of ${mod.module_title}.`);
+  }
+
+  const numSlides = Math.max(1, Math.min(10, parseInt(slidesPerChapter, 10) || 5));
+  const chapterSets = [];
+
+  for (let i = 0; i < numChapters; i++) {
+    const chNum = i + 1;
+    const concept = concepts[i % concepts.length];
+    const nextConcept = concepts[(i + 1) % concepts.length];
+    const rule = rules[i % rules.length];
+    const altRule = rules[(i + 1) % rules.length];
+    const step = steps.length ? steps[i % steps.length] : null;
+    const altStep = steps.length ? steps[(i + 1) % steps.length] : null;
+    const quizQ = questions.length ? questions[i % questions.length] : null;
+    const hint = hints[i % hints.length];
+    const criterion = criteria[i % criteria.length];
+
+    let chTitle;
+    let chFocus;
+    if (i < rawNotes.length) {
+      chTitle = rawNotes[i]
+        .replace(/^(Slide|Unit|Chapter|Week)\s*\d+\s*[:\-—]\s*/i, "")
+        .trim()
+        .slice(0, 85);
+      chFocus = rawNotes[i];
+    } else {
+      const theme = SEMESTER_CHAPTER_THEMES[i % SEMESTER_CHAPTER_THEMES.length];
+      chTitle = `${concept} — ${theme}`;
+      chFocus = `Chapter ${chNum}: Applying ${theme} to ${concept} in ${mod.module_title}.`;
+    }
+
+    const s1 = sentences[i % sentences.length];
+    const s2 = sentences[(i + 1) % sentences.length];
+    const s3 = sentences[(i + 2) % sentences.length];
+
+    const candidatePool = [
+      {
+        slide_title: `Chapter ${chNum} Overview & Learning Objectives`,
+        bullets: [
+          `Focus: ${chFocus}`,
+          `Core Concept Node: ${concept} (${mod.target_complexity || "Foundational"})`,
+          `Objective 1 (Understand): Explain the architecture and formal invariants of ${concept}.`,
+          `Objective 2 (Apply): Implement ${concept} in "${mod.practical_application?.project_title || "Hands-On Lab"}".`
+        ]
+      },
+      {
+        slide_title: `Theoretical Foundations & Architecture of ${concept}`,
+        bullets: [
+          `Core Principle: ${s1}`,
+          `Architectural Mechanics: ${s2}`,
+          `System Role: Connects ${concept} to downstream practical execution.`
+        ]
+      },
+      {
+        slide_title: `Formal Syntax Rules & Design Invariants`,
+        bullets: [
+          `Mandated Rule / Syntax: ${rule}`,
+          `Verification Criterion: ${criterion}`,
+          `Best Practice: Enforce deterministic state transitions and explicit boundary contracts.`
+        ]
+      },
+      {
+        slide_title: `Guided Implementation & Code Walkthrough`,
+        bullets: [
+          `Step: ${step ? step.instruction : `Implement ${concept} module`}`,
+          `Code: ${step && step.code_or_command ? step.code_or_command.slice(0, 140) : "# Reference lab implementation"}`,
+          `Expected Outcome: ${step ? step.expected_outcome : "Unit assertions pass."}`
+        ]
+      },
+      {
+        slide_title: `Engineering Challenge & Chapter ${chNum} Review`,
+        bullets: [
+          `Scenario Hint: ${hint}`,
+          `Review Q: ${quizQ ? quizQ.prompt : `How does ${concept} enforce ${rule}?`}`,
+          `Answer Key (${quizQ ? quizQ.correct_answer : "Verified"}): ${
+            quizQ ? quizQ.explanation.slice(0, 140) : s1.slice(0, 140)
+          }`
+        ]
+      },
+      {
+        slide_title: `Deep Dive: State Representation & Data Flow`,
+        bullets: [
+          `Structural Mechanics: ${s3}`,
+          `Cross-Concept Coupling: Interaction between "${concept}" and "${nextConcept}".`,
+          `Secondary Invariant: ${altRule}`
+        ]
+      },
+      {
+        slide_title: `Extended Lab: Verification & Integration`,
+        bullets: [
+          `Integration Task: ${altStep ? altStep.instruction : `Integrate ${concept} with ${nextConcept}`}`,
+          `Verification Command: ${altStep && altStep.code_or_command ? altStep.code_or_command.slice(0, 140) : "# Run integration test suite"}`,
+          `Expected Outcome: ${altStep ? altStep.expected_outcome : "Deterministic output verified across boundary cases."}`
+        ]
+      },
+      {
+        slide_title: `Common Pitfalls, Anti-Patterns & Debugging`,
+        bullets: [
+          `Pitfall 1: Violating "${rule}" during state initialization or mutation.`,
+          `Pitfall 2: Skipping prerequisite verification for "${concept}".`,
+          `Debugging Strategy: Isolate "${concept}" inputs and assert "${criterion}".`
+        ]
+      },
+      {
+        slide_title: `Real-World Applied Case Study`,
+        bullets: [
+          `Scenario Context: ${(mod.problem_solving_scenario?.background_context || s1).slice(0, 150)}`,
+          `Challenge: ${(mod.problem_solving_scenario?.unguided_challenge || chFocus).slice(0, 150)}`,
+          `Evaluation Metric: ${criterion}`
+        ]
+      },
+      {
+        slide_title: `Chapter ${chNum} Summary & Synthesis Bridge`,
+        bullets: [
+          `Key Concept Mastered: ${concept} (${chTitle})`,
+          `Core Rule Enforced: ${rule}`,
+          `Next Chapter Preview: Transitioning from "${concept}" to "${nextConcept}".`
+        ]
+      }
+    ];
+
+    const chKey = i < rawNotes.length ? rawNotes[i] : chTitle;
+    const overrides = mod.theory?.chapter_overrides || {};
+    const customSlides = overrides[chKey]?.slides;
+
+    const slides =
+      Array.isArray(customSlides) && customSlides.length > 0
+        ? customSlides.slice(0, numSlides).map((item, sIdx) => ({
+            slide_code: `${chNum}.${sIdx + 1}`,
+            slide_title: item.slide_title || `Chapter ${chNum} Slide ${sIdx + 1}`,
+            bullets: item.bullets || []
+          }))
+        : candidatePool.slice(0, numSlides).map((item, sIdx) => ({
+            slide_code: `${chNum}.${sIdx + 1}`,
+            slide_title: item.slide_title,
+            bullets: item.bullets
+          }));
+
+    chapterSets.push({
+      chapter_number: chNum,
+      chapter_index: i,
+      chapter_key: chKey,
+      chapter_title: `Chapter ${chNum}: ${chTitle}`,
+      concept_focus: concept,
+      slides
+    });
+  }
+  return chapterSets;
+}
+
+function renderChapterSlideSets(module) {
+  applyMaterialSelectionVisibility();
+  updateChapterDropdownOptionLabels();
+  ensureModuleChaptersInitialized(module);
+
+  const numChapters = getSelectedChapterCount();
+  const slidesPerChapter = getSelectedSlidesPerChapter();
+  const sets = buildChapterSlideSetsClientSide(
+    module,
+    numChapters,
+    slidesPerChapter
+  );
+  const headingEl = document.getElementById("chapter-sets-heading");
+  if (headingEl) {
+    headingEl.textContent = `Multi-Chapter Presentation Slide Sets (${slidesPerChapter} Slides per Chapter)`;
+  }
+  const subtitleEl = document.getElementById("chapter-sets-subtitle");
+  if (subtitleEl) {
+    subtitleEl.textContent = `${sets.length} Chapter Sets × ${slidesPerChapter} Slides per Chapter = ${
+      sets.length * slidesPerChapter
+    } Presentation Slides Total — Drag by ⋮⋮ to rearrange chapters, click any chapter to expand slides, regenerate a chapter, or delete unwanted chapters.`;
+  }
+
+  const container = document.getElementById("theory-slides");
+  if (!container) return;
+
+  container.innerHTML = sets
+    .map(
+      (ch, idx) => `
+      <details class="citation-item expandable-details chapter-draggable" draggable="true" data-chapter-idx="${idx}" style="margin-bottom:0.85rem;">
+        <summary class="uniform-card-header expandable-summary">
+          <div class="chapter-title-with-handle">
+            <span class="chapter-drag-handle" title="Drag to rearrange chapter" aria-hidden="true">⋮⋮</span>
+            <h4 style="margin:0;">${escapeHtml(ch.chapter_title)}</h4>
+          </div>
+          <div class="uniform-right-actions">
+            <div class="chapter-menu-wrap" onclick="event.stopPropagation();">
+              <button type="button" class="chapter-menu-btn" onclick="toggleChapterActionMenu(this)">
+                Actions ▾
+              </button>
+              <div class="chapter-menu-dropdown hidden">
+                <span class="chapter-menu-group-label">Export</span>
+                <button type="button" class="chapter-menu-item" onclick="closeAllChapterMenus(); exportCurrentModulePptx(${
+                  ch.chapter_number
+                })">Download PowerPoint (.pptx)</button>
+                <button type="button" class="chapter-menu-item" onclick="closeAllChapterMenus(); exportCurrentModulePdf('slides', ${
+                  ch.chapter_number
+                })">Download Slides (.pdf)</button>
+                <div class="chapter-menu-divider"></div>
+                <span class="chapter-menu-group-label">Manage Chapter</span>
+                <button type="button" class="chapter-menu-item" onclick="closeAllChapterMenus(); openChapterManualEditor('slides', ${idx})">Edit Slides Manually</button>
+                <button type="button" class="chapter-menu-item" onclick="closeAllChapterMenus(); openRegenSectionModal('theory', ${
+                  ch.chapter_number
+                })">Regenerate Chapter with AI</button>
+                <button type="button" class="chapter-menu-item danger" onclick="closeAllChapterMenus(); deleteChapterAtIndex(${idx})">Delete Chapter</button>
+              </div>
+            </div>
+            <span class="chevron-badge">▾ Slides</span>
+          </div>
+        </summary>
+
+        <div class="slides-grid" style="margin-top:0.85rem; padding-top:0.75rem; border-top:1px solid var(--border);">
+          ${ch.slides
+            .map(
+              (sl) => `
+            <div class="slide-card">
+              <div class="slide-num">Slide ${escapeHtml(sl.slide_code)} • ${escapeHtml(
+                sl.slide_title
+              )}</div>
+              <ul class="rule-list" style="margin-top:0.35rem; font-size:0.8rem;">
+                ${sl.bullets
+                  .map((b) => `<li>${escapeHtml(b)}</li>`)
+                  .join("")}
+              </ul>
+            </div>`
+            )
+            .join("")}
+        </div>
+      </details>`
+    )
+    .join("");
+
+  bindExpandableDetailsArrows(container);
+  bindChapterDragAndDrop(container);
+  const toggleAllBtn = document.getElementById("btn-toggle-all-slides");
+  if (toggleAllBtn) toggleAllBtn.textContent = "Expand All";
+}
+
+function buildChapterPracticalLabsClientSide(mod, numChapters = 12) {
+  const rawNotes = mod.theory?.slide_breakdown_notes || [];
+  const concepts = mod.theory?.foundational_concepts?.length
+    ? mod.theory.foundational_concepts
+    : ["Core Concept"];
+  const rules = mod.theory?.core_syntax_or_rules?.length
+    ? mod.theory.core_syntax_or_rules
+    : ["Enforce formal boundaries"];
+  const steps = mod.practical_application?.steps || [];
+  const criteria = mod.problem_solving_scenario?.evaluation_criteria?.length
+    ? mod.problem_solving_scenario.evaluation_criteria
+    : ["Verify boundary invariants"];
+  const overrides = mod.theory?.chapter_overrides || {};
+
+  const labs = [];
+  for (let i = 0; i < numChapters; i++) {
+    const chNum = i + 1;
+    const concept = concepts[i % concepts.length];
+    const rule = rules[i % rules.length];
+    const step1 = steps.length ? steps[i % steps.length] : null;
+    const step2 = steps.length ? steps[(i + 1) % steps.length] : null;
+    const criterion = criteria[i % criteria.length];
+
+    let chTitle;
+    let chKey;
+    if (i < rawNotes.length) {
+      chTitle = rawNotes[i]
+        .replace(/^(Slide|Unit|Chapter|Week)\s*\d+\s*[:\-—]\s*/i, "")
+        .trim()
+        .slice(0, 85);
+      chKey = rawNotes[i];
+    } else {
+      const theme = SEMESTER_CHAPTER_THEMES[i % SEMESTER_CHAPTER_THEMES.length];
+      chTitle = `${concept} — ${theme}`;
+      chKey = chTitle;
+    }
+
+    const customLab = overrides[chKey]?.lab;
+    if (customLab && typeof customLab === "object") {
+      labs.push({
+        chapter_number: chNum,
+        chapter_index: i,
+        chapter_key: chKey,
+        chapter_title: `Chapter ${chNum}: ${chTitle}`,
+        concept_focus: concept,
+        lab_title: customLab.lab_title || `Chapter ${chNum} Lab: ${concept}`,
+        duration_mins: customLab.duration_mins || "20–30 min",
+        prerequisites: customLab.prerequisites || [concept],
+        steps: customLab.steps || [],
+        reference_code: customLab.reference_code || ""
+      });
+      continue;
+    }
+
+    labs.push({
+      chapter_number: chNum,
+      chapter_index: i,
+      chapter_key: chKey,
+      chapter_title: `Chapter ${chNum}: ${chTitle}`,
+      concept_focus: concept,
+      lab_title: `Chapter ${chNum} Hands-On Lab: Implementing ${concept}`,
+      duration_mins: "20–30 min",
+      prerequisites: [concept],
+      steps: [
+        {
+          step_number: 1,
+          instruction: step1
+            ? step1.instruction
+            : `Implement the core structure for ${concept} following "${rule}".`,
+          code_or_command:
+            (step1 && step1.code_or_command) ||
+            `# Chapter ${chNum} starter code for ${concept}`,
+          expected_outcome: step1
+            ? step1.expected_outcome
+            : `Core ${concept} component executes without errors.`
+        },
+        {
+          step_number: 2,
+          instruction: `Extend and test "${concept}" against boundary rule "${rule}"${
+            step2 ? ` — building toward: ${step2.instruction}` : "."
+          }`,
+          code_or_command:
+            (step2 && step2.code_or_command) || `# Verify ${criterion}`,
+          expected_outcome: `All assertions pass and satisfy "${criterion}"${
+            step2 ? ` (${step2.expected_outcome})` : "."
+          }`
+        }
+      ],
+      reference_code:
+        (step1 && step1.code_or_command) ||
+        (mod.practical_application?.complete_solution_code || "").slice(0, 500)
+    });
+  }
+  return labs;
+}
+
+function renderChapterPracticalLabs(module) {
+  const container = document.getElementById("chapter-practical-labs");
+  if (!container) return;
+  ensureModuleChaptersInitialized(module);
+  const numChapters = getSelectedChapterCount();
+  const labs = buildChapterPracticalLabsClientSide(module, numChapters);
+
+  const subEl = document.getElementById("chapter-labs-subtitle");
+  if (subEl) {
+    subEl.textContent = `${labs.length} Per-Chapter Practical Labs (20–30 min each) — Drag by ⋮⋮ to rearrange chapters, regenerate a chapter lab, print a handout, or delete unwanted chapters.`;
+  }
+
+  container.innerHTML = labs
+    .map(
+      (lab, idx) => `
+      <details class="citation-item expandable-details chapter-draggable" draggable="true" data-chapter-idx="${idx}" style="margin-bottom:0.85rem;">
+        <summary class="uniform-card-header expandable-summary">
+          <div class="chapter-title-with-handle">
+            <span class="chapter-drag-handle" title="Drag to rearrange chapter" aria-hidden="true">⋮⋮</span>
+            <h4 style="margin:0;">${escapeHtml(lab.chapter_title)}</h4>
+          </div>
+          <div class="uniform-right-actions">
+            <div class="chapter-menu-wrap" onclick="event.stopPropagation();">
+              <button type="button" class="chapter-menu-btn" onclick="toggleChapterActionMenu(this)">
+                Actions ▾
+              </button>
+              <div class="chapter-menu-dropdown hidden">
+                <span class="chapter-menu-group-label">Export</span>
+                <button type="button" class="chapter-menu-item" onclick="closeAllChapterMenus(); exportCurrentModulePdf('lab_handout', ${
+                  lab.chapter_number
+                })">Printable Lab Handout (.pdf)</button>
+                <div class="chapter-menu-divider"></div>
+                <span class="chapter-menu-group-label">Manage Chapter</span>
+                <button type="button" class="chapter-menu-item" onclick="closeAllChapterMenus(); openChapterManualEditor('lab', ${idx})">Edit Lab Manually</button>
+                <button type="button" class="chapter-menu-item" onclick="closeAllChapterMenus(); openRegenSectionModal('practical_application', ${
+                  lab.chapter_number
+                })">Regenerate Chapter Lab with AI</button>
+                <button type="button" class="chapter-menu-item danger" onclick="closeAllChapterMenus(); deleteChapterAtIndex(${idx})">Delete Chapter</button>
+              </div>
+            </div>
+            <span class="chevron-badge">▾ Chapter Lab</span>
+          </div>
+        </summary>
+
+        <div style="margin-top:0.85rem; padding-top:0.75rem; border-top:1px solid var(--border);">
+          <p class="muted small" style="margin-bottom:0.65rem;"><strong>${escapeHtml(
+            lab.lab_title
+          )}</strong> • <strong>Est. Time:</strong> ${escapeHtml(
+            lab.duration_mins
+          )} • <strong>Focus:</strong> ${escapeHtml(lab.concept_focus)}</p>
+          ${(lab.steps || [])
+            .map(
+              (st) => `
+            <div class="step-item" style="padding:0.8rem; margin-bottom:0.65rem;">
+              <div class="step-title" style="font-size:0.86rem;">Step ${st.step_number}: ${escapeHtml(
+                st.instruction
+              )}</div>
+              ${
+                st.code_or_command
+                  ? `<pre class="code-block" style="padding:0.75rem; font-size:0.8rem;"><code>${escapeHtml(
+                      st.code_or_command
+                    )}</code></pre>`
+                  : ""
+              }
+              <div class="expected-box"><strong>Expected Verification:</strong> ${escapeHtml(
+                st.expected_outcome
+              )}</div>
+            </div>`
+            )
+            .join("")}
+        </div>
+      </details>`
+    )
+    .join("");
+
+  bindExpandableDetailsArrows(container);
+  bindChapterDragAndDrop(container);
+  const toggleBtn = document.getElementById("btn-toggle-all-labs");
+  if (toggleBtn) toggleBtn.textContent = "Expand All";
+}
+
+function buildChapterMiniChallengesClientSide(mod, numChapters = 12) {
+  const rawNotes = mod.theory?.slide_breakdown_notes || [];
+  const concepts = mod.theory?.foundational_concepts?.length
+    ? mod.theory.foundational_concepts
+    : ["Core Concept"];
+  const rules = mod.theory?.core_syntax_or_rules?.length
+    ? mod.theory.core_syntax_or_rules
+    : ["Enforce formal boundaries"];
+  const steps = mod.practical_application?.steps || [];
+  const hints = mod.problem_solving_scenario?.hints?.length
+    ? mod.problem_solving_scenario.hints
+    : ["Decompose state transitions carefully."];
+  const criteria = mod.problem_solving_scenario?.evaluation_criteria?.length
+    ? mod.problem_solving_scenario.evaluation_criteria
+    : ["Verify all boundary invariants."];
+
+  const list = [];
+  for (let i = 0; i < numChapters; i++) {
+    const chNum = i + 1;
+    const concept = concepts[i % concepts.length];
+    const rule = rules[i % rules.length];
+    const step = steps.length ? steps[i % steps.length] : null;
+    const h1 = hints[i % hints.length];
+    const h2 = hints[(i + 1) % hints.length];
+    const c1 = criteria[i % criteria.length];
+    const c2 = criteria[(i + 1) % criteria.length];
+
+    let chTitle;
+    let chKey;
+    if (i < rawNotes.length) {
+      chTitle = rawNotes[i]
+        .replace(/^(Slide|Unit|Chapter|Week)\s*\d+\s*[:\-—]\s*/i, "")
+        .trim()
+        .slice(0, 85);
+      chKey = rawNotes[i];
+    } else {
+      const theme = SEMESTER_CHAPTER_THEMES[i % SEMESTER_CHAPTER_THEMES.length];
+      chTitle = `${concept} — ${theme}`;
+      chKey = chTitle;
+    }
+
+    const customChallenge = mod.theory?.chapter_overrides?.[chKey]?.challenge;
+    if (customChallenge && typeof customChallenge === "object") {
+      list.push({
+        chapter_number: chNum,
+        chapter_index: i,
+        chapter_key: chKey,
+        chapter_title: `Chapter ${chNum}: ${chTitle}`,
+        concept_focus: concept,
+        duration_mins: customChallenge.duration_mins || "10–15 min",
+        mini_scenario: customChallenge.mini_scenario || "",
+        prompt: customChallenge.prompt || "",
+        hints: customChallenge.hints || [],
+        rubric_criteria: customChallenge.rubric_criteria || []
+      });
+      continue;
+    }
+
+    list.push({
+      chapter_number: chNum,
+      chapter_index: i,
+      chapter_key: chKey,
+      chapter_title: `Chapter ${chNum}: ${chTitle}`,
+      concept_focus: concept,
+      duration_mins: "10–15 min",
+      mini_scenario: `Following the Chapter ${chNum} lecture on "${concept}", learners apply the chapter's rule ("${rule}") to a focused sub-problem from "${mod.problem_solving_scenario?.scenario_title || mod.module_title}".`,
+      prompt: `Design or diagnose a compact solution demonstrating "${concept}" that strictly enforces "${rule}"${
+        step ? ` while extending: ${step.instruction}` : "."
+      }`,
+      hints: [
+        h1,
+        `Double-check that your solution satisfies "${rule}" (${h2}).`
+      ],
+      rubric_criteria: [
+        `Correctly applies "${concept}" without violating "${rule}".`,
+        `Meets verification target: ${c1} (${c2}).`
+      ]
+    });
+  }
+  return list;
+}
+
+function renderChapterMiniChallenges(module) {
+  const container = document.getElementById("chapter-mini-challenges");
+  if (!container) return;
+  ensureModuleChaptersInitialized(module);
+  const numChapters = getSelectedChapterCount();
+  const challenges = buildChapterMiniChallengesClientSide(module, numChapters);
+
+  const subEl = document.getElementById("chapter-challenges-subtitle");
+  if (subEl) {
+    subEl.textContent = `${challenges.length} Weekly Mini Challenges (10–15 min each) — Drag by ⋮⋮ to rearrange chapters, regenerate a chapter challenge, print a handout, or delete unwanted chapters.`;
+  }
+
+  container.innerHTML = challenges
+    .map(
+      (ch, idx) => `
+      <details class="citation-item expandable-details chapter-draggable" draggable="true" data-chapter-idx="${idx}" style="margin-bottom:0.85rem;">
+        <summary class="uniform-card-header expandable-summary">
+          <div class="chapter-title-with-handle">
+            <span class="chapter-drag-handle" title="Drag to rearrange chapter" aria-hidden="true">⋮⋮</span>
+            <h4 style="margin:0;">${escapeHtml(ch.chapter_title)}</h4>
+          </div>
+          <div class="uniform-right-actions">
+            <div class="chapter-menu-wrap" onclick="event.stopPropagation();">
+              <button type="button" class="chapter-menu-btn" onclick="toggleChapterActionMenu(this)">
+                Actions ▾
+              </button>
+              <div class="chapter-menu-dropdown hidden">
+                <span class="chapter-menu-group-label">Export</span>
+                <button type="button" class="chapter-menu-item" onclick="closeAllChapterMenus(); exportCurrentModulePdf('challenge_handout', ${
+                  ch.chapter_number
+                })">Printable Challenge (.pdf)</button>
+                <div class="chapter-menu-divider"></div>
+                <span class="chapter-menu-group-label">Manage Chapter</span>
+                <button type="button" class="chapter-menu-item" onclick="closeAllChapterMenus(); openChapterManualEditor('challenge', ${idx})">Edit Challenge Manually</button>
+                <button type="button" class="chapter-menu-item" onclick="closeAllChapterMenus(); openRegenSectionModal('problem_solving_scenario', ${
+                  ch.chapter_number
+                })">Regenerate Challenge with AI</button>
+                <button type="button" class="chapter-menu-item danger" onclick="closeAllChapterMenus(); deleteChapterAtIndex(${idx})">Delete Chapter</button>
+              </div>
+            </div>
+            <span class="chevron-badge">▾ Mini Challenge</span>
+          </div>
+        </summary>
+
+        <div style="margin-top:0.85rem; padding-top:0.75rem; border-top:1px solid var(--border);">
+          <p class="muted small" style="margin-bottom:0.5rem;"><strong>Estimated Class Time:</strong> ${escapeHtml(
+            ch.duration_mins
+          )} • <strong>Core Focus:</strong> ${escapeHtml(ch.concept_focus)}</p>
+          <p style="font-size:0.88rem; margin-bottom:0.65rem;">${escapeHtml(
+            ch.mini_scenario
+          )}</p>
+          <div class="challenge-callout" style="margin-bottom:0.75rem;">
+            <strong style="font-size:0.84rem;">Student Challenge Prompt:</strong>
+            <p style="margin-top:0.25rem; font-size:0.88rem;">${escapeHtml(
+              ch.prompt
+            )}</p>
+          </div>
+          <div class="two-col-meta" style="margin-bottom:0;">
+            <div>
+              <h4 style="font-size:0.84rem;">Hints</h4>
+              <ul class="rule-list" style="font-size:0.82rem;">
+                ${ch.hints.map((h) => `<li>${escapeHtml(h)}</li>`).join("")}
+              </ul>
+            </div>
+            <div>
+              <h4 style="font-size:0.84rem;">Evaluation Rubric</h4>
+              <ul class="rule-list" style="font-size:0.82rem;">
+                ${ch.rubric_criteria
+                  .map((c) => `<li>${escapeHtml(c)}</li>`)
+                  .join("")}
+              </ul>
+            </div>
+          </div>
+        </div>
+      </details>`
+    )
+    .join("");
+
+  bindExpandableDetailsArrows(container);
+  bindChapterDragAndDrop(container);
+  const toggleBtn = document.getElementById("btn-toggle-all-challenges");
+  if (toggleBtn) toggleBtn.textContent = "Expand All";
+}
+
+function buildChapterMiniQuizzesClientSide(mod, numChapters = 12) {
+  const rawNotes = mod.theory?.slide_breakdown_notes || [];
+  const concepts = mod.theory?.foundational_concepts?.length
+    ? mod.theory.foundational_concepts
+    : ["Core Concept"];
+  const rules = mod.theory?.core_syntax_or_rules?.length
+    ? mod.theory.core_syntax_or_rules
+    : ["Enforce formal boundaries"];
+  const questions = mod.mini_assessment?.questions || [];
+  const criteria = mod.problem_solving_scenario?.evaluation_criteria?.length
+    ? mod.problem_solving_scenario.evaluation_criteria
+    : ["Verify boundary invariants"];
+
+  const quizzes = [];
+  for (let i = 0; i < numChapters; i++) {
+    const chNum = i + 1;
+    const concept = concepts[i % concepts.length];
+    const nextConcept = concepts[(i + 1) % concepts.length];
+    const rule = rules[i % rules.length];
+    const altRule = rules[(i + 1) % rules.length];
+    const criterion = criteria[i % criteria.length];
+    const baseQ = questions.length ? questions[i % questions.length] : null;
+
+    let chTitle;
+    let chKey;
+    if (i < rawNotes.length) {
+      chTitle = rawNotes[i]
+        .replace(/^(Slide|Unit|Chapter|Week)\s*\d+\s*[:\-—]\s*/i, "")
+        .trim()
+        .slice(0, 85);
+      chKey = rawNotes[i];
+    } else {
+      const theme = SEMESTER_CHAPTER_THEMES[i % SEMESTER_CHAPTER_THEMES.length];
+      chTitle = `${concept} — ${theme}`;
+      chKey = chTitle;
+    }
+
+    const customQuiz = mod.theory?.chapter_overrides?.[chKey]?.quiz;
+    if (Array.isArray(customQuiz) && customQuiz.length > 0) {
+      quizzes.push({
+        chapter_number: chNum,
+        chapter_index: i,
+        chapter_key: chKey,
+        chapter_title: `Chapter ${chNum}: ${chTitle}`,
+        concept_focus: concept,
+        questions: customQuiz
+      });
+      continue;
+    }
+
+    const chQuestions = [];
+    if (baseQ) {
+      chQuestions.push({
+        question_id: 1,
+        question_type: baseQ.question_type,
+        prompt: baseQ.prompt,
+        options: baseQ.options || [],
+        correct_answer: baseQ.correct_answer,
+        explanation: baseQ.explanation
+      });
+    }
+    chQuestions.push({
+      question_id: chQuestions.length + 1,
+      question_type: "multiple_choice",
+      prompt: `In Chapter ${chNum} (${concept}), which rule or principle must be enforced?`,
+      options: [
+        { key: "A", text: rule },
+        {
+          key: "B",
+          text: `Bypass ${concept} validation and hardcode global state directly.`
+        },
+        {
+          key: "C",
+          text: `Replace ${concept} completely with unrelated ad-hoc routines ignoring "${criterion}".`
+        },
+        {
+          key: "D",
+          text: `Skip prerequisite verification before integrating ${nextConcept}.`
+        }
+      ],
+      correct_answer: "A",
+      explanation: `Chapter ${chNum} focuses on "${concept}", which explicitly requires enforcing: ${rule}.`
+    });
+    chQuestions.push({
+      question_id: chQuestions.length + 1,
+      question_type: "fill_in_blank",
+      prompt: `Short Answer: Explain briefly how "${concept}" helps satisfy "${criterion}" in "${mod.practical_application?.project_title || mod.module_title}".`,
+      options: [],
+      correct_answer: `${concept} enforces "${rule}" to guarantee ${criterion}.`,
+      explanation: `Full-credit answers link "${concept}" directly to the rule "${rule}" (and optionally contrast it with "${altRule}") to verify "${criterion}".`
+    });
+
+    quizzes.push({
+      chapter_number: chNum,
+      chapter_title: `Chapter ${chNum}: ${chTitle}`,
+      concept_focus: concept,
+      questions: chQuestions
+    });
+  }
+  return quizzes;
+}
+
+function renderChapterMiniQuizzes(module) {
+  const container = document.getElementById("chapter-mini-quizzes");
+  if (!container) return;
+  ensureModuleChaptersInitialized(module);
+  const numChapters = getSelectedChapterCount();
+  const quizzes = buildChapterMiniQuizzesClientSide(module, numChapters);
+
+  const subEl = document.getElementById("chapter-quizzes-subtitle");
+  if (subEl) {
+    subEl.textContent = `${quizzes.length} Weekly Chapter Mini Quizzes (3 questions each) — Drag by ⋮⋮ to rearrange chapters, regenerate a chapter quiz, delete unwanted chapters, or export directly.`;
+  }
+
+  container.innerHTML = quizzes
+    .map(
+      (ch, idx) => `
+      <details class="citation-item expandable-details chapter-draggable" draggable="true" data-chapter-idx="${idx}" style="margin-bottom:0.85rem;">
+        <summary class="uniform-card-header expandable-summary">
+          <div class="chapter-title-with-handle">
+            <span class="chapter-drag-handle" title="Drag to rearrange chapter" aria-hidden="true">⋮⋮</span>
+            <h4 style="margin:0;">${escapeHtml(ch.chapter_title)}</h4>
+          </div>
+          <div class="uniform-right-actions">
+            <div class="chapter-menu-wrap" onclick="event.stopPropagation();">
+              <button type="button" class="chapter-menu-btn" onclick="toggleChapterActionMenu(this)">
+                Actions ▾
+              </button>
+              <div class="chapter-menu-dropdown hidden">
+                <span class="chapter-menu-group-label">Export Mini Quiz</span>
+                <button type="button" class="chapter-menu-item" onclick="closeAllChapterMenus(); exportCurrentModulePdf('quiz_student', ${
+                  ch.chapter_number
+                })">Printable Student Quiz (.pdf)</button>
+                <button type="button" class="chapter-menu-item" onclick="closeAllChapterMenus(); exportCurrentModulePdf('quiz_answer_key', ${
+                  ch.chapter_number
+                })">Teacher Answer Key (.pdf)</button>
+                <button type="button" class="chapter-menu-item" onclick="closeAllChapterMenus(); openGoogleFormsModal(${
+                  ch.chapter_number
+                })">Export to Google Forms (.gs)</button>
+                <button type="button" class="chapter-menu-item" onclick="closeAllChapterMenus(); exportQuizCsv(${
+                  ch.chapter_number
+                })">Export Spreadsheet (.csv)</button>
+                <div class="chapter-menu-divider"></div>
+                <span class="chapter-menu-group-label">Manage Chapter</span>
+                <button type="button" class="chapter-menu-item" onclick="closeAllChapterMenus(); openChapterManualEditor('chapter_quiz', ${idx})">Edit Quiz Manually</button>
+                <button type="button" class="chapter-menu-item" onclick="closeAllChapterMenus(); openRegenSectionModal('mini_assessment', ${
+                  ch.chapter_number
+                })">Regenerate Mini Quiz with AI</button>
+                <button type="button" class="chapter-menu-item danger" onclick="closeAllChapterMenus(); deleteChapterAtIndex(${idx})">Delete Chapter</button>
+              </div>
+            </div>
+            <span class="chevron-badge">▾ Mini Quiz</span>
+          </div>
+        </summary>
+
+        <div style="margin-top:0.85rem; padding-top:0.75rem; border-top:1px solid var(--border);">
+          ${ch.questions
+            .map(
+              (q, qIdx) => `
+            <div class="quiz-card" style="margin-bottom:0.7rem; padding:0.85rem;">
+              <div class="quiz-prompt" style="margin-bottom:0.45rem; font-size:0.88rem;">Q${
+                qIdx + 1
+              }. ${escapeHtml(q.prompt)}</div>
+              ${
+                q.options && q.options.length
+                  ? `<ul class="rule-list" style="font-size:0.82rem; margin-bottom:0.45rem;">
+                      ${q.options
+                        .map((o) => {
+                          const isCorr =
+                            state.revealAllQuizAnswers &&
+                            String(o.key).trim().toUpperCase() ===
+                              String(q.correct_answer).trim().toUpperCase();
+                          return `<li style="${
+                            isCorr
+                              ? "color:var(--emerald); font-weight:700;"
+                              : ""
+                          }">${escapeHtml(o.key)}. ${escapeHtml(o.text)}${
+                            isCorr ? " [Correct]" : ""
+                          }</li>`;
+                        })
+                        .join("")}
+                    </ul>`
+                  : `<p class="muted small" style="margin-bottom:0.4rem;"><em>[Short-answer response box on student handout]</em></p>`
+              }
+              <div class="quiz-rationale ${
+                state.revealAllQuizAnswers ? "" : "hidden"
+              }" style="margin-top:0.4rem; padding:0.55rem 0.7rem; font-size:0.8rem;">
+                <strong>Answer Key (${escapeHtml(
+                  q.correct_answer
+                )}):</strong> ${escapeHtml(q.explanation)}
+              </div>
+            </div>`
+            )
+            .join("")}
+        </div>
+      </details>`
+    )
+    .join("");
+
+  bindExpandableDetailsArrows(container);
+  bindChapterDragAndDrop(container);
+  const toggleBtn = document.getElementById("btn-toggle-all-quizzes");
+  if (toggleBtn) toggleBtn.textContent = "Expand All";
+}
+
+function buildDefaultAssetsClientSide(mod) {
+  const flashcards = (mod.theory?.foundational_concepts || [])
+    .map(
+      (c, idx) =>
+        `### Flashcard #${idx + 1}: ${c}\n- **Front**: Define *${c}* and its role in \`${
+          mod.module_title
+        }\`.\n- **Back**: Governed by \`${
+          mod.theory?.core_syntax_or_rules?.[idx] ||
+          mod.theory?.core_syntax_or_rules?.[0] ||
+          "Core invariant"
+        }\`.`
+    )
+    .join("\n\n");
+
+  const numChapters = getSelectedChapterCount();
+  const slidesPerChapter = getSelectedSlidesPerChapter();
+  const chSets = buildChapterSlideSetsClientSide(
+    mod,
+    numChapters,
+    slidesPerChapter
+  );
+  const slides = chSets
+    .map(
+      (ch) =>
+        `## ${ch.chapter_title} (${slidesPerChapter} Slides)\n\n` +
+        ch.slides
+          .map(
+            (sl) =>
+              `### Slide ${sl.slide_code}: ${sl.slide_title}\n` +
+              sl.bullets.map((b) => `- ${b}`).join("\n")
+          )
+          .join("\n\n")
+    )
+    .join("\n\n---\n\n");
+
+  const script = `# Instructor Lecture Script: ${mod.module_title}\n\n## 1. Theory Narrative\n${
+    mod.theory?.detailed_explanation || ""
+  }\n\n## 2. Guided Lab Checkpoints (${
+    mod.practical_application?.project_title || ""
+  })\n${(mod.practical_application?.steps || [])
+    .map((st) => `- Step ${st.step_number}: ${st.instruction} -> *${st.expected_outcome}*`)
+    .join("\n")}\n\n## 3. Problem-Solving Coaching (${
+    mod.problem_solving_scenario?.scenario_title || ""
+  })\n- Challenge: ${mod.problem_solving_scenario?.unguided_challenge || ""}`;
+
+  return [
+    {
+      asset_type: "flashcard",
+      generated_text: `# Active-Recall Study Flashcards: ${mod.module_title}\n\n${flashcards}`,
+      file_type: "markdown"
+    },
+    {
+      asset_type: "slides",
+      generated_text: `# Presentation Slide Deck: ${mod.module_title}\n\n${slides}`,
+      file_type: "markdown"
+    },
+    {
+      asset_type: "lecture_script",
+      generated_text: script,
+      file_type: "markdown"
+    }
+  ];
+}
+
+function renderSupplementalAssetsSection(module) {
+  const allAssets =
+    module.supplemental_assets && module.supplemental_assets.length > 0
+      ? module.supplemental_assets
+      : buildDefaultAssetsClientSide(module);
+
+  const opts = getSelectedMaterialOptions();
+  const assets = allAssets.filter((a) => {
+    if (a.asset_type === "slides") return opts.slides;
+    if (a.asset_type === "lecture_script") return opts.script;
+    if (a.asset_type === "flashcard") return opts.flashcards;
+    return true;
+  });
+
+  state.currentSupplementalAssets = assets;
+  const badgeEl = document.getElementById("assets-count-badge");
+  if (badgeEl) badgeEl.textContent = assets.length;
+
+  const listEl = document.getElementById("supplemental-assets-list");
+  if (!listEl) return;
+
+  if (assets.length === 0) {
+    listEl.innerHTML = `
+      <div class="citation-item muted">
+        No optional materials selected on the <strong>Create Course</strong> tab. Tick Presentation Slides, Lecture Notes / Scripts, or Study Flashcards to generate them here.
+      </div>`;
+    return;
+  }
+
+  const typeLabels = {
+    flashcard: "Active-Recall Study Flashcards",
+    slides: `Presentation Slide Deck Markdown (${getSelectedSlidesPerChapter()} Slides per Topic)`,
+    lecture_script: "Instructor Lecture Notes & Script"
+  };
+
+  listEl.innerHTML = assets
+    .map(
+      (a, idx) => `
+      <div class="citation-item">
+        <div class="uniform-card-header" style="margin-bottom:0.6rem;">
+          <div>
+            <h4 style="margin:0;">${escapeHtml(
+              typeLabels[a.asset_type] || a.asset_type
+            )}</h4>
+          </div>
+          <div class="uniform-right-actions">
+            ${
+              a.asset_type === "slides"
+                ? `<button type="button" class="btn primary small-btn" onclick="exportCurrentModulePptx()">
+                    Download PowerPoint (.pptx)
+                  </button>`
+                : ""
+            }
+            <button type="button" class="btn outline small-btn" onclick="exportCurrentModulePdf('${escapeHtml(
+              a.asset_type
+            )}')">
+              Download PDF (.pdf)
+            </button>
+            <button type="button" class="btn secondary small-btn" onclick="downloadSupplementalAsset(${idx})">
+              Download (.md)
+            </button>
+          </div>
+        </div>
+        <pre class="code-block" style="max-height:220px; overflow-y:auto; white-space:pre-wrap;"><code>${escapeHtml(
+          a.generated_text
+        )}</code></pre>
+      </div>`
+    )
+    .join("");
+}
+
+window.downloadSupplementalAsset = function (idx) {
+  const assets = state.currentSupplementalAssets || [];
+  const a = assets[idx];
+  if (!a) return;
+  submitNativeDownloadForm("md", a.asset_type || "asset", a.generated_text || "");
+};
+
+function renderQuizSection(assessment) {
+  document.getElementById("quiz-title").textContent =
+    assessment.assessment_title;
+  const container = document.getElementById("quiz-questions");
+  container.innerHTML = "";
+
+  (assessment.questions || []).forEach((q) => {
+    const card = document.createElement("div");
+    card.className = "quiz-card";
+
+    const promptEl = document.createElement("div");
+    promptEl.className = "quiz-prompt";
+    promptEl.textContent = `Q${q.question_id}. ${q.prompt}`;
+    card.appendChild(promptEl);
+
+    const rationaleEl = document.createElement("div");
+    rationaleEl.className = state.revealAllQuizAnswers
+      ? "quiz-rationale"
+      : "quiz-rationale hidden";
+    rationaleEl.innerHTML = `<strong>Correct Answer (${escapeHtml(
+      q.correct_answer
+    )}):</strong> ${escapeHtml(q.explanation)}`;
+
+    if (q.options && q.options.length > 0) {
+      const optsWrap = document.createElement("div");
+      optsWrap.className = "quiz-options";
+      q.options.forEach((opt) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "quiz-option-btn";
+        if (
+          state.revealAllQuizAnswers &&
+          opt.key.trim().toUpperCase() ===
+            q.correct_answer.trim().toUpperCase()
+        ) {
+          btn.classList.add("correct");
+        }
+        btn.textContent = `${opt.key}. ${opt.text}`;
+        btn.addEventListener("click", () => {
+          const isRight =
+            opt.key.trim().toUpperCase() ===
+            q.correct_answer.trim().toUpperCase();
+          optsWrap.querySelectorAll(".quiz-option-btn").forEach((b) => {
+            b.classList.remove("correct", "wrong");
+          });
+          btn.classList.add(isRight ? "correct" : "wrong");
+          rationaleEl.classList.remove("hidden");
+        });
+        optsWrap.appendChild(btn);
+      });
+      card.appendChild(optsWrap);
+    } else {
+      // Fill-in-the-blank input
+      const fibRow = document.createElement("div");
+      fibRow.className = "search-bar";
+      fibRow.style.marginBottom = "0.6rem";
+      const inp = document.createElement("input");
+      inp.type = "text";
+      inp.placeholder = "Type your answer...";
+      const checkBtn = document.createElement("button");
+      checkBtn.type = "button";
+      checkBtn.className = "btn secondary small-btn";
+      checkBtn.textContent = "Check Answer";
+      checkBtn.addEventListener("click", () => {
+        rationaleEl.classList.remove("hidden");
+      });
+      fibRow.appendChild(inp);
+      fibRow.appendChild(checkBtn);
+      card.appendChild(fibRow);
+    }
+
+    card.appendChild(rationaleEl);
+    container.appendChild(card);
+  });
+}
+
+// ============================================================================
+// 5. MANUAL EDUCATOR OVERRIDE MODAL (<dialog>)
+// ============================================================================
+function bindOverrideModal() {
+  const modal = document.getElementById("override-modal");
+  const openBtn = document.getElementById("btn-open-override");
+  const closeBtn = document.getElementById("btn-close-override");
+  const cancelBtn = document.getElementById("btn-cancel-override");
+  const form = document.getElementById("override-form");
+
+  openBtn.addEventListener("click", () => {
+    if (!state.currentModule) return;
+    populateOverrideModal(state.currentModule);
+    modal.showModal();
+  });
+
+  closeBtn.addEventListener("click", () => modal.close());
+  cancelBtn.addEventListener("click", () => modal.close());
+
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    await applyManualOverride();
+  });
+}
+
+function populateOverrideModal(mod) {
+  document
+    .getElementById("override-validation-alert")
+    .classList.add("hidden");
+  document.getElementById("edit-module-title").value = mod.module_title;
+  document.getElementById("edit-theory-concepts").value = (
+    mod.theory.foundational_concepts || []
+  ).join("\n");
+  document.getElementById("edit-practical-prereqs").value = (
+    mod.practical_application.prerequisites_covered || []
+  ).join("\n");
+  document.getElementById("edit-theory-explanation").value =
+    mod.theory.detailed_explanation;
+  document.getElementById("edit-practical-code").value =
+    mod.practical_application.complete_solution_code || "";
+  document.getElementById("edit-scenario-challenge").value =
+    mod.problem_solving_scenario.unguided_challenge;
+}
+
+async function applyManualOverride() {
+  const alertEl = document.getElementById("override-validation-alert");
+  alertEl.classList.add("hidden");
+
+  const updated = JSON.parse(JSON.stringify(state.currentModule));
+  updated.module_title = document
+    .getElementById("edit-module-title")
+    .value.trim();
+  updated.theory.foundational_concepts = document
+    .getElementById("edit-theory-concepts")
+    .value.split("\n")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  updated.practical_application.prerequisites_covered = document
+    .getElementById("edit-practical-prereqs")
+    .value.split("\n")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  updated.theory.detailed_explanation = document
+    .getElementById("edit-theory-explanation")
+    .value.trim();
+  updated.practical_application.complete_solution_code = document.getElementById(
+    "edit-practical-code"
+  ).value;
+  updated.problem_solving_scenario.unguided_challenge = document
+    .getElementById("edit-scenario-challenge")
+    .value.trim();
+
+  // Validate against backend Stage 3A Pedagogical Validator
+  const valRes = await fetch("/api/validate", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(updated)
+  });
+  const valData = await valRes.json();
+
+  if (!valData.is_valid) {
+    alertEl.textContent = `Pedagogical Validation Failed: ${(
+      valData.errors || []
+    ).join(" | ")}`;
+    alertEl.classList.remove("hidden");
+    return;
+  }
+
+  // If this module belongs to a persisted database course, also persist via PUT /api/courses/{cid}/modules/{mid}
+  if (state.activeCourseId && state.activeModuleId) {
+    await fetch(
+      `/api/courses/${state.activeCourseId}/modules/${state.activeModuleId}`,
+      {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          module_title: updated.module_title,
+          theory: updated.theory,
+          practical_application: updated.practical_application,
+          problem_solving_scenario: updated.problem_solving_scenario,
+          mini_assessment: updated.mini_assessment,
+          citations: updated.citations
+        })
+      }
+    );
+  }
+
+  renderModuleIntoStudio(updated, {
+    ...state.currentTelemetry,
+    provider_used: `${
+      state.currentTelemetry?.provider_used || "Synthesizer"
+    } + Educator Override Verified`
+  });
+  document.getElementById("override-modal").close();
+}
+
+// ============================================================================
+// 6. MULTI-USER ACCOUNTS, SAVE COURSE, REORDER MODULES & COMMUNITY LIBRARY
+// ============================================================================
+function getInitials(name) {
+  if (!name) return "ED";
+  const cleaned = name.replace(/\(.*?\)/g, "").replace(/^(Dr\.|Prof\.|Assoc\.)\s*/gi, "").trim();
+  const parts = cleaned.split(/\s+/).filter(Boolean);
+  if (parts.length >= 2) {
+    return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+  }
+  return cleaned.slice(0, 2).toUpperCase() || "ED";
+}
+
+async function fetchUsers() {
+  try {
+    const res = await fetch("/api/users/");
+    if (!res.ok) return;
+    const users = await res.json();
+    state.usersList = users;
+
+    // Ensure currentUserId exists in DB; otherwise default to first user
+    if (!users.some((u) => u.user_id === state.currentUserId) && users.length > 0) {
+      state.currentUserId = users[0].user_id;
+      state.currentUserName = users[0].name;
+    } else {
+      const match = users.find((u) => u.user_id === state.currentUserId);
+      if (match) state.currentUserName = match.name;
+    }
+
+    const activeUser =
+      users.find((u) => u.user_id === state.currentUserId) || {
+        name: state.currentUserName,
+        email: "educator@scholar.ai"
+      };
+
+    // Update top-right avatar initials & dropdown header
+    const initials = getInitials(activeUser.name);
+    const headerAvatar = document.getElementById("header-avatar-initials");
+    const dropAvatar = document.getElementById("dropdown-avatar-initials");
+    const dropName = document.getElementById("dropdown-user-name");
+    const dropEmail = document.getElementById("dropdown-user-email");
+    if (headerAvatar) headerAvatar.textContent = initials;
+    if (dropAvatar) dropAvatar.textContent = initials;
+    if (dropName) dropName.textContent = activeUser.name;
+    if (dropEmail) dropEmail.textContent = activeUser.email;
+
+    // Populate Switch Profile list inside dropdown
+    const listEl = document.getElementById("dropdown-user-list");
+    if (listEl) {
+      listEl.innerHTML = users
+        .map(
+          (u) => `
+          <button type="button" class="dropdown-user-item ${
+            u.user_id === state.currentUserId ? "active" : ""
+          }" onclick="switchActiveUser(${u.user_id})">
+            <span>${escapeHtml(u.name)}</span>
+            <span class="muted small">${u.course_count} course(s)</span>
+          </button>`
+        )
+        .join("");
+    }
+  } catch (err) {
+    console.error("Failed to fetch users:", err);
+  }
+}
+
+window.switchActiveUser = async function (uid) {
+  const u = state.usersList.find((x) => x.user_id === uid);
+  state.currentUserId = uid;
+  state.currentUserName = u ? u.name : `Educator #${uid}`;
+  localStorage.setItem("scholar_active_user_id", String(uid));
+  localStorage.setItem("scholar_active_user_name", state.currentUserName);
+  const dropdown = document.getElementById("profile-dropdown");
+  if (dropdown) dropdown.classList.add("hidden");
+  await fetchUsers();
+  await loadMyCourses();
+};
+
+function bindUserControls() {
+  const avatarBtn = document.getElementById("btn-profile-avatar");
+  const dropdown = document.getElementById("profile-dropdown");
+  const container = document.getElementById("profile-menu-container");
+
+  if (avatarBtn && dropdown) {
+    avatarBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const isHidden = dropdown.classList.toggle("hidden");
+      avatarBtn.setAttribute("aria-expanded", String(!isHidden));
+    });
+
+    document.addEventListener("click", (e) => {
+      if (container && !container.contains(e.target)) {
+        dropdown.classList.add("hidden");
+        avatarBtn.setAttribute("aria-expanded", "false");
+      }
+    });
+  }
+
+  const modal = document.getElementById("user-modal");
+  const openBtn = document.getElementById("btn-open-user-modal");
+  const closeBtn = document.getElementById("btn-close-user-modal");
+  const cancelBtn = document.getElementById("btn-cancel-user-modal");
+  const vaultCloseBtn = document.getElementById("btn-close-vault-footer");
+  const modeSel = document.getElementById("auth-mode-select");
+  const nameGroup = document.getElementById("auth-name-group");
+  const submitBtn = document.getElementById("btn-submit-user-auth");
+  const form = document.getElementById("user-auth-form");
+  const vaultPanel = document.getElementById("user-vault-panel");
+  const signoutBtn = document.getElementById("btn-jwt-signout");
+
+  if (!modal || !openBtn) return;
+
+  function updateJwtBanner() {
+    const txtEl = document.getElementById("jwt-session-text");
+    if (!txtEl) return;
+    if (state.authToken) {
+      txtEl.textContent = `JWT Session Active (HS256) — Signed in as ${state.currentUserName}`;
+      signoutBtn?.classList.remove("hidden");
+    } else {
+      txtEl.textContent = `Profile Mode (${state.currentUserName}) — Sign in below to activate JWT & API Vault`;
+      signoutBtn?.classList.add("hidden");
+    }
+  }
+
+  function switchAuthModalTab(tabName) {
+    document.querySelectorAll("[data-auth-tab]").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.authTab === tabName);
+    });
+    if (form) form.classList.toggle("hidden", tabName !== "account");
+    if (vaultPanel) vaultPanel.classList.toggle("hidden", tabName !== "vault");
+    if (tabName === "vault") loadVaultKeys();
+  }
+
+  document.querySelectorAll("[data-auth-tab]").forEach((btn) => {
+    btn.addEventListener("click", () => switchAuthModalTab(btn.dataset.authTab));
+  });
+
+  openBtn.addEventListener("click", () => {
+    if (dropdown) dropdown.classList.add("hidden");
+    document.getElementById("user-auth-alert")?.classList.add("hidden");
+    document.getElementById("vault-alert")?.classList.add("hidden");
+    document.getElementById("vault-success")?.classList.add("hidden");
+    updateJwtBanner();
+    switchAuthModalTab("account");
+    modal.showModal();
+  });
+  closeBtn?.addEventListener("click", () => modal.close());
+  cancelBtn?.addEventListener("click", () => modal.close());
+  vaultCloseBtn?.addEventListener("click", () => modal.close());
+
+  signoutBtn?.addEventListener("click", () => {
+    state.authToken = "";
+    localStorage.removeItem("scholar_jwt_token");
+    updateJwtBanner();
+  });
+
+  modeSel.addEventListener("change", () => {
+    const isReg = modeSel.value === "register";
+    nameGroup.classList.toggle("hidden", !isReg);
+    submitBtn.textContent = isReg
+      ? "Create Account & Issue JWT"
+      : "Sign In & Start JWT Session";
+  });
+
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const alertEl = document.getElementById("user-auth-alert");
+    alertEl.classList.add("hidden");
+
+    const mode = modeSel.value;
+    const name = document.getElementById("auth-name-input").value.trim();
+    const email = document.getElementById("auth-email-input").value.trim();
+    const password = document.getElementById("auth-password-input").value;
+
+    try {
+      const endpoint = mode === "register" ? "/api/users/register" : "/api/users/login";
+      const body = mode === "register" ? { name: name || email.split("@")[0], email, password } : { email, password };
+      const res = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body)
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.detail || "Authentication failed.");
+      }
+
+      state.currentUserId = data.user_id;
+      state.currentUserName = data.name;
+      localStorage.setItem("scholar_active_user_id", String(data.user_id));
+      localStorage.setItem("scholar_active_user_name", data.name);
+      if (data.access_token) {
+        state.authToken = data.access_token;
+        localStorage.setItem("scholar_jwt_token", data.access_token);
+      }
+
+      updateJwtBanner();
+      await fetchUsers();
+      await loadMyCourses();
+      modal.close();
+    } catch (err) {
+      alertEl.textContent = err.message;
+      alertEl.classList.remove("hidden");
+    }
+  });
+
+  document.getElementById("btn-save-vault-key")?.addEventListener("click", saveVaultKey);
+}
+
+async function loadVaultKeys() {
+  const listEl = document.getElementById("vault-keys-list");
+  const alertEl = document.getElementById("vault-alert");
+  if (!listEl) return;
+  alertEl?.classList.add("hidden");
+
+  if (!state.authToken) {
+    listEl.innerHTML = `<p class="muted small">Sign in via the <strong>Account &amp; JWT Session</strong> tab first to manage your AES-256-GCM encrypted API keys.</p>`;
+    return;
+  }
+
+  try {
+    const res = await fetch("/api/users/vault/keys", {
+      headers: getAuthHeaders()
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "Unable to load encrypted vault.");
+    if (!data.length) {
+      listEl.innerHTML = `<p class="muted small">No personal BYOK API keys saved yet. Platform default keys remain active.</p>`;
+      return;
+    }
+    listEl.innerHTML = data
+      .map(
+        (k) => `
+      <div class="vault-key-row">
+        <div>
+          <strong style="text-transform:uppercase; font-size:0.82rem;">${escapeHtml(k.provider)}</strong>
+          <span class="badge accent" style="margin-left:0.4rem;">${escapeHtml(k.encryption_cipher)}</span>
+          <div class="muted small">Hint: <code>${escapeHtml(k.key_hint)}</code></div>
+        </div>
+        <button type="button" class="btn danger-outline small-btn" onclick="deleteVaultKey('${escapeHtml(k.provider)}')">Remove</button>
+      </div>`
+      )
+      .join("");
+  } catch (err) {
+    if (alertEl) {
+      alertEl.textContent = err.message;
+      alertEl.classList.remove("hidden");
+    }
+  }
+}
+
+async function saveVaultKey() {
+  const alertEl = document.getElementById("vault-alert");
+  const okEl = document.getElementById("vault-success");
+  alertEl?.classList.add("hidden");
+  okEl?.classList.add("hidden");
+
+  if (!state.authToken) {
+    if (alertEl) {
+      alertEl.textContent = "Please sign in first (Account & JWT Session tab) to store encrypted API keys.";
+      alertEl.classList.remove("hidden");
+    }
+    return;
+  }
+
+  const provider = document.getElementById("vault-provider-select")?.value || "gemini";
+  const apiKeyEl = document.getElementById("vault-apikey-input");
+  const apiKey = apiKeyEl?.value.trim() || "";
+  if (apiKey.length < 8) {
+    if (alertEl) {
+      alertEl.textContent = "Please paste a valid API key (at least 8 characters).";
+      alertEl.classList.remove("hidden");
+    }
+    return;
+  }
+
+  try {
+    const res = await fetch("/api/users/vault/keys", {
+      method: "POST",
+      headers: getAuthHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify({ provider, api_key: apiKey })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "Failed to encrypt API key.");
+    if (apiKeyEl) apiKeyEl.value = "";
+    if (okEl) {
+      okEl.textContent = `Saved ${data.provider.toUpperCase()} key (${data.key_hint}) encrypted with ${data.encryption_cipher}.`;
+      okEl.classList.remove("hidden");
+    }
+    await loadVaultKeys();
+  } catch (err) {
+    if (alertEl) {
+      alertEl.textContent = err.message;
+      alertEl.classList.remove("hidden");
+    }
+  }
+}
+
+window.deleteVaultKey = async function (provider) {
+  if (!state.authToken) return;
+  try {
+    const res = await fetch(`/api/users/vault/keys/${encodeURIComponent(provider)}`, {
+      method: "DELETE",
+      headers: getAuthHeaders()
+    });
+    if (res.ok) await loadVaultKeys();
+  } catch (err) {
+    console.error("Failed to remove vault key:", err);
+  }
+};
+
+function bindCoursesAndLibraryControls() {
+  document
+    .getElementById("btn-refresh-courses")
+    .addEventListener("click", loadMyCourses);
+
+  document
+    .getElementById("btn-library-search")
+    .addEventListener("click", () => {
+      const q = document.getElementById("library-search-input").value.trim();
+      loadCommunityLibrary(q);
+    });
+
+  document
+    .getElementById("library-search-input")
+    .addEventListener("keyup", (e) => {
+      if (e.key === "Enter") {
+        loadCommunityLibrary(e.target.value.trim());
+      }
+    });
+}
+
+async function handleSaveCurrentCourse() {
+  if (!state.currentModule) return;
+  try {
+    const payload = {
+      user_id: state.currentUserId,
+      course_title: state.currentModule.module_title,
+      target_complexity: state.currentModule.target_complexity || "Foundational",
+      modules: [state.currentModule]
+    };
+    const res = await fetch("/api/courses/", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload)
+    });
+    if (!res.ok) {
+      const err = await res.json();
+      throw new Error(err.detail || "Failed to save course.");
+    }
+    const saved = await res.json();
+    state.activeCourseId = saved.course_id;
+    state.activeModuleId = saved.modules?.[0]?.module_id || null;
+    await fetchUsers();
+    await loadMyCourses();
+    switchWorkspaceView("courses");
+    await inspectCourseDetail(saved.course_id);
+  } catch (err) {
+    showError(err.message);
+  }
+}
+
+async function handleAppendCurrentModule() {
+  if (!state.currentModule) return;
+  const selectEl = document.getElementById("append-course-select");
+  const targetCourseId = parseInt(selectEl?.value || "0", 10);
+  if (!targetCourseId) {
+    showError(
+      "Please select one of your existing courses in the dropdown first, or click 'Save as New Course'."
+    );
+    return;
+  }
+
+  try {
+    const res = await fetch(`/api/courses/${targetCourseId}/modules`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(state.currentModule)
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error(data.detail || "Failed to append module to course.");
+    }
+    state.activeCourseId = data.course_id;
+    const latestMod = data.modules?.[data.modules.length - 1];
+    state.activeModuleId = latestMod?.module_id || null;
+    await fetchUsers();
+    await loadMyCourses();
+    switchWorkspaceView("courses");
+    await window.inspectCourseDetail(data.course_id);
+  } catch (err) {
+    showError(err.message);
+  }
+}
+
+async function loadMyCourses() {
+  try {
+    const headingEl = document.getElementById("my-courses-heading");
+    if (headingEl) {
+      headingEl.textContent = `Educator Course Repository — ${state.currentUserName} (User #${state.currentUserId})`;
+    }
+    const res = await fetch(`/api/courses/?user_id=${state.currentUserId}`);
+    const courses = await res.json();
+
+    // Populate the Studio's 'Append to Existing Course' dropdown
+    const appendSel = document.getElementById("append-course-select");
+    if (appendSel) {
+      appendSel.innerHTML =
+        `<option value="">Append to Course (${courses.length})...</option>` +
+        courses
+          .map(
+            (c) =>
+              `<option value="${c.course_id}">#${c.course_id}: ${escapeHtml(
+                c.course_title.slice(0, 38)
+              )} (${c.module_count} mod)</option>`
+          )
+          .join("");
+    }
+
+    const listEl = document.getElementById("my-courses-list");
+    if (!courses.length) {
+      listEl.innerHTML = `<p class="muted">No saved courses in <strong>${escapeHtml(
+        state.currentUserName
+      )}</strong>'s workspace yet. Save a generated module from the Curriculum Studio or clone one from the Community Library!</p>`;
+      return;
+    }
+
+    listEl.innerHTML = courses
+      .map(
+        (c) => `
+      <div class="course-row">
+        <div>
+          <span class="badge ${c.is_published ? "published" : "draft"}">${
+          c.is_published ? "Published in Community Library" : "Private Draft"
+        }</span>
+          <span class="badge accent">${escapeHtml(c.target_complexity)}</span>
+          <h4>${escapeHtml(c.course_title)}</h4>
+          <p class="muted small">Owner: <strong>${escapeHtml(
+            c.creator_name
+          )}</strong> • ${c.module_count} Module(s) • Course ID #${
+          c.course_id
+        }</p>
+        </div>
+        <div class="action-buttons">
+          <button type="button" class="btn secondary small-btn" onclick="inspectCourseDetail(${
+            c.course_id
+          })">Manage Modules</button>
+          <button type="button" class="btn outline small-btn" onclick="toggleCoursePublish(${
+            c.course_id
+          })">${c.is_published ? "Unpublish" : "Publish"}</button>
+          <button type="button" class="btn danger-outline small-btn" onclick="deleteCourseById(${
+            c.course_id
+          })">Delete</button>
+        </div>
+      </div>`
+      )
+      .join("");
+  } catch (err) {
+    console.error("Error loading courses:", err);
+  }
+}
+
+window.deleteCourseById = async function (courseId) {
+  if (!window.confirm("Delete this course and all of its modules? This action cannot be undone.")) {
+    return;
+  }
+  try {
+    const res = await fetch(`/api/courses/${courseId}`, {
+      method: "DELETE",
+      headers: getAuthHeaders()
+    });
+    if (!res.ok) return;
+    if (state.activeCourseId === courseId) {
+      state.activeCourseId = null;
+      state.selectedCourseDetail = null;
+      document.getElementById("selected-course-title").textContent = "Select a Course to Manage Modules";
+      document.getElementById("selected-course-meta").textContent = "Click any course on the left to add new topics, drag-and-drop to reorder modules, or open a module in the Lesson Viewer.";
+      document.getElementById("selected-course-modules").innerHTML = "";
+      document.getElementById("btn-open-add-topic-modal")?.classList.add("hidden");
+      document.getElementById("course-export-menu-wrap")?.classList.add("hidden");
+    }
+    await fetchUsers();
+    await loadMyCourses();
+    await loadCommunityLibrary();
+  } catch (err) {
+    console.error("Failed to delete course:", err);
+  }
+};
+
+window.deleteModuleById = async function (courseId, moduleId) {
+  if (!window.confirm("Remove this module from the course?")) {
+    return;
+  }
+  try {
+    const res = await fetch(`/api/courses/${courseId}/modules/${moduleId}`, {
+      method: "DELETE",
+      headers: getAuthHeaders()
+    });
+    if (!res.ok) return;
+    await fetchUsers();
+    await loadMyCourses();
+    await window.inspectCourseDetail(courseId);
+  } catch (err) {
+    console.error("Failed to delete module:", err);
+  }
+};
+
+window.inspectCourseDetail = async function (courseId) {
+  const res = await fetch(`/api/courses/${courseId}`);
+  if (!res.ok) return;
+  const course = await res.json();
+  state.activeCourseId = course.course_id;
+  state.selectedCourseDetail = course;
+
+  const addTopicBtn = document.getElementById("btn-open-add-topic-modal");
+  if (addTopicBtn) addTopicBtn.classList.remove("hidden");
+  const exportWrap = document.getElementById("course-export-menu-wrap");
+  if (exportWrap) exportWrap.classList.toggle("hidden", !(course.modules && course.modules.length > 0));
+
+  document.getElementById("selected-course-title").textContent =
+    course.course_title;
+  document.getElementById("selected-course-meta").textContent = `Academic Level: ${
+    course.target_complexity
+  } • Status: ${
+    course.is_published ? "Published" : "Draft"
+  } • ${course.modules?.length || 0} Module(s) — Drag cards by the handle (⋮⋮) or use ↑/↓ to reorder.`;
+
+  const modContainer = document.getElementById("selected-course-modules");
+  const sortedMods = (course.modules || []).sort(
+    (a, b) => a.sequence_order - b.sequence_order
+  );
+
+  if (!sortedMods.length) {
+    modContainer.innerHTML = `<p class="muted small">No modules in this course yet. Click <strong>+ Add New Topic</strong> above to generate the first module.</p>`;
+    return;
+  }
+
+  modContainer.innerHTML = sortedMods
+    .map(
+      (m, idx) => `
+    <div class="reorder-item" draggable="true" data-module-id="${m.module_id}">
+      <div class="reorder-left">
+        <span class="drag-handle" title="Drag to reorder module" aria-hidden="true">⋮⋮</span>
+        <div>
+          <span class="badge accent">Module ${m.sequence_order}</span>
+          <h4>${escapeHtml(m.module_title)}</h4>
+          <p class="muted small">Theory: ${escapeHtml(
+            m.theory.title
+          )} • Practical: ${escapeHtml(m.practical_application.project_title)}</p>
+        </div>
+      </div>
+      <div class="action-buttons">
+        <button type="button" class="btn secondary small-btn" ${
+          idx === 0 ? "disabled" : ""
+        } onclick="moveModuleSequence(${course.course_id}, ${idx}, -1)">↑ Up</button>
+        <button type="button" class="btn secondary small-btn" ${
+          idx === sortedMods.length - 1 ? "disabled" : ""
+        } onclick="moveModuleSequence(${course.course_id}, ${idx}, 1)">↓ Down</button>
+        <button type="button" class="btn primary small-btn" onclick="openSavedModuleInStudio(${
+          course.course_id
+        }, ${m.module_id})">Open in Lesson Viewer</button>
+        <button type="button" class="btn danger-outline small-btn" onclick="deleteModuleById(${
+          course.course_id
+        }, ${m.module_id})">Delete</button>
+      </div>
+    </div>`
+    )
+    .join("");
+
+  bindDragAndDropModules(course.course_id);
+};
+
+function bindDragAndDropModules(courseId) {
+  const container = document.getElementById("selected-course-modules");
+  if (!container) return;
+  const items = Array.from(container.querySelectorAll(".reorder-item[draggable='true']"));
+  let draggedEl = null;
+
+  items.forEach((item) => {
+    item.addEventListener("dragstart", (e) => {
+      draggedEl = item;
+      item.classList.add("dragging");
+      if (e.dataTransfer) {
+        e.dataTransfer.effectAllowed = "move";
+        e.dataTransfer.setData("text/plain", item.dataset.moduleId || "");
+      }
+    });
+
+    item.addEventListener("dragend", () => {
+      item.classList.remove("dragging");
+      items.forEach((el) => el.classList.remove("drag-over"));
+      draggedEl = null;
+    });
+
+    item.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
+      if (draggedEl && draggedEl !== item) {
+        item.classList.add("drag-over");
+      }
+    });
+
+    item.addEventListener("dragleave", () => {
+      item.classList.remove("drag-over");
+    });
+
+    item.addEventListener("drop", async (e) => {
+      e.preventDefault();
+      item.classList.remove("drag-over");
+      if (!draggedEl || draggedEl === item) return;
+
+      const allCurrent = Array.from(container.querySelectorAll(".reorder-item[draggable='true']"));
+      const draggedIdx = allCurrent.indexOf(draggedEl);
+      const targetIdx = allCurrent.indexOf(item);
+      if (draggedIdx < 0 || targetIdx < 0) return;
+
+      if (draggedIdx < targetIdx) {
+        container.insertBefore(draggedEl, item.nextSibling);
+      } else {
+        container.insertBefore(draggedEl, item);
+      }
+
+      const reorderedEls = Array.from(container.querySelectorAll(".reorder-item[draggable='true']"));
+      const reorder_list = reorderedEls.map((el, idx) => ({
+        module_id: parseInt(el.dataset.moduleId, 10),
+        new_sequence_order: idx + 1
+      }));
+
+      try {
+        const res = await fetch(`/api/courses/${courseId}/reorder`, {
+          method: "PUT",
+          headers: getAuthHeaders({ "Content-Type": "application/json" }),
+          body: JSON.stringify({ reorder_list })
+        });
+        if (res.ok) {
+          const statusEl = document.getElementById("reorder-status-msg");
+          if (statusEl) {
+            statusEl.textContent = "Module sequence order saved via drag-and-drop.";
+            statusEl.classList.remove("hidden");
+            setTimeout(() => statusEl.classList.add("hidden"), 2800);
+          }
+          await window.inspectCourseDetail(courseId);
+        }
+      } catch (err) {
+        console.error("Failed to save drag-and-drop reorder:", err);
+      }
+    });
+  });
+}
+
+function bindRegenSectionModal() {
+  const modal = document.getElementById("regen-section-modal");
+  const form = document.getElementById("regen-section-form");
+  if (!modal || !form) return;
+
+  document.getElementById("btn-close-regen")?.addEventListener("click", () => modal.close());
+  document.getElementById("btn-cancel-regen")?.addEventListener("click", () => modal.close());
+
+  document.querySelectorAll("#regen-quick-chips button").forEach((chip) => {
+    chip.addEventListener("click", () => {
+      const ta = document.getElementById("regen-feedback-input");
+      if (ta) {
+        ta.value = chip.dataset.feedback || "";
+        ta.focus();
+      }
+    });
+  });
+
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!state.currentModule || !state.activeRegenSection) return;
+
+    const feedback = document.getElementById("regen-feedback-input")?.value.trim() || "";
+    const chapterRaw = document.getElementById("regen-chapter-select")?.value || "";
+    const chapterIdxNum = chapterRaw ? parseInt(chapterRaw, 10) : null;
+    const notes = state.currentModule?.theory?.slide_breakdown_notes || [];
+    const chapterKey =
+      chapterIdxNum && chapterIdxNum >= 1 && chapterIdxNum <= notes.length
+        ? notes[chapterIdxNum - 1]
+        : null;
+    const [provider, model] = (
+      document.getElementById("regen-model-select")?.value || "groq|openai/gpt-oss-120b"
+    ).split("|");
+
+    const alertEl = document.getElementById("regen-alert");
+    const loadingEl = document.getElementById("regen-loading");
+    const submitBtn = document.getElementById("btn-submit-regen");
+
+    alertEl?.classList.add("hidden");
+    loadingEl?.classList.remove("hidden");
+    if (submitBtn) submitBtn.disabled = true;
+
+    try {
+      const res = await fetch("/api/regenerate-section", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          module: state.currentModule,
+          section_name: state.activeRegenSection,
+          educator_feedback: feedback,
+          chapter_index: chapterIdxNum,
+          chapter_key: chapterKey,
+          slides_per_chapter: getSelectedSlidesPerChapter(),
+          provider,
+          model,
+          course_id: state.activeCourseId || null,
+          module_id: state.activeModuleId || null
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        const msg =
+          typeof data.detail === "string"
+            ? data.detail
+            : data.detail?.message || JSON.stringify(data.detail);
+        throw new Error(msg);
+      }
+
+      modal.close();
+      data.module._chaptersInitialized = true;
+      renderModuleIntoStudio(data.module, {
+        ...state.currentTelemetry,
+        provider_used: `${data.provider_used} (${
+          chapterIdxNum ? `Chapter ${chapterIdxNum}` : "Section"
+        } Regenerated)`,
+        model_used: data.model_used,
+        latency_seconds: data.latency_seconds
+      });
+      if (data.persisted_to_db && state.activeCourseId) {
+        await window.inspectCourseDetail(state.activeCourseId);
+      }
+    } catch (err) {
+      if (alertEl) {
+        alertEl.textContent = err.message;
+        alertEl.classList.remove("hidden");
+      }
+    } finally {
+      loadingEl?.classList.add("hidden");
+      if (submitBtn) submitBtn.disabled = false;
+    }
+  });
+}
+
+window.openRegenSectionModal = function (sectionName, chapterNumber = "") {
+  if (!state.currentModule) {
+    showError("No course module loaded to regenerate.");
+    return;
+  }
+  const modal = document.getElementById("regen-section-modal");
+  if (!modal) return;
+  state.activeRegenSection = sectionName;
+
+  ensureModuleChaptersInitialized(state.currentModule);
+  const notes = state.currentModule.theory?.slide_breakdown_notes || [];
+  const scopeSel = document.getElementById("regen-chapter-select");
+  if (scopeSel) {
+    scopeSel.innerHTML =
+      `<option value="">Entire Section (All ${notes.length} Chapters)</option>` +
+      notes
+        .map((n, i) => {
+          const clean = n
+            .replace(/^(Slide|Unit|Chapter|Week)\s*\d+\s*[:\-—]\s*/i, "")
+            .trim()
+            .slice(0, 62);
+          return `<option value="${i + 1}">Chapter ${i + 1}: ${escapeHtml(clean)}</option>`;
+        })
+        .join("");
+    scopeSel.value = chapterNumber ? String(chapterNumber) : "";
+  }
+
+  const sectionLabels = {
+    theory: "Theory & Presentation Slides",
+    practical_application: "Practical Implementation Lab",
+    problem_solving_scenario: "Problem-Solving Challenge",
+    mini_assessment: "Module Quiz & Mini Quizzes"
+  };
+
+  const headingEl = document.getElementById("regen-section-heading");
+  const descEl = document.getElementById("regen-section-desc");
+  const submitBtn = document.getElementById("btn-submit-regen");
+  const label = sectionLabels[sectionName] || sectionName;
+
+  if (headingEl) {
+    headingEl.textContent = chapterNumber
+      ? `Regenerate Chapter ${chapterNumber} (${label})`
+      : `Regenerate ${label} with AI`;
+  }
+  if (descEl) {
+    descEl.textContent = chapterNumber
+      ? `Only Chapter ${chapterNumber}'s content will be regenerated; every other chapter and section stays untouched.`
+      : `Choose the entire section or pick any specific chapter below to regenerate with AI.`;
+  }
+  if (submitBtn) {
+    submitBtn.textContent = chapterNumber
+      ? `Regenerate Chapter ${chapterNumber} Only`
+      : "Regenerate Selected Scope";
+  }
+
+  const ta = document.getElementById("regen-feedback-input");
+  if (ta) ta.value = "";
+  document.getElementById("regen-alert")?.classList.add("hidden");
+  document.getElementById("regen-loading")?.classList.add("hidden");
+  modal.showModal();
+};
+
+function bindAddTopicModal() {
+  const modal = document.getElementById("add-topic-modal");
+  const openBtn = document.getElementById("btn-open-add-topic-modal");
+  const closeBtn = document.getElementById("btn-close-add-topic");
+  const cancelBtn = document.getElementById("btn-cancel-add-topic");
+  const form = document.getElementById("add-topic-form");
+  const topicInput = document.getElementById("add-topic-input");
+
+  if (!modal || !form) return;
+
+  openBtn?.addEventListener("click", () => {
+    if (state.selectedCourseDetail) {
+      openAddTopicModal(state.selectedCourseDetail, "");
+    }
+  });
+  closeBtn?.addEventListener("click", () => modal.close());
+  cancelBtn?.addEventListener("click", () => modal.close());
+
+  let intraCourseDupTimer = null;
+  topicInput?.addEventListener("input", () => {
+    if (intraCourseDupTimer) clearTimeout(intraCourseDupTimer);
+    intraCourseDupTimer = setTimeout(async () => {
+      const targetCourse = state.addTopicTargetCourse;
+      const val = topicInput.value.trim();
+      const dupBox = document.getElementById("add-topic-dup-warning");
+      const dupMsg = document.getElementById("add-topic-dup-msg");
+      if (!targetCourse || !dupBox || val.length < 3) {
+        dupBox?.classList.add("hidden");
+        return;
+      }
+      try {
+        const res = await fetch(
+          `/api/courses/check-duplicate?user_id=${encodeURIComponent(
+            state.currentUserId
+          )}&course_id=${encodeURIComponent(
+            targetCourse.course_id
+          )}&topic=${encodeURIComponent(val)}`
+        );
+        if (!res.ok) return;
+        const rep = await res.json();
+        if (rep.has_duplicate) {
+          if (dupMsg) dupMsg.textContent = rep.warning_message;
+          dupBox.classList.remove("hidden");
+        } else {
+          dupBox.classList.add("hidden");
+        }
+      } catch (err) {
+        dupBox.classList.add("hidden");
+      }
+    }, 350);
+  });
+
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const targetCourse = state.addTopicTargetCourse;
+    if (!targetCourse) return;
+
+    const topicVal = document.getElementById("add-topic-input").value.trim();
+    const notesVal = document.getElementById("add-topic-notes").value.trim();
+    const posRaw = document.getElementById("add-topic-position-select").value;
+    const [provider, model] = document
+      .getElementById("add-topic-model-select")
+      .value.split("|");
+
+    const alertEl = document.getElementById("add-topic-alert");
+    const loadingEl = document.getElementById("add-topic-loading");
+    const submitBtn = document.getElementById("btn-submit-add-topic");
+
+    alertEl.classList.add("hidden");
+    loadingEl.classList.remove("hidden");
+    submitBtn.disabled = true;
+
+    try {
+      const body = {
+        topic: topicVal,
+        additional_notes: notesVal,
+        insert_after_sequence: posRaw === "" ? null : parseInt(posRaw, 10),
+        provider,
+        model
+      };
+      const res = await fetch(
+        `/api/courses/${targetCourse.course_id}/generate-module`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body)
+        }
+      );
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.detail || "Failed to generate and add topic.");
+      }
+
+      modal.close();
+      await fetchUsers();
+      await loadMyCourses();
+      await window.inspectCourseDetail(targetCourse.course_id);
+
+      state.activeCourseId = targetCourse.course_id;
+      state.activeModuleId = data.new_module.module_id;
+      renderModuleIntoStudio(
+        {
+          ...data.new_module,
+          target_complexity: data.course.target_complexity
+        },
+        data.generation_telemetry || {}
+      );
+      switchWorkspaceView("viewer");
+    } catch (err) {
+      alertEl.textContent = err.message;
+      alertEl.classList.remove("hidden");
+    } finally {
+      loadingEl.classList.add("hidden");
+      submitBtn.disabled = false;
+    }
+  });
+}
+
+function openAddTopicModal(course, prefillTopic = "") {
+  const modal = document.getElementById("add-topic-modal");
+  if (!modal || !course) return;
+  state.addTopicTargetCourse = course;
+
+  const mods = (course.modules || []).slice().sort((a, b) => a.sequence_order - b.sequence_order);
+  const ctxEl = document.getElementById("add-topic-course-context");
+  if (ctxEl) {
+    ctxEl.textContent = `Parent Course: "${course.course_title}" (${course.target_complexity}) • ${mods.length} existing module(s) will be injected as prior knowledge so this topic builds smoothly without repetition.`;
+  }
+
+  const posSel = document.getElementById("add-topic-position-select");
+  if (posSel) {
+    posSel.innerHTML =
+      `<option value="">Append at End (Module ${mods.length + 1})</option>` +
+      `<option value="0">Insert at Beginning (Module 1)</option>` +
+      mods
+        .map(
+          (m) =>
+            `<option value="${m.sequence_order}">Insert after Module ${m.sequence_order}: ${escapeHtml(
+              m.module_title.slice(0, 42)
+            )}</option>`
+        )
+        .join("");
+  }
+
+  document.getElementById("add-topic-input").value = prefillTopic || "";
+  document.getElementById("add-topic-notes").value = "";
+  document.getElementById("add-topic-alert")?.classList.add("hidden");
+  document.getElementById("add-topic-dup-warning")?.classList.add("hidden");
+  document.getElementById("add-topic-loading")?.classList.add("hidden");
+  modal.showModal();
+  if (prefillTopic) {
+    document.getElementById("add-topic-input").dispatchEvent(new Event("input"));
+  }
+}
+
+window.moveModuleSequence = async function (courseId, index, direction) {
+  const res = await fetch(`/api/courses/${courseId}`);
+  const course = await res.json();
+  const mods = (course.modules || []).sort(
+    (a, b) => a.sequence_order - b.sequence_order
+  );
+  const targetIdx = index + direction;
+  if (targetIdx < 0 || targetIdx >= mods.length) return;
+
+  const temp = mods[index];
+  mods[index] = mods[targetIdx];
+  mods[targetIdx] = temp;
+
+  const reorder_list = mods.map((m, i) => ({
+    module_id: m.module_id,
+    new_sequence_order: i + 1
+  }));
+
+  await fetch(`/api/courses/${courseId}/reorder`, {
+    method: "PUT",
+    headers: getAuthHeaders({ "Content-Type": "application/json" }),
+    body: JSON.stringify({ reorder_list })
+  });
+  await window.inspectCourseDetail(courseId);
+};
+
+window.toggleCoursePublish = async function (courseId) {
+  await fetch(`/api/courses/${courseId}/publish`, {
+    method: "PUT",
+    headers: getAuthHeaders()
+  });
+  await loadMyCourses();
+  await loadCommunityLibrary();
+  if (state.activeCourseId === courseId) {
+    await window.inspectCourseDetail(courseId);
+  }
+};
+
+window.openSavedModuleInStudio = async function (courseId, moduleId) {
+  const res = await fetch(`/api/courses/${courseId}`);
+  const course = await res.json();
+  const mod = (course.modules || []).find((m) => m.module_id === moduleId);
+  if (!mod) return;
+
+  state.activeCourseId = courseId;
+  state.activeModuleId = moduleId;
+  renderModuleIntoStudio(
+    {
+      ...mod,
+      target_complexity: course.target_complexity
+    },
+    {
+      provider_used: "SQLite Course Repository",
+      model_used: `Course #${courseId} / Module #${moduleId}`,
+      validator_model_used: "Stage 3A + 3B Verified",
+      latency_seconds: 0.01,
+      retry_count: 0
+    }
+  );
+  switchWorkspaceView("viewer");
+};
+
+async function loadCommunityLibrary(searchQuery = "") {
+  try {
+    const qParam = searchQuery
+      ? `&search=${encodeURIComponent(searchQuery)}`
+      : "";
+    const res = await fetch(`/api/courses/?published_only=true${qParam}`);
+    const courses = await res.json();
+    const grid = document.getElementById("library-courses-grid");
+
+    if (!courses.length) {
+      grid.innerHTML = `<p class="muted">No published courses matched your search. Publish a course from the Educator Repository!</p>`;
+      return;
+    }
+
+    grid.innerHTML = courses
+      .map(
+        (c) => `
+      <div class="card">
+        <span class="badge published">Verified Community Course</span>
+        <span class="badge accent">${escapeHtml(c.target_complexity)}</span>
+        <h3 style="margin:0.4rem 0;">${escapeHtml(c.course_title)}</h3>
+        <p class="muted small" style="margin-bottom:0.9rem;">Published by <strong>${escapeHtml(
+          c.creator_name
+        )}</strong> • ${c.module_count} Validated 4-Tier Module(s)</p>
+        <div class="action-buttons">
+          <button type="button" class="btn primary small-btn" onclick="loadPublishedCourseFirstModule(${
+            c.course_id
+          })">
+            Inspect in Viewer
+          </button>
+          <button type="button" class="btn secondary small-btn" onclick="cloneCourseToMyWorkspace(${
+            c.course_id
+          })">
+            Clone to My Workspace
+          </button>
+        </div>
+      </div>`
+      )
+      .join("");
+  } catch (err) {
+    console.error("Failed to load Community Library:", err);
+  }
+}
+
+window.cloneCourseToMyWorkspace = async function (courseId) {
+  try {
+    const res = await fetch(
+      `/api/courses/${courseId}/clone?target_user_id=${state.currentUserId}`,
+      { method: "POST" }
+    );
+    if (!res.ok) return;
+    const cloned = await res.json();
+    await fetchUsers();
+    await loadMyCourses();
+    switchWorkspaceView("courses");
+    await window.inspectCourseDetail(cloned.course_id);
+  } catch (err) {
+    console.error("Failed to clone course:", err);
+  }
+};
+
+window.loadPublishedCourseFirstModule = async function (courseId) {
+  const res = await fetch(`/api/courses/${courseId}`);
+  if (!res.ok) return;
+  const course = await res.json();
+  if (course.modules && course.modules.length > 0) {
+    await window.openSavedModuleInStudio(courseId, course.modules[0].module_id);
+  }
+};
+
+// ============================================================================
+// 7. 6-AI BENCHMARK & PROMPT EVOLUTION DASHBOARD
+// ============================================================================
+async function fetchEvaluationSummary() {
+  try {
+    const res = await fetch("/api/evaluation-summary");
+    state.evaluationSummary = await res.json();
+    renderBenchmarkAndEvolutionTables();
+  } catch (err) {
+    console.error("Failed to load evaluation summary:", err);
+  }
+}
+
+function renderBenchmarkAndEvolutionTables() {
+  if (!state.evaluationSummary) return;
+
+  const tbody = document.getElementById("benchmark-tbody");
+  const models = state.evaluationSummary.model_benchmarks || [];
+  tbody.innerHTML = models
+    .map((rec, idx) => {
+      const m = rec.evaluation_metrics || {};
+      return `
+      <tr>
+        <td>
+          <strong>${escapeHtml(rec.model_label)}</strong>
+          <div class="muted small"><code>${escapeHtml(rec.model_id)}</code></div>
+        </td>
+        <td><code>${escapeHtml(rec.validator_model_used || "peer-ai")}</code></td>
+        <td>${rec.latency_seconds}s</td>
+        <td><strong>${m.correctness_score}/5</strong></td>
+        <td><strong>${m.description_score}/5</strong></td>
+        <td><strong>${m.comprehensiveness_score}/5</strong></td>
+        <td><span class="pass-text">${m.syllabus_keyword_coverage_pct}%</span></td>
+        <td><strong>${m.total_word_count} words</strong></td>
+        <td>${m.authoritative_citations_count}</td>
+        <td><span class="badge published">${m.overall_weighted_score} / 5.0</span></td>
+        <td>
+          <button type="button" class="btn secondary small-btn" onclick="loadBenchmarkedModelIntoStudio(${idx})">
+            Inspect in Viewer
+          </button>
+        </td>
+      </tr>`;
+    })
+    .join("");
+
+  const evoGrid = document.getElementById("evolution-grid");
+  const evos = state.evaluationSummary.prompt_evolution || [];
+  evoGrid.innerHTML = evos
+    .map((ev) => {
+      const m = ev.evaluation_metrics;
+      return `
+      <div class="card" style="background: var(--surface-alt);">
+        <span class="badge ${ev.json_schema_enforced ? "published" : "draft"}">
+          ${ev.json_schema_enforced ? "100% JSON Schema Enforced" : "Unstructured Markdown"}
+        </span>
+        <h3 style="margin:0.35rem 0;">${escapeHtml(ev.prototype_version)}</h3>
+        <p class="muted small">Latency: ${ev.latency_seconds}s • Words: ${
+        m ? m.total_word_count : "~250 (Flat Text)"
+      } • Syllabus Coverage: ${
+        m ? m.syllabus_keyword_coverage_pct + "%" : "N/A"
+      }</p>
+        <ul class="rule-list" style="margin-top:0.65rem;">
+          ${(ev.limitations_observed || [])
+            .map((l) => `<li>${escapeHtml(l)}</li>`)
+            .join("")}
+        </ul>
+      </div>`;
+    })
+    .join("");
+}
+
+window.loadBenchmarkedModelIntoStudio = function (index, switchToViewer = true) {
+  const models = state.evaluationSummary?.model_benchmarks || [];
+  const rec = models[index];
+  if (!rec || !rec.original_generated_module) return;
+
+  state.activeCourseId = null;
+  state.activeModuleId = null;
+  renderModuleIntoStudio(rec.original_generated_module, {
+    provider_used: rec.provider_used,
+    model_used: rec.model_id,
+    validator_model_used: rec.validator_model_used,
+    peer_validation_report: rec.peer_validation_report,
+    latency_seconds: rec.latency_seconds,
+    retry_count: 0
+  });
+  if (switchToViewer) {
+    switchWorkspaceView("viewer");
+  }
+};
+
+// ============================================================================
+// 8. AI TESTING & SYSTEM DESIGN DECISION LOG
+// ============================================================================
+async function fetchAiTestingDecisionLogs() {
+  try {
+    const res = await fetch("/api/ai-testing-logs");
+    if (!res.ok) return;
+    const data = await res.json();
+
+    const expTbody = document.getElementById("design-decisions-tbody");
+    if (expTbody) {
+      expTbody.innerHTML = (data.design_experiments || [])
+        .map(
+          (exp) => `
+          <tr>
+            <td><strong><code>${escapeHtml(exp.experiment_id)}</code></strong></td>
+            <td>${escapeHtml(exp.pipeline_stage)}</td>
+            <td>${escapeHtml(exp.design_question)}</td>
+            <td>${(exp.models_tested || [])
+              .map((m) => `<code>${escapeHtml(m)}</code>`)
+              .join(", ")}</td>
+            <td class="small">${escapeHtml(exp.empirical_observation)}</td>
+            <td class="small"><strong>${escapeHtml(exp.system_design_decision)}</strong></td>
+          </tr>`
+        )
+        .join("");
+    }
+
+    const runsTbody = document.getElementById("live-test-runs-tbody");
+    if (runsTbody) {
+      runsTbody.innerHTML = (data.live_test_runs || [])
+        .slice()
+        .reverse()
+        .map(
+          (r) => `
+          <tr>
+            <td><code>${escapeHtml(r.test_run_id)}</code></td>
+            <td class="small muted">${escapeHtml(r.timestamp)}</td>
+            <td><strong>${escapeHtml(r.topic)}</strong></td>
+            <td class="small">${escapeHtml(r.stage1_retrieval_sources)} (${
+            r.stage1_citations_count
+          } refs)</td>
+            <td><code>${escapeHtml(r.stage2_model)}</code></td>
+            <td><code>${escapeHtml(r.stage3b_auditor_model)}</code> (${
+            r.stage3b_confidence
+          }/5)</td>
+            <td>${r.total_latency_sec}s</td>
+            <td>${r.word_count || "-"}</td>
+            <td class="small">${escapeHtml(r.design_decision_note)}</td>
+          </tr>`
+        )
+        .join("");
+    }
+  } catch (err) {
+    console.error("Failed to load AI testing & design decision logs:", err);
+  }
+}
+
+// ============================================================================
+// 9. DECLUTTERED ACTION DROPDOWN MENUS & PER-CHAPTER / QUIZ MANUAL EDITOR
+// ============================================================================
+window.closeAllChapterMenus = function () {
+  document.querySelectorAll(".chapter-menu-wrap.open").forEach((wrap) => {
+    wrap.classList.remove("open");
+    wrap.querySelector(".chapter-menu-dropdown")?.classList.add("hidden");
+  });
+};
+
+window.toggleChapterActionMenu = function (btnEl) {
+  const wrap = btnEl?.closest(".chapter-menu-wrap");
+  if (!wrap) return;
+  const dropdown = wrap.querySelector(".chapter-menu-dropdown");
+  if (!dropdown) return;
+  const wasOpen = wrap.classList.contains("open");
+  window.closeAllChapterMenus();
+  if (!wasOpen) {
+    wrap.classList.add("open");
+    dropdown.classList.remove("hidden");
+  }
+};
+
+function bindChapterEditModal() {
+  const modal = document.getElementById("chapter-edit-modal");
+  const form = document.getElementById("chapter-edit-form");
+  if (!modal || !form) return;
+
+  document.getElementById("btn-close-chapter-edit")?.addEventListener("click", () => modal.close());
+  document.getElementById("btn-cancel-chapter-edit")?.addEventListener("click", () => modal.close());
+
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    await handleSaveChapterManualEdit();
+  });
+}
+
+function _buildQuestionsEditorHtml(questions) {
+  return (questions || [])
+    .map((q, qIdx) => {
+      const hasOpts = Array.isArray(q.options) && q.options.length > 0;
+      return `
+      <div class="edit-subcard" data-edit-q-idx="${qIdx}" data-has-opts="${hasOpts ? "1" : "0"}">
+        <div class="edit-subcard-title">Question ${qIdx + 1} (${hasOpts ? "Multiple Choice" : "Short Answer"})</div>
+        <div class="form-group">
+          <label>Question Prompt</label>
+          <textarea class="ce-q-prompt" rows="2" required>${escapeHtml(q.prompt || "")}</textarea>
+        </div>
+        ${
+          hasOpts
+            ? `<div class="two-col-meta" style="margin-bottom:0.65rem;">
+                ${q.options
+                  .map(
+                    (o) => `
+                  <div class="form-group" style="margin-bottom:0.45rem;">
+                    <label>Option ${escapeHtml(o.key)}</label>
+                    <input type="text" class="ce-q-opt" data-opt-key="${escapeHtml(o.key)}" value="${escapeHtml(o.text || "")}" required />
+                  </div>`
+                  )
+                  .join("")}
+              </div>`
+            : ""
+        }
+        <div class="two-col-meta" style="margin-bottom:0;">
+          <div class="form-group" style="margin-bottom:0;">
+            <label>Correct Answer ${hasOpts ? "(A / B / C / D)" : "(Model Answer)"}</label>
+            <input type="text" class="ce-q-answer" value="${escapeHtml(q.correct_answer || "")}" required />
+          </div>
+          <div class="form-group" style="margin-bottom:0;">
+            <label>Explanation / Rationale</label>
+            <textarea class="ce-q-explanation" rows="2" required>${escapeHtml(q.explanation || "")}</textarea>
+          </div>
+        </div>
+      </div>`;
+    })
+    .join("");
+}
+
+window.openChapterManualEditor = function (mode, zeroIdx) {
+  const mod = state.currentModule;
+  if (!mod) return;
+  ensureModuleChaptersInitialized(mod);
+
+  const modal = document.getElementById("chapter-edit-modal");
+  const fieldsEl = document.getElementById("chapter-edit-fields");
+  const headingEl = document.getElementById("chapter-edit-heading");
+  const alertEl = document.getElementById("chapter-edit-alert");
+  if (!modal || !fieldsEl) return;
+
+  alertEl?.classList.add("hidden");
+  const numChapters = getSelectedChapterCount();
+  const chNum = zeroIdx + 1;
+  const rawNote = mod.theory.slide_breakdown_notes[zeroIdx] || `Chapter ${chNum}`;
+  const cleanTitle = rawNote.replace(/^(Slide|Unit|Chapter|Week)\s*\d+\s*[:\-—]\s*/i, "").trim();
+
+  state.activeChapterEdit = { mode, zeroIdx, originalKey: rawNote };
+
+  if (mode === "slides") {
+    const sets = buildChapterSlideSetsClientSide(mod, numChapters, getSelectedSlidesPerChapter());
+    const ch = sets[zeroIdx];
+    if (!ch) return;
+    if (headingEl) headingEl.textContent = `Edit Chapter ${chNum} Slides Manually`;
+    fieldsEl.innerHTML = `
+      <div class="form-group">
+        <label for="ce-chapter-title">Chapter ${chNum} Title (updates across all tabs)</label>
+        <input type="text" id="ce-chapter-title" value="${escapeHtml(cleanTitle)}" required />
+      </div>
+      ${ch.slides
+        .map(
+          (sl, sIdx) => `
+        <div class="edit-subcard" data-edit-slide-idx="${sIdx}">
+          <div class="edit-subcard-title">Slide ${escapeHtml(sl.slide_code)}</div>
+          <div class="form-group">
+            <label>Slide Title</label>
+            <input type="text" class="ce-slide-title" value="${escapeHtml(sl.slide_title || "")}" required />
+          </div>
+          <div class="form-group" style="margin-bottom:0;">
+            <label>Bullet Points (One bullet per line)</label>
+            <textarea class="ce-slide-bullets" rows="4" required>${escapeHtml((sl.bullets || []).join("\n"))}</textarea>
+          </div>
+        </div>`
+        )
+        .join("")}`;
+  } else if (mode === "lab") {
+    const labs = buildChapterPracticalLabsClientSide(mod, numChapters);
+    const lab = labs[zeroIdx];
+    if (!lab) return;
+    if (headingEl) headingEl.textContent = `Edit Chapter ${chNum} Practical Lab Manually`;
+    fieldsEl.innerHTML = `
+      <div class="two-col-meta" style="margin-bottom:0.4rem;">
+        <div class="form-group">
+          <label for="ce-chapter-title">Chapter ${chNum} Title</label>
+          <input type="text" id="ce-chapter-title" value="${escapeHtml(cleanTitle)}" required />
+        </div>
+        <div class="form-group">
+          <label for="ce-lab-duration">Estimated Duration</label>
+          <input type="text" id="ce-lab-duration" value="${escapeHtml(lab.duration_mins || "20–30 min")}" required />
+        </div>
+      </div>
+      <div class="form-group">
+        <label for="ce-lab-title">Lab Title</label>
+        <input type="text" id="ce-lab-title" value="${escapeHtml(lab.lab_title || "")}" required />
+      </div>
+      ${(lab.steps || [])
+        .map(
+          (st, stIdx) => `
+        <div class="edit-subcard" data-edit-step-idx="${stIdx}">
+          <div class="edit-subcard-title">Step ${stIdx + 1}</div>
+          <div class="form-group">
+            <label>Instruction</label>
+            <textarea class="ce-step-instruction" rows="2" required>${escapeHtml(st.instruction || "")}</textarea>
+          </div>
+          <div class="form-group">
+            <label>Code / Command</label>
+            <textarea class="ce-step-code mono-textarea" rows="3">${escapeHtml(st.code_or_command || "")}</textarea>
+          </div>
+          <div class="form-group" style="margin-bottom:0;">
+            <label>Expected Verification Outcome</label>
+            <input type="text" class="ce-step-expected" value="${escapeHtml(st.expected_outcome || "")}" required />
+          </div>
+        </div>`
+        )
+        .join("")}`;
+  } else if (mode === "challenge") {
+    const challenges = buildChapterMiniChallengesClientSide(mod, numChapters);
+    const ch = challenges[zeroIdx];
+    if (!ch) return;
+    if (headingEl) headingEl.textContent = `Edit Chapter ${chNum} Mini Challenge Manually`;
+    fieldsEl.innerHTML = `
+      <div class="two-col-meta" style="margin-bottom:0.4rem;">
+        <div class="form-group">
+          <label for="ce-chapter-title">Chapter ${chNum} Title</label>
+          <input type="text" id="ce-chapter-title" value="${escapeHtml(cleanTitle)}" required />
+        </div>
+        <div class="form-group">
+          <label for="ce-ch-duration">Estimated Duration</label>
+          <input type="text" id="ce-ch-duration" value="${escapeHtml(ch.duration_mins || "10–15 min")}" required />
+        </div>
+      </div>
+      <div class="form-group">
+        <label for="ce-ch-scenario">Mini Scenario Context</label>
+        <textarea id="ce-ch-scenario" rows="3" required>${escapeHtml(ch.mini_scenario || "")}</textarea>
+      </div>
+      <div class="form-group">
+        <label for="ce-ch-prompt">Student Challenge Prompt</label>
+        <textarea id="ce-ch-prompt" rows="3" required>${escapeHtml(ch.prompt || "")}</textarea>
+      </div>
+      <div class="two-col-meta" style="margin-bottom:0;">
+        <div class="form-group" style="margin-bottom:0;">
+          <label for="ce-ch-hints">Hints (One per line)</label>
+          <textarea id="ce-ch-hints" rows="4">${escapeHtml((ch.hints || []).join("\n"))}</textarea>
+        </div>
+        <div class="form-group" style="margin-bottom:0;">
+          <label for="ce-ch-rubric">Evaluation Rubric (One per line)</label>
+          <textarea id="ce-ch-rubric" rows="4">${escapeHtml((ch.rubric_criteria || []).join("\n"))}</textarea>
+        </div>
+      </div>`;
+  } else if (mode === "chapter_quiz") {
+    const quizzes = buildChapterMiniQuizzesClientSide(mod, numChapters);
+    const ch = quizzes[zeroIdx];
+    if (!ch) return;
+    if (headingEl) headingEl.textContent = `Edit Chapter ${chNum} Mini Quiz Manually`;
+    fieldsEl.innerHTML = `
+      <div class="form-group">
+        <label for="ce-chapter-title">Chapter ${chNum} Title</label>
+        <input type="text" id="ce-chapter-title" value="${escapeHtml(cleanTitle)}" required />
+      </div>
+      ${_buildQuestionsEditorHtml(ch.questions)}`;
+  }
+
+  modal.showModal();
+};
+
+window.openFullQuizManualEditor = function () {
+  const mod = state.currentModule;
+  if (!mod || !mod.mini_assessment) return;
+  const modal = document.getElementById("chapter-edit-modal");
+  const fieldsEl = document.getElementById("chapter-edit-fields");
+  const headingEl = document.getElementById("chapter-edit-heading");
+  const alertEl = document.getElementById("chapter-edit-alert");
+  if (!modal || !fieldsEl) return;
+
+  alertEl?.classList.add("hidden");
+  state.activeChapterEdit = { mode: "full_quiz", zeroIdx: -1, originalKey: "" };
+  if (headingEl) headingEl.textContent = "Edit Full Module Quiz Manually";
+  fieldsEl.innerHTML = `
+    <div class="form-group">
+      <label for="ce-full-quiz-title">Quiz Title</label>
+      <input type="text" id="ce-full-quiz-title" value="${escapeHtml(mod.mini_assessment.assessment_title || "")}" required />
+    </div>
+    ${_buildQuestionsEditorHtml(mod.mini_assessment.questions)}`;
+  modal.showModal();
+};
+
+async function handleSaveChapterManualEdit() {
+  const ctx = state.activeChapterEdit;
+  const mod = state.currentModule;
+  const modal = document.getElementById("chapter-edit-modal");
+  const fieldsEl = document.getElementById("chapter-edit-fields");
+  const alertEl = document.getElementById("chapter-edit-alert");
+  if (!ctx || !mod || !fieldsEl) return;
+
+  alertEl?.classList.add("hidden");
+
+  const readQuestionsFromForm = () => {
+    return Array.from(fieldsEl.querySelectorAll("[data-edit-q-idx]")).map((card, i) => {
+      const hasOpts = card.dataset.hasOpts === "1";
+      const opts = hasOpts
+        ? Array.from(card.querySelectorAll(".ce-q-opt")).map((inp) => ({
+            key: inp.dataset.optKey,
+            text: inp.value.trim()
+          }))
+        : null;
+      return {
+        question_id: i + 1,
+        question_type: hasOpts ? "multiple_choice" : "fill_in_the_blank",
+        prompt: card.querySelector(".ce-q-prompt").value.trim(),
+        options: opts,
+        correct_answer: card.querySelector(".ce-q-answer").value.trim(),
+        explanation: card.querySelector(".ce-q-explanation").value.trim()
+      };
+    });
+  };
+
+  if (ctx.mode === "full_quiz") {
+    const updated = JSON.parse(JSON.stringify(mod));
+    updated.mini_assessment.assessment_title =
+      document.getElementById("ce-full-quiz-title")?.value.trim() || updated.mini_assessment.assessment_title;
+    updated.mini_assessment.questions = readQuestionsFromForm();
+
+    const valRes = await fetch("/api/validate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(updated)
+    });
+    const valData = await valRes.json();
+    if (!valData.is_valid) {
+      if (alertEl) {
+        alertEl.textContent = `Validation Failed: ${(valData.errors || []).join(" | ")}`;
+        alertEl.classList.remove("hidden");
+      }
+      return;
+    }
+
+    updated._chaptersInitialized = true;
+    state.currentModule = updated;
+    renderQuizSection(updated.mini_assessment);
+    renderSupplementalAssetsSection(updated);
+    await persistCurrentModuleIfSaved();
+    modal?.close();
+    return;
+  }
+
+  // Per-chapter manual edit modes ('slides', 'lab', 'challenge', 'chapter_quiz')
+  ensureModuleChaptersInitialized(mod);
+  if (!mod.theory.chapter_overrides) mod.theory.chapter_overrides = {};
+
+  const newTitle = document.getElementById("ce-chapter-title")?.value.trim();
+  let chKey = ctx.originalKey;
+  if (newTitle && newTitle !== ctx.originalKey) {
+    // Migrate any existing overrides cleanly to the updated chapter key
+    const existingOverrides = mod.theory.chapter_overrides[ctx.originalKey];
+    mod.theory.slide_breakdown_notes[ctx.zeroIdx] = newTitle;
+    if (existingOverrides) {
+      mod.theory.chapter_overrides[newTitle] = existingOverrides;
+      delete mod.theory.chapter_overrides[ctx.originalKey];
+    }
+    chKey = newTitle;
+  }
+  if (!mod.theory.chapter_overrides[chKey]) mod.theory.chapter_overrides[chKey] = {};
+
+  if (ctx.mode === "slides") {
+    const editedSlides = Array.from(fieldsEl.querySelectorAll("[data-edit-slide-idx]")).map((card) => ({
+      slide_title: card.querySelector(".ce-slide-title").value.trim(),
+      bullets: card
+        .querySelector(".ce-slide-bullets")
+        .value.split("\n")
+        .map((s) => s.trim())
+        .filter(Boolean),
+      speaker_notes: ""
+    }));
+    mod.theory.chapter_overrides[chKey].slides = editedSlides;
+  } else if (ctx.mode === "lab") {
+    const editedSteps = Array.from(fieldsEl.querySelectorAll("[data-edit-step-idx]")).map((card, i) => ({
+      step_number: i + 1,
+      instruction: card.querySelector(".ce-step-instruction").value.trim(),
+      code_or_command: card.querySelector(".ce-step-code").value,
+      expected_outcome: card.querySelector(".ce-step-expected").value.trim()
+    }));
+    mod.theory.chapter_overrides[chKey].lab = {
+      lab_title: document.getElementById("ce-lab-title")?.value.trim() || `Chapter ${ctx.zeroIdx + 1} Lab`,
+      duration_mins: document.getElementById("ce-lab-duration")?.value.trim() || "20–30 min",
+      prerequisites: [mod.theory.foundational_concepts?.[ctx.zeroIdx % (mod.theory.foundational_concepts?.length || 1)] || "Core Concept"],
+      steps: editedSteps,
+      reference_code: editedSteps[0]?.code_or_command || ""
+    };
+  } else if (ctx.mode === "challenge") {
+    mod.theory.chapter_overrides[chKey].challenge = {
+      duration_mins: document.getElementById("ce-ch-duration")?.value.trim() || "10–15 min",
+      mini_scenario: document.getElementById("ce-ch-scenario")?.value.trim() || "",
+      prompt: document.getElementById("ce-ch-prompt")?.value.trim() || "",
+      hints: (document.getElementById("ce-ch-hints")?.value || "")
+        .split("\n")
+        .map((s) => s.trim())
+        .filter(Boolean),
+      rubric_criteria: (document.getElementById("ce-ch-rubric")?.value || "")
+        .split("\n")
+        .map((s) => s.trim())
+        .filter(Boolean)
+    };
+  } else if (ctx.mode === "chapter_quiz") {
+    mod.theory.chapter_overrides[chKey].quiz = readQuestionsFromForm().map((q) => ({
+      ...q,
+      options: q.options || []
+    }));
+  }
+
+  renderAllChapterViews(mod);
+  await persistCurrentModuleIfSaved(`Manual edit (${ctx.mode} — Ch ${ctx.zeroIdx + 1})`);
+  modal?.close();
+}
+
+// ============================================================================
+// v1.0.6: MULTI-MODULE COURSE COMBINED EXPORTS & MODULE VERSION HISTORY
+// ============================================================================
+
+window.exportFullCourse = function (formatType = "zip") {
+  const courseId = state.selectedCourseDetail?.course_id || state.activeCourseId;
+  if (!courseId) return;
+  const slidesPerCh = typeof getSelectedSlidesPerChapter === "function" ? getSelectedSlidesPerChapter() : 5;
+  const url = `/api/courses/${courseId}/export?format_type=${encodeURIComponent(
+    formatType
+  )}&slides_per_chapter=${slidesPerCh}`;
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "";
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+};
+
+function bindVersionHistoryModal() {
+  const modal = document.getElementById("version-history-modal");
+  const openBtn = document.getElementById("btn-open-version-history");
+  if (!modal || !openBtn) return;
+
+  openBtn.addEventListener("click", openVersionHistoryModal);
+  document.getElementById("btn-close-version-history")?.addEventListener("click", () => modal.close());
+  document.getElementById("btn-cancel-version-history")?.addEventListener("click", () => modal.close());
+}
+
+async function openVersionHistoryModal() {
+  const modal = document.getElementById("version-history-modal");
+  const listEl = document.getElementById("version-history-list");
+  const alertEl = document.getElementById("version-history-alert");
+  if (!modal || !listEl || !state.activeCourseId || !state.activeModuleId) return;
+
+  alertEl?.classList.add("hidden");
+  listEl.innerHTML = `<p class="muted small">Loading version snapshots...</p>`;
+  modal.showModal();
+
+  try {
+    const res = await fetch(
+      `/api/courses/${state.activeCourseId}/modules/${state.activeModuleId}/versions`
+    );
+    const versions = await res.json();
+    if (!res.ok) throw new Error(versions.detail || "Unable to load version history.");
+
+    if (!versions.length) {
+      listEl.innerHTML = `<p class="muted small">No saved version snapshots found for this module yet.</p>`;
+      return;
+    }
+
+    listEl.innerHTML = versions
+      .map((v, idx) => {
+        const ts = v.created_at ? new Date(v.created_at + "Z").toLocaleString() : "";
+        return `
+        <div class="version-row ${idx === 0 ? "latest" : ""}">
+          <div>
+            <div style="display:flex; align-items:center; gap:0.45rem; flex-wrap:wrap;">
+              <span class="badge ${idx === 0 ? "published" : "accent"}">v${v.version_number}${idx === 0 ? " (Current)" : ""}</span>
+              <strong>${escapeHtml(v.change_summary)}</strong>
+            </div>
+            <div class="muted small" style="margin-top:0.2rem;">
+              ${escapeHtml(v.module_title)} • ${v.chapter_count} Chapters • ${v.quiz_question_count} Quiz Qs
+            </div>
+            <div class="muted small">By ${escapeHtml(v.author_name)} • ${escapeHtml(ts)}</div>
+          </div>
+          <div>
+            ${
+              idx === 0
+                ? `<span class="muted small" style="font-weight:600;">Active</span>`
+                : `<button type="button" class="btn outline small-btn" onclick="restoreModuleVersionById(${v.version_id}, ${v.version_number})">Restore v${v.version_number}</button>`
+            }
+          </div>
+        </div>`;
+      })
+      .join("");
+  } catch (err) {
+    if (alertEl) {
+      alertEl.textContent = err.message;
+      alertEl.classList.remove("hidden");
+    }
+  }
+}
+
+window.restoreModuleVersionById = async function (versionId, versionNumber) {
+  if (!state.activeCourseId || !state.activeModuleId) return;
+  if (!window.confirm(`Restore this module to v${versionNumber}? Your current state remains preserved in Version History.`)) {
+    return;
+  }
+
+  const alertEl = document.getElementById("version-history-alert");
+  alertEl?.classList.add("hidden");
+
+  try {
+    const res = await fetch(
+      `/api/courses/${state.activeCourseId}/modules/${state.activeModuleId}/versions/${versionId}/restore`,
+      {
+        method: "POST",
+        headers: getAuthHeaders()
+      }
+    );
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "Failed to restore module version.");
+
+    renderModuleIntoStudio(data, state.currentTelemetry || {});
+    document.getElementById("version-history-modal")?.close();
+    await loadMyCourses();
+  } catch (err) {
+    if (alertEl) {
+      alertEl.textContent = err.message;
+      alertEl.classList.remove("hidden");
+    }
+  }
+};

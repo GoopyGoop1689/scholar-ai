@@ -1,0 +1,15 @@
+{
+  "prototype_version": "v0.0 (Naive Unstructured Prompt)",
+  "description": "Standard passive prompt without JSON Schema enforcement or ACM/IEEE CS2023 course outline resources.",
+  "prompt_used": "Write a lesson plan on Introduction to Object-Oriented Programming (OOP) using Python, focusing on Classes, Objects, Encapsulation, Inheritance, and Polymorphism. Include theory, a practical exercise, a problem scenario, and a short quiz.",
+  "resources_injected": "None",
+  "json_schema_enforced": false,
+  "latency_seconds": 3.58,
+  "structural_defects_observed": [
+    "Outputs unstructured flat Markdown text instead of deterministic JSON.",
+    "Cannot be parsed into relational CourseModule database tables without regex failures.",
+    "Zero verifiable external citations or ACM/IEEE CS2023 learning outcome mappings.",
+    "No programmatic guarantee that practical exercises match theory prerequisites."
+  ],
+  "original_raw_output_excerpt": "# Lesson Plan: Introduction to Object-Oriented Programming (OOP) with Python\n\n**Target Audience:** Beginner to Intermediate Python Learners  \n**Duration:** 90 Minutes  \n**Prerequisites:** Basic knowledge of Python syntax (variables, loops, functions).\n\n---\n\n## 1. Learning Objectives\nBy the end of this lesson, students will be able to:\n*   Define Classes and Objects.\n*   Implement Encapsulation using access modifiers.\n*   Apply Inheritance to create hierarchical relationships.\n*   Demonstrate Polymorphism via method overriding.\n\n---\n\n## 2. Theory Overview (30 Minutes)\n\n### A. Classes & Objects\n*   **Class:** The \"blueprint\" or template (e.g., a drawing of a car).\n*   **Object:** An \"instance\" of the class (e.g., an actual physical car).\n*   **`__init__` method:** The constructor used to initialize object attributes.\n\n### B. The Four Pillars\n1.  **Encapsulation:** Restricting access to internal data using private attributes (`__variable`). This protects the \"state\" of an object.\n2.  **Inheritance:** Creating a new class from an existing class to reuse code (Child/Subclass inherits from Parent/Superclass).\n3.  **Polymorphism:** Allowing different classes to be treated as instances of "
+}

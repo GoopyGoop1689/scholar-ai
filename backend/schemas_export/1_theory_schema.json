@@ -1,0 +1,46 @@
+{
+  "properties": {
+    "title": {
+      "description": "Clear title for the theoretical concept",
+      "title": "Title",
+      "type": "string"
+    },
+    "foundational_concepts": {
+      "description": "List of primary concepts and principles introduced",
+      "items": {
+        "type": "string"
+      },
+      "title": "Foundational Concepts",
+      "type": "array"
+    },
+    "core_syntax_or_rules": {
+      "description": "Core mathematical formulas, rules, or syntax definitions",
+      "items": {
+        "type": "string"
+      },
+      "title": "Core Syntax Or Rules",
+      "type": "array"
+    },
+    "detailed_explanation": {
+      "description": "In-depth conceptual explanation in markdown",
+      "title": "Detailed Explanation",
+      "type": "string"
+    },
+    "slide_breakdown_notes": {
+      "description": "Slide bullet points or outline for presentation mode",
+      "items": {
+        "type": "string"
+      },
+      "title": "Slide Breakdown Notes",
+      "type": "array"
+    }
+  },
+  "required": [
+    "title",
+    "foundational_concepts",
+    "core_syntax_or_rules",
+    "detailed_explanation"
+  ],
+  "title": "TheorySection",
+  "type": "object"
+}

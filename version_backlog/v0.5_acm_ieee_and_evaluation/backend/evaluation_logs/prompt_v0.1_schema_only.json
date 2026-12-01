@@ -1,0 +1,184 @@
+{
+  "prototype_version": "v0.1 (JSON Schema Enforced, Un-Resourced Prompt)",
+  "description": "Enforces the 4-tier Pydantic JSON Schema, but does not inject the ACM/IEEE CS2023 Course Outline or authoritative citations into the prompt.",
+  "system_prompt_used": "You are an automated STEM curriculum generator. Output a single valid JSON object conforming strictly to this JSON Schema:\n{\"$defs\": {\"AssessmentQuestion\": {\"properties\": {\"question_id\": {\"description\": \"Question index (1-3)\", \"title\": \"Question Id\", \"type\": \"integer\"}, \"question_type\": {\"default\": \"multiple_choice\", \"description\": \"'multiple_choice' or 'fill_in_the_blank'\", \"title\": \"Question Type\", \"type\": \"string\"}, \"prompt\": {\"description\": \"Question text or code prompt\", \"title\": \"Prompt\", \"type\": \"string\"}, \"options\": {\"anyOf\": [{\"items\": {\"$ref\": \"#/$defs/QuizOption\"}, \"type\": \"array\"},... [JSON Schema Attached]",
+  "user_prompt_used": "Topic: Introduction to Object-Oriented Programming (OOP) using Python, focusing on Classes, Objects, Encapsulation, Inheritance, and Polymorphism\nComplexity: Foundational",
+  "resources_injected": "None (Topic string only)",
+  "json_schema_enforced": true,
+  "latency_seconds": 10.21,
+  "evaluation_metrics": {
+    "model_label": "Prototype v0.1 (Schema Only, No Course Outline)",
+    "provider": "Google Gemini Free Tier",
+    "model_id": "gemini-3.1-flash-lite-preview",
+    "latency_seconds": 10.21,
+    "correctness_score": 5.0,
+    "description_score": 4.6,
+    "comprehensiveness_score": 4.2,
+    "resource_grounding_score": 1.0,
+    "schema_compliance_score": 5.0,
+    "overall_weighted_score": 4.12,
+    "syllabus_keyword_coverage_pct": 100.0,
+    "covered_keywords": [
+      "class",
+      "object",
+      "__init__",
+      "self",
+      "attribute",
+      "method",
+      "encapsulation",
+      "inheritance",
+      "super",
+      "polymorphism"
+    ],
+    "missing_keywords": [],
+    "total_word_count": 371,
+    "theory_explanation_words": 71,
+    "concepts_count": 4,
+    "syntax_rules_count": 4,
+    "slides_count": 6,
+    "practical_steps_count": 2,
+    "quiz_questions_count": 3,
+    "authoritative_citations_count": 1,
+    "strengths_summary": "Rich theoretical explanations and detailed assessment rationales; 100% zero-shot JSON schema & prerequisite scaffolding compliance"
+  },
+  "limitations_observed": [
+    "Achieves 100% JSON format compliance, solving v0.0 syntax errors.",
+    "However, without the ACM/IEEE CS2023 course outline injected, syllabus keyword coverage and citation credibility are lower than v0.2."
+  ],
+  "original_parsed_output": {
+    "module_title": "Introduction to Object-Oriented Programming in Python",
+    "sequence_order": 1,
+    "target_complexity": "Foundational",
+    "theory": {
+      "title": "Core Principles of OOP",
+      "foundational_concepts": [
+        "Classes and Objects",
+        "Encapsulation",
+        "Inheritance",
+        "Polymorphism"
+      ],
+      "core_syntax_or_rules": [
+        "class ClassName: def __init__(self, ...):",
+        "self refers to the current instance",
+        "Inheritance syntax: class Child(Parent):",
+        "Encapsulation via naming convention: _protected or __private"
+      ],
+      "detailed_explanation": "Object-Oriented Programming (OOP) is a paradigm based on the concept of 'objects', which contain data (attributes) and code (methods). A class acts as a blueprint for creating objects. Encapsulation restricts direct access to data to prevent accidental modification. Inheritance allows a class to derive attributes and methods from another, promoting code reuse. Polymorphism enables objects of different classes to be treated as objects of a common superclass, typically through method overriding.",
+      "slide_breakdown_notes": [
+        "Introduction: What is OOP?",
+        "Defining Classes and Instantiating Objects",
+        "The role of the __init__ constructor",
+        "Encapsulation: Protecting internal state",
+        "Inheritance: Building hierarchies",
+        "Polymorphism: Flexibility in method execution"
+      ]
+    },
+    "practical_application": {
+      "project_title": "Building a Simple Library System",
+      "prerequisites_covered": [
+        "Classes",
+        "Inheritance",
+        "Encapsulation"
+      ],
+      "steps": [
+        {
+          "step_number": 1,
+          "instruction": "Define a base class 'Item' with a private attribute for title.",
+          "code_or_command": "class Item: def __init__(self, title): self.__title = title",
+          "expected_outcome": "A base class structure that hides the title attribute."
+        },
+        {
+          "step_number": 2,
+          "instruction": "Create a 'Book' class that inherits from 'Item'.",
+          "code_or_command": "class Book(Item): def __init__(self, title, author): super().__init__(title); self.author = author",
+          "expected_outcome": "A subclass that extends the functionality of the base class."
+        }
+      ],
+      "complete_solution_code": "class Item: def __init__(self, title): self.__title = title\nclass Book(Item): def __init__(self, title, author): super().__init__(title); self.author = author"
+    },
+    "problem_solving_scenario": {
+      "scenario_title": "E-commerce Product Catalog",
+      "background_context": "You are building a backend for an online store. You need to handle different product types (Electronics, Clothing) that share common attributes but have unique tax calculation methods.",
+      "unguided_challenge": "Design a system where a base 'Product' class handles shared data, while subclasses implement a 'calculate_tax' method differently based on the product category.",
+      "hints": [
+        "Use inheritance for the shared product attributes.",
+        "Use polymorphism to define 'calculate_tax' in each subclass."
+      ],
+      "evaluation_criteria": [
+        "Correct use of inheritance",
+        "Successful implementation of method overriding",
+        "Proper encapsulation of price data"
+      ]
+    },
+    "mini_assessment": {
+      "assessment_title": "OOP Fundamentals Quiz",
+      "questions": [
+        {
+          "question_id": 1,
+          "question_type": "multiple_choice",
+          "prompt": "What is the purpose of the __init__ method in Python?",
+          "options": [
+            {
+              "key": "A",
+              "text": "To destroy an object"
+            },
+            {
+              "key": "B",
+              "text": "To initialize a new object instance"
+            },
+            {
+              "key": "C",
+              "text": "To define a private variable"
+            },
+            {
+              "key": "D",
+              "text": "To inherit from a parent class"
+            }
+          ],
+          "correct_answer": "B",
+          "explanation": "The __init__ method is the constructor in Python, used to set initial values for object attributes."
+        },
+        {
+          "question_id": 2,
+          "question_type": "multiple_choice",
+          "prompt": "Which OOP principle allows a subclass to use methods from a parent class?",
+          "options": [
+            {
+              "key": "A",
+              "text": "Encapsulation"
+            },
+            {
+              "key": "B",
+              "text": "Polymorphism"
+            },
+            {
+              "key": "C",
+              "text": "Inheritance"
+            },
+            {
+              "key": "D",
+              "text": "Abstraction"
+            }
+          ],
+          "correct_answer": "C",
+          "explanation": "Inheritance allows a class to derive properties and behaviors from a parent class."
+        },
+        {
+          "question_id": 3,
+          "question_type": "fill_in_the_blank",
+          "prompt": "In Python, the ________ keyword is used to refer to the current instance of the class.",
+          "options": null,
+          "correct_answer": "self",
+          "explanation": "The 'self' parameter is a reference to the current instance of the class and is used to access variables that belong to the class."
+        }
+      ]
+    },
+    "citations": [
+      {
+        "title": "Python Documentation: Classes",
+        "url": null,
+        "snippet": "Classes provide a means of bundling data and functionality together."
+      }
+    ]
+  }
+}

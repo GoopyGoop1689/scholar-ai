@@ -1,0 +1,122 @@
+import time
+import logging
+from typing import Optional
+from app.schemas.curriculum import (
+    GenerationRequest, GenerationResult, CourseModuleSchema, PeerValidationReport
+)
+from app.services.retrieval import RetrievalService
+from app.services.synthesizer import SynthesizerService
+from app.services.validator import PedagogicalValidator
+
+logger = logging.getLogger(__name__)
+
+
+class CourseGenerationPipeline:
+    """
+    Orchestrates the Multi-AI Algorithmic Pipeline:
+      - Stage 1: ACM/IEEE CS2023 + Perplexity Domain Retrieval & Citation Grounding
+      - Stage 2: Schema-Enforced 4-Tier Synthesis (with Automatic Free-Model Failover Chain)
+      - Stage 3A: Deterministic Pydantic Schema & Prerequisite Parser (Faisal et al., 2026)
+      - Stage 3B: Cross-Model AI Pedagogical Auditor (Olaniyan et al., 2025) using a DISTINCT
+        AI model to cross-check semantic prerequisite consistency, factual/quiz accuracy, and
+        Bloom's Revised Taxonomy progression -> Self-Correcting Retry Loop.
+    """
+    def __init__(self, max_retries: int = 3):
+        self.retrieval_service = RetrievalService()
+        self.synthesizer_service = SynthesizerService()
+        self.validator = PedagogicalValidator()
+        self.max_retries = max_retries
+
+    async def execute(self, request: GenerationRequest) -> GenerationResult:
+        start_time = time.time()
+
+        # Stage 1: Ingestion & Retrieval
+        combined_notes = request.additional_notes or ""
+        if request.uploaded_text:
+            combined_notes += f"\n[Uploaded Material Context]:\n{request.uploaded_text}"
+
+        retrieval_res = await self.retrieval_service.retrieve_domain_context(
+            topic=request.topic,
+            notes=combined_notes
+        )
+        domain_context = retrieval_res["raw_context"]
+        citations = retrieval_res["citations"]
+        retrieval_source_used = retrieval_res.get("retrieval_source_used", "ACM/IEEE CS2023")
+        external_resources_found = retrieval_res.get("external_resources_found", 0)
+
+        # Stage 2 & 3: Generation, Cross-Model Peer Validation & Self-Correcting Loop
+        retry_count = 0
+        last_errors = []
+        module: Optional[CourseModuleSchema] = None
+        peer_report: Optional[PeerValidationReport] = None
+        feedback_prompt: Optional[str] = None
+
+        while retry_count < self.max_retries:
+            try:
+                module = await self.synthesizer_service.generate_course_module(
+                    topic=request.topic,
+                    target_complexity=request.target_complexity,
+                    retrieved_context=domain_context,
+                    citations=citations,
+                    correction_feedback=feedback_prompt,
+                    provider_override=request.provider,
+                    model_override=request.model
+                )
+
+                # Stage 3A (Deterministic Parser) + Stage 3B (Cross-Model AI Peer Auditor)
+                is_valid, validation_errors, peer_report = await self.validator.cross_validate_with_peer_ai(
+                    module=module,
+                    synthesizer_model=self.synthesizer_service.last_model_used
+                )
+
+                if is_valid:
+                    elapsed = time.time() - start_time
+                    val_msgs = [
+                        f"Stage 1 (Resource Discovery): {retrieval_source_used} ({external_resources_found} new external references discovered).",
+                        f"Stage 3A (Deterministic Parser): Passed 100% JSON schema & prerequisite rules.",
+                        f"Stage 3B (Cross-Model Peer AI Auditor [{peer_report.auditor_model}]): "
+                        f"Verified prerequisite consistency, factual/quiz accuracy, and Bloom's Taxonomy "
+                        f"(Confidence: {peer_report.confidence_score}/5.0)."
+                    ]
+                    if peer_report.critique_notes:
+                        val_msgs.extend(peer_report.critique_notes)
+
+                    return GenerationResult(
+                        success=True,
+                        module=module,
+                        validation_passed=True,
+                        validation_messages=val_msgs,
+                        retry_count=retry_count,
+                        latency_seconds=round(elapsed, 2),
+                        provider_used=self.synthesizer_service.last_provider_used,
+                        model_used=self.synthesizer_service.last_model_used,
+                        validator_model_used=peer_report.auditor_model,
+                        peer_validation_report=peer_report,
+                        retrieval_source_used=retrieval_source_used,
+                        external_resources_found=external_resources_found
+                    )
+
+                # Feedback to Primary Synthesizer AI for self-correction
+                last_errors = validation_errors
+                feedback_prompt = "\n".join(f"- {err}" for err in validation_errors)
+                logger.warning(f"Generation attempt {retry_count + 1} failed validation: {last_errors}")
+                retry_count += 1
+
+            except Exception as e:
+                logger.error(f"Pipeline error during generation step: {e}")
+                last_errors.append(str(e))
+                retry_count += 1
+
+        elapsed = time.time() - start_time
+        return GenerationResult(
+            success=False,
+            module=module,
+            validation_passed=False,
+            validation_messages=last_errors,
+            retry_count=retry_count,
+            latency_seconds=round(elapsed, 2),
+            provider_used=self.synthesizer_service.last_provider_used,
+            model_used=self.synthesizer_service.last_model_used,
+            validator_model_used=peer_report.auditor_model if peer_report else "none",
+            peer_validation_report=peer_report
+        )

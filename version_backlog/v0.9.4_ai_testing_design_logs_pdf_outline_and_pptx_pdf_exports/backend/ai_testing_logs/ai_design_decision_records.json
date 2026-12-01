@@ -1,0 +1,215 @@
+{
+  "project": "Scholar.AI",
+  "log_type": "AI Testing & System Design Decision Log",
+  "design_experiments": [
+    {
+      "experiment_id": "EXP-01",
+      "date": "2026-11-08",
+      "pipeline_stage": "Stage 2 \u2014 Output Structural Enforcement",
+      "design_question": "Should curriculum synthesis rely on free-form Markdown prompting (Prompt v0.0) or strict Pydantic JSON Schema enforcement (Prompt v0.1/v0.2)?",
+      "models_tested": [
+        "gemini-3-flash-preview"
+      ],
+      "empirical_observation": "Prompt v0.0 (unstructured text) completed in 13.73s (~250 words) but produced 0% machine-parseable fields, omitted quiz answer rationales, and had no programmatic prerequisite verification. Adding JSON Schema enforcement (Prompt v0.1/v0.2) achieved 100% deterministic parsing and 914 words of structured depth.",
+      "system_design_decision": "ADOPTED: Enforce strict Pydantic v2 CourseModuleSchema (responseMimeType: application/json) at Stage 2 and reject any unstructured output at Stage 3A.",
+      "status": "Implemented in Core Architecture"
+    },
+    {
+      "experiment_id": "EXP-02",
+      "date": "2026-11-08",
+      "pipeline_stage": "Stage 1 \u2014 Syllabus & Curriculum Grounding",
+      "design_question": "Does schema-only prompting (Prompt v0.1) cover university syllabus learning outcomes without authoritative curriculum injection?",
+      "models_tested": [
+        "gemini-3-flash-preview",
+        "gemini-3.1-flash-lite-preview"
+      ],
+      "empirical_observation": "Prompt v0.1 achieved only 63.6% syllabus keyword coverage (missed super() chaining and polymorphism dispatch) and produced 0 verifiable academic citations. Injecting ACM/IEEE CS2023 Knowledge Units (Prompt v0.2) raised syllabus coverage from 63.6% to 100.0% and overall rubric score from 3.95/5.0 to 5.00/5.0.",
+      "system_design_decision": "ADOPTED: Mandate Stage 1 ACM/IEEE CS2023 5-unit outline and learning outcome injection prior to Stage 2 synthesis, with dynamic topic classification across CS2023-AI, DM, SEC, NC, SPD, SE, and SDF.",
+      "status": "Implemented in Stage 1"
+    },
+    {
+      "experiment_id": "EXP-03",
+      "date": "2026-11-08",
+      "pipeline_stage": "Stage 2 \u2014 Open-Weight MoE Reasoning Budget",
+      "design_question": "Why did Google Gemma 4 26B MoE (gemma-4-26b-a4b-it) time out (>90s) during initial 4-tier JSON synthesis?",
+      "models_tested": [
+        "gemma-4-26b-a4b-it"
+      ],
+      "empirical_observation": "Without thinkingConfig constraints, Gemma 4 26B spent >80s generating internal reasoning tokens before emitting JSON, triggering HTTP ReadTimeout at 90s. Setting thinkingConfig: {thinkingLevel: 'MINIMAL'} reduced latency to 58.51s (and 1.4s on short tasks) while maintaining a 5.0/5.0 rubric score.",
+      "system_design_decision": "ADOPTED: Automatically inject generationConfig.thinkingConfig = {'thinkingLevel': 'MINIMAL'} whenever dispatching requests to Gemma 4 models in SynthesizerService.",
+      "status": "Implemented in Stage 2"
+    },
+    {
+      "experiment_id": "EXP-04",
+      "date": "2026-11-09",
+      "pipeline_stage": "Stage 2 \u2014 Token Truncation on Groq LPU Models",
+      "design_question": "Why did OpenAI GPT-OSS 120B and Alibaba Qwen 3.8 27B initially fail Pydantic validation on Tier 3 and Tier 4?",
+      "models_tested": [
+        "openai/gpt-oss-120b",
+        "qwen/qwen3.8-27b"
+      ],
+      "empirical_observation": "Groq's default max_tokens (1,024) truncated the JSON payload immediately after Tier 2 (practical_application), cutting off problem_solving_scenario and mini_assessment. Increasing max_tokens to 8,192 and stripping <think> blocks yielded 100% schema completion in 15.40s (OpenAI 120B, 1,000 words) and 12.27s (Qwen 3.8 27B, 1,184 words).",
+      "system_design_decision": "ADOPTED: Set explicit max_tokens: 8192 on all OpenAI-compatible gateways and strip <think>...</think> blocks before JSON deserialization.",
+      "status": "Implemented in Stage 2"
+    },
+    {
+      "experiment_id": "EXP-05",
+      "date": "2026-11-09",
+      "pipeline_stage": "Stage 2 \u2014 550B Ultra-Large Model JSON Syntax Auto-Repair",
+      "design_question": "How to prevent NVIDIA Nemotron 3 Ultra 550B (OpenRouter) from failing with JSONDecodeError (Expecting ',' delimiter at char 31889)?",
+      "models_tested": [
+        "nvidia/nemotron-3-ultra-550b-a55b:free"
+      ],
+      "empirical_observation": "At ~31,889 characters (~8,000 tokens), the 550B model occasionally emitted unescaped newlines inside multi-line Python code strings or omitted a comma delimiter between long JSON properties. Furthermore, its 169.70s latency is too slow for interactive default use despite producing 2,338 words.",
+      "system_design_decision": "ADOPTED: (1) Built 5-step parser-guided _repair_and_parse_json() in SynthesizerService to auto-repair unescaped newlines, missing commas, unescaped quotes, and token-limit truncations; (2) Set OpenAI GPT-OSS 120B (~15.4s) and Gemini 3 Flash (~20s) as default interactive engines while keeping NVIDIA 550B for maximum-depth offline generation.",
+      "status": "Implemented in Stage 2"
+    },
+    {
+      "experiment_id": "EXP-06",
+      "date": "2026-11-09",
+      "pipeline_stage": "Stage 3 \u2014 Cross-Company Peer AI Validation",
+      "design_question": "Can a single AI model reliably audit its own pedagogical prerequisite graph and quiz accuracy?",
+      "models_tested": [
+        "gemini-3-flash-preview",
+        "gemini-3.1-flash-lite-preview",
+        "openai/gpt-oss-120b",
+        "qwen/qwen3.8-27b",
+        "nvidia/nemotron-3-ultra-550b-a55b:free"
+      ],
+      "empirical_observation": "Same-model self-evaluation exhibits self-preference bias (overlooking subtle prerequisite leaps). Pairing Google synthesizers with an OpenAI auditor (openai/gpt-oss-120b via Groq) and pairing OpenAI/NVIDIA/Alibaba synthesizers with a Google auditor (gemini-3.1-flash-lite-preview) eliminated single-vendor blind spots with only ~1.8s audit overhead.",
+      "system_design_decision": "ADOPTED: Hybrid Two-Stage Validation \u2014 Stage 3A Deterministic Pydantic/Prerequisite Parser + Stage 3B Cross-Company Peer AI Auditor feeding a 3-attempt Self-Correcting Retry Loop.",
+      "status": "Implemented in Stage 3A & 3B"
+    },
+    {
+      "experiment_id": "EXP-07",
+      "date": "2026-11-10",
+      "pipeline_stage": "Stage 1 \u2014 Academic Literature & Citation Reliability",
+      "design_question": "How to retrieve real peer-reviewed study papers and journals without paid Perplexity keys or unreliable Wikipedia articles?",
+      "models_tested": [
+        "OpenAlex API",
+        "CrossRef DOI API",
+        "openai/gpt-oss-120b",
+        "qwen/qwen3.8-27b"
+      ],
+      "empirical_observation": "Pure LLM citation generation risks fabricated URLs, while Wikipedia is unsuitable for university-level STEM citations. Querying OpenAlex (250M+ peer-reviewed works with inverted-index abstracts and citation counts) + CrossRef DOIs concurrently retrieved 5\u20137 real peer-reviewed journal papers in ~2.5s, which the Stage 1 NotebookLM-Style AI then synthesized into a grounded brief.",
+      "system_design_decision": "ADOPTED: Removed Wikipedia completely; grounded Stage 1 in OpenAlex Peer-Reviewed Journals + CrossRef Academic DOIs + NotebookLM-Style Source-Grounded Literature Synthesis AI.",
+      "status": "Implemented in Stage 1"
+    }
+  ],
+  "live_test_runs": [
+    {
+      "test_run_id": "TEST-BENCH-01",
+      "timestamp": "2026-11-09T15:00:00",
+      "topic": "CS2023-SDF-OOP: Python Object-Oriented Programming",
+      "complexity": "Foundational",
+      "stage1_retrieval_sources": "ACM/IEEE CS2023 + OpenAlex Journals + CrossRef DOIs",
+      "stage1_citations_count": 7,
+      "stage2_provider": "Google Gemini Free Tier",
+      "stage2_model": "gemini-3-flash-preview",
+      "json_repair_applied": false,
+      "stage3a_schema_passed": true,
+      "stage3b_auditor_model": "openai/gpt-oss-120b",
+      "stage3b_confidence": 5.0,
+      "retry_count": 0,
+      "total_latency_sec": 23.39,
+      "word_count": 914,
+      "rubric_score": 5.0,
+      "design_decision_note": "Baseline Primary Google Synthesizer -> Passed Cross-Company Audit by OpenAI 120B; selected as default Google engine."
+    },
+    {
+      "test_run_id": "TEST-BENCH-02",
+      "timestamp": "2026-11-09T15:00:00",
+      "topic": "CS2023-SDF-OOP: Python Object-Oriented Programming",
+      "complexity": "Foundational",
+      "stage1_retrieval_sources": "ACM/IEEE CS2023 + OpenAlex Journals + CrossRef DOIs",
+      "stage1_citations_count": 8,
+      "stage2_provider": "Groq Cloud Free Tier",
+      "stage2_model": "openai/gpt-oss-120b",
+      "json_repair_applied": false,
+      "stage3a_schema_passed": true,
+      "stage3b_auditor_model": "gemini-3.1-flash-lite-preview",
+      "stage3b_confidence": 5.0,
+      "retry_count": 0,
+      "total_latency_sec": 15.4,
+      "word_count": 1000,
+      "rubric_score": 5.0,
+      "design_decision_note": "Groq LPU OpenAI 120B Synthesizer (max_tokens=8192 fix applied) -> 15.40s, 1000 words, 5.0/5.0; selected as primary fast default."
+    },
+    {
+      "test_run_id": "TEST-BENCH-03",
+      "timestamp": "2026-11-09T15:00:00",
+      "topic": "CS2023-SDF-OOP: Python Object-Oriented Programming",
+      "complexity": "Foundational",
+      "stage1_retrieval_sources": "ACM/IEEE CS2023 + OpenAlex Journals + CrossRef DOIs",
+      "stage1_citations_count": 8,
+      "stage2_provider": "OpenRouter Free Tier",
+      "stage2_model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "json_repair_applied": false,
+      "stage3a_schema_passed": true,
+      "stage3b_auditor_model": "gemini-3.1-flash-lite-preview",
+      "stage3b_confidence": 5.0,
+      "retry_count": 0,
+      "total_latency_sec": 169.7,
+      "word_count": 2338,
+      "rubric_score": 5.0,
+      "design_decision_note": "OpenRouter NVIDIA 550B Ultra -> Highest word depth (2,338 words, 5.0/5.0) but 169.70s latency; designated for deep offline synthesis."
+    },
+    {
+      "test_run_id": "TEST-BENCH-04",
+      "timestamp": "2026-11-09T15:00:00",
+      "topic": "CS2023-SDF-OOP: Python Object-Oriented Programming",
+      "complexity": "Foundational",
+      "stage1_retrieval_sources": "ACM/IEEE CS2023 + OpenAlex Journals + CrossRef DOIs",
+      "stage1_citations_count": 8,
+      "stage2_provider": "Groq Cloud Free Tier",
+      "stage2_model": "qwen/qwen3.8-27b",
+      "json_repair_applied": false,
+      "stage3a_schema_passed": true,
+      "stage3b_auditor_model": "gemini-3.1-flash-lite-preview",
+      "stage3b_confidence": 5.0,
+      "retry_count": 0,
+      "total_latency_sec": 12.27,
+      "word_count": 1184,
+      "rubric_score": 5.0,
+      "design_decision_note": "Groq LPU Alibaba Qwen 3.8 27B -> Fastest 1,100+ word synthesis (12.27s, 5.0/5.0); designated as primary high-speed failover."
+    },
+    {
+      "test_run_id": "TEST-BENCH-05",
+      "timestamp": "2026-11-09T15:00:00",
+      "topic": "CS2023-SDF-OOP: Python Object-Oriented Programming",
+      "complexity": "Foundational",
+      "stage1_retrieval_sources": "ACM/IEEE CS2023 + OpenAlex Journals + CrossRef DOIs",
+      "stage1_citations_count": 7,
+      "stage2_provider": "Google Gemini Free Tier",
+      "stage2_model": "gemini-3.1-flash-lite-preview",
+      "json_repair_applied": false,
+      "stage3a_schema_passed": true,
+      "stage3b_auditor_model": "openai/gpt-oss-120b",
+      "stage3b_confidence": 5.0,
+      "retry_count": 0,
+      "total_latency_sec": 9.98,
+      "word_count": 443,
+      "rubric_score": 4.8,
+      "design_decision_note": "Google Gemini 3.1 Flash-Lite -> Fastest overall latency (9.98s, 443 words, 4.8/5.0); selected as primary Stage 3B Peer Auditor for non-Google models."
+    },
+    {
+      "test_run_id": "TEST-BENCH-06",
+      "timestamp": "2026-11-09T15:00:00",
+      "topic": "CS2023-SDF-OOP: Python Object-Oriented Programming",
+      "complexity": "Foundational",
+      "stage1_retrieval_sources": "ACM/IEEE CS2023 + OpenAlex Journals + CrossRef DOIs",
+      "stage1_citations_count": 6,
+      "stage2_provider": "Google Gemma 4 (via Gemini API)",
+      "stage2_model": "gemma-4-26b-a4b-it",
+      "json_repair_applied": false,
+      "stage3a_schema_passed": true,
+      "stage3b_auditor_model": "openai/gpt-oss-120b",
+      "stage3b_confidence": 5.0,
+      "retry_count": 0,
+      "total_latency_sec": 58.51,
+      "word_count": 849,
+      "rubric_score": 5.0,
+      "design_decision_note": "Google Gemma 4 26B MoE (thinkingLevel=MINIMAL timeout fix applied) -> 58.51s, 849 words, 5.0/5.0; verified open-weight MoE backup."
+    }
+  ]
+}

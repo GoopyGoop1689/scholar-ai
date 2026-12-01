@@ -1,0 +1,20 @@
+# Secrets & local runtime files
+.env
+backend/.env
+backend/.scholar_jwt_secret
+*.db
+*.sqlite
+*.sqlite3
+
+# Python & virtual environments
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# Local version history archive & git metadata (keep production image slim)
+version_backlog/
+.git/
+.gitignore
+.github/

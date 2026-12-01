@@ -1,0 +1,508 @@
+"""
+Scholar.AI — Multi-Chapter Presentation & Teacher Resource Exporter Service (v0.9.7)
+Expands every chapter/unit into a complete 5-Slide Presentation Set (e.g., 12 Chapters = 12 Slide Sets / 60 Slides)
+and exports either the Master Multi-Chapter Deck or any individual Chapter Set as Microsoft PowerPoint (.pptx)
+or printable Adobe PDF (.pdf).
+"""
+import io
+import re
+from typing import Optional, List, Dict, Any
+from pptx import Presentation
+from pptx.util import Inches, Pt
+from pptx.dml.color import RGBColor
+from fpdf import FPDF
+from app.schemas.curriculum import CourseModuleSchema
+
+
+def _sanitize_pdf_text(text: Optional[str]) -> str:
+    """
+    Normalizes Unicode punctuation/symbols to clean ASCII/Latin-1 equivalents so FPDF built-in
+    Helvetica/Courier fonts render every character cleanly without encoding errors.
+    """
+    if not text:
+        return ""
+    replacements = {
+        "\u2014": "--",
+        "\u2013": "-",
+        "\u2018": "'",
+        "\u2019": "'",
+        "\u201c": '"',
+        "\u201d": '"',
+        "\u2022": "*",
+        "\u2026": "...",
+        "\u2192": "->",
+        "\u2190": "<-",
+        "\u21d2": "=>",
+        "\u2713": "[PASS]",
+        "\u2714": "[PASS]",
+        "\u2264": "<=",
+        "\u2265": ">=",
+        "\u2260": "!=",
+        "\u00a0": " ",
+    }
+    out = str(text)
+    for k, v in replacements.items():
+        out = out.replace(k, v)
+    return out.encode("latin-1", errors="replace").decode("latin-1")
+
+
+# Progressive academic sub-themes used when expanding a course into an 8, 10, or 12-Chapter Full Semester Syllabus
+SEMESTER_CHAPTER_PROGRESSION = [
+    "Foundational Paradigm, Core Definitions & Architectural Motivation",
+    "State Representation, Memory Model & Data Lifecycle",
+    "Formal Syntax Rules, Type Contracts & Boundary Invariants",
+    "Modular Abstraction, Encapsulation & Interface Design",
+    "Hierarchical Composition, Code Reuse & Polymorphic Dispatch",
+    "Guided Implementation Patterns & Standard Library Mechanics",
+    "Algorithmic Complexity, Time/Space Trade-Offs & Profiling",
+    "Error Handling, Defensive Programming & Fault Isolation",
+    "Testing Strategies, Unit Verification & Invariant Assertions",
+    "Concurrency, Asynchronous State & Edge-Case Resilience",
+    "Production Architecture, Refactoring & Design Patterns",
+    "Capstone Problem-Solving Synthesis & Diagnostic Mastery"
+]
+
+
+class LessonResourceExporter:
+    """
+    Builds multi-chapter presentation slide sets (5 slides per chapter set) and exports
+    accessible .pptx (PowerPoint) and .pdf (Adobe PDF) files for teachers and students.
+    """
+
+    @classmethod
+    def build_chapter_slide_sets(
+        cls,
+        module: CourseModuleSchema,
+        target_chapters: int = 12,
+        slides_per_chapter: int = 5
+    ) -> List[Dict[str, Any]]:
+        """
+        Constructs a list of Chapter Slide Sets (1 set per chapter, `slides_per_chapter` detailed slides per set,
+        configurable from 3 to 10 slides per chapter).
+        """
+        raw_notes = list(module.theory.slide_breakdown_notes or [])
+        concepts = list(module.theory.foundational_concepts or ["Core Architecture"])
+        rules = list(module.theory.core_syntax_or_rules or ["Enforce strict modular boundaries"])
+        steps = list(module.practical_application.steps or [])
+        questions = list(module.mini_assessment.questions or [])
+        hints = list(module.problem_solving_scenario.hints or ["Decompose state transitions"])
+        criteria = list(module.problem_solving_scenario.evaluation_criteria or ["Verify boundary invariants"])
+
+        # Split detailed explanation into sentences for rich per-chapter theory slides
+        sentences = [
+            s.strip() for s in re.split(r"(?<=[.!?])\s+", module.theory.detailed_explanation or "")
+            if len(s.strip()) > 20
+        ]
+        if not sentences:
+            sentences = [module.theory.detailed_explanation or f"Core principles of {module.module_title}."]
+
+        num_chapters = max(1, min(target_chapters or len(raw_notes) or 5, 16))
+        num_slides = max(1, min(int(slides_per_chapter or 5), 10))
+
+        chapter_sets: List[Dict[str, Any]] = []
+        for ch_idx in range(num_chapters):
+            ch_num = ch_idx + 1
+            concept = concepts[ch_idx % len(concepts)]
+            next_concept = concepts[(ch_idx + 1) % len(concepts)]
+            rule = rules[ch_idx % len(rules)]
+            alt_rule = rules[(ch_idx + 1) % len(rules)]
+            step = steps[ch_idx % len(steps)] if steps else None
+            alt_step = steps[(ch_idx + 1) % len(steps)] if steps else None
+            quiz_q = questions[ch_idx % len(questions)] if questions else None
+            hint = hints[ch_idx % len(hints)]
+            criterion = criteria[ch_idx % len(criteria)]
+
+            if ch_idx < len(raw_notes):
+                clean_note = re.sub(r"^(Slide|Unit|Chapter|Week)\s*\d+\s*[:\-—]\s*", "", raw_notes[ch_idx], flags=re.IGNORECASE).strip()
+                ch_title = clean_note[:85]
+                ch_focus = raw_notes[ch_idx]
+            else:
+                theme = SEMESTER_CHAPTER_PROGRESSION[ch_idx % len(SEMESTER_CHAPTER_PROGRESSION)]
+                ch_title = f"{concept} — {theme}"
+                ch_focus = f"Chapter {ch_num}: Applying {theme} to {concept} in {module.module_title}."
+
+            s1 = sentences[ch_idx % len(sentences)]
+            s2 = sentences[(ch_idx + 1) % len(sentences)]
+            s3 = sentences[(ch_idx + 2) % len(sentences)]
+
+            candidate_pool = [
+                {
+                    "slide_title": f"Chapter {ch_num}: {ch_title}",
+                    "tag": "Chapter Overview & Learning Objectives",
+                    "bullets": [
+                        f"Chapter Focus: {ch_focus}",
+                        f"Primary Concept Node: {concept} ({module.target_complexity} Tier)",
+                        f"Objective 1 (Understand): Explain the architecture and formal invariants of {concept}.",
+                        f"Objective 2 (Apply): Implement {concept} within '{module.practical_application.project_title}'.",
+                        f"Objective 3 (Analyze & Evaluate): Diagnose edge cases and verify '{criterion}'."
+                    ],
+                    "speaker_notes": f"Welcome to Chapter {ch_num}. In this {num_slides}-slide lecture set, we cover {ch_title} with a focus on {concept}."
+                },
+                {
+                    "slide_title": f"Ch {ch_num} Theory: Conceptual Foundations of {concept}",
+                    "tag": "Theoretical Foundations",
+                    "bullets": [
+                        f"Core Principle: {s1}",
+                        f"Architectural Mechanics: {s2}",
+                        f"Role in {module.theory.title}: Connects '{concept}' to downstream practical execution.",
+                        f"Cognitive Scaffolding: Transitions learners from conceptual mental models to formal rules."
+                    ],
+                    "speaker_notes": f"{s1} {s2}"
+                },
+                {
+                    "slide_title": f"Ch {ch_num} Formal Rules & Syntax Contracts",
+                    "tag": "Formal Specification & Invariants",
+                    "bullets": [
+                        f"Mandated Rule / Syntax: {rule}",
+                        f"Prerequisite Anchor: '{concept}' must be verified before practical composition.",
+                        f"Verification Criterion: {criterion}",
+                        f"Engineering Best Practice: Enforce deterministic state transitions and explicit type/boundary contracts."
+                    ],
+                    "speaker_notes": f"Emphasize rule: {rule}. Students should verify {criterion}."
+                },
+                {
+                    "slide_title": f"Ch {ch_num} Hands-On Implementation Walkthrough",
+                    "tag": "Guided Coding Lab",
+                    "bullets": [
+                        f"Lab Project: {module.practical_application.project_title}",
+                        f"Implementation Step: {step.instruction if step else f'Implement {concept} module'}",
+                        f"Code / Command: {(step.code_or_command or '')[:180] if step else '# See reference solution'}",
+                        f"Expected Verification: {step.expected_outcome if step else 'All unit assertions pass.'}"
+                    ],
+                    "speaker_notes": step.code_or_command if (step and step.code_or_command) else (module.practical_application.complete_solution_code or "")
+                },
+                {
+                    "slide_title": f"Ch {ch_num} Problem-Solving & Concept Check",
+                    "tag": "Challenge & Review Quiz",
+                    "bullets": [
+                        f"Scenario Application ({module.problem_solving_scenario.scenario_title}): {hint}",
+                        f"Review Question: {quiz_q.prompt if quiz_q else f'How does {concept} enforce {rule}?'}",
+                        f"Verified Answer Key ({quiz_q.correct_answer if quiz_q else 'Key'}): {(quiz_q.explanation if quiz_q else s1)[:180]}",
+                        f"Chapter {ch_num} Takeaway: Mastery of {concept} prepares learners for Chapter {min(ch_num + 1, num_chapters)}."
+                    ],
+                    "speaker_notes": f"Review question rationale: {quiz_q.explanation if quiz_q else s1}"
+                },
+                {
+                    "slide_title": f"Ch {ch_num} Deep Dive: State Representation & Data Flow",
+                    "tag": "Architectural Deep Dive",
+                    "bullets": [
+                        f"Structural Mechanics: {s3}",
+                        f"Cross-Concept Coupling: Interaction between '{concept}' and '{next_concept}'.",
+                        f"Secondary Invariant: {alt_rule}",
+                        f"Design Trade-off: Balancing abstraction clarity with runtime predictability in {module.target_complexity} systems."
+                    ],
+                    "speaker_notes": f"Deep dive into {concept} and how it interacts with {next_concept}."
+                },
+                {
+                    "slide_title": f"Ch {ch_num} Extended Lab: Verification & Integration",
+                    "tag": "Extended Lab Practice",
+                    "bullets": [
+                        f"Integration Task: {alt_step.instruction if alt_step else f'Integrate {concept} with {next_concept}'}",
+                        f"Verification Command: {(alt_step.code_or_command or '')[:180] if alt_step else '# Run integration test suite'}",
+                        f"Expected Outcome: {alt_step.expected_outcome if alt_step else 'Deterministic output verified across boundary cases.'}",
+                        f"Rubric Alignment: Satisfies '{criterion}'."
+                    ],
+                    "speaker_notes": f"Walk students through integrating {concept} in the lab environment."
+                },
+                {
+                    "slide_title": f"Ch {ch_num} Common Pitfalls, Anti-Patterns & Debugging",
+                    "tag": "Diagnostics & Anti-Patterns",
+                    "bullets": [
+                        f"Pitfall 1: Violating '{rule}' during state initialization or mutation.",
+                        f"Pitfall 2: Skipping prerequisite verification for '{concept}' before invoking downstream dependencies.",
+                        f"Debugging Strategy: Isolate '{concept}' inputs and assert '{criterion}'.",
+                        f"Remediation Hint: {hint}"
+                    ],
+                    "speaker_notes": f"Highlight common student mistakes when working with {concept}."
+                },
+                {
+                    "slide_title": f"Ch {ch_num} Real-World Industry Case Study",
+                    "tag": "Applied Case Study",
+                    "bullets": [
+                        f"Scenario Context: {(module.problem_solving_scenario.background_context or s1)[:180]}",
+                        f"Engineering Challenge: {(module.problem_solving_scenario.unguided_challenge or ch_focus)[:180]}",
+                        f"Role of {concept}: Provides modular isolation and verifiable correctness.",
+                        f"Evaluation Metric: {criterion}"
+                    ],
+                    "speaker_notes": module.problem_solving_scenario.background_context or s1
+                },
+                {
+                    "slide_title": f"Ch {ch_num} Summary & Synthesis Bridge",
+                    "tag": "Chapter Synthesis",
+                    "bullets": [
+                        f"Key Concept Mastered: {concept} ({ch_title})",
+                        f"Core Rule Enforced: {rule}",
+                        f"Practical Deliverable Verified: {module.practical_application.project_title}",
+                        f"Next Chapter Preview: Transitioning from '{concept}' to '{next_concept}'."
+                    ],
+                    "speaker_notes": f"Conclude Chapter {ch_num} and preview the next unit."
+                }
+            ]
+
+            selected_pool = candidate_pool[:num_slides]
+            slides = []
+            for s_idx, item in enumerate(selected_pool, start=1):
+                slides.append({
+                    "slide_code": f"{ch_num}.{s_idx}",
+                    "slide_title": item["slide_title"],
+                    "subtitle": f"Chapter {ch_num} of {num_chapters} • Slide {s_idx} of {num_slides} • {item['tag']}",
+                    "bullets": item["bullets"],
+                    "speaker_notes": item["speaker_notes"]
+                })
+
+            chapter_sets.append({
+                "chapter_number": ch_num,
+                "chapter_title": f"Chapter {ch_num}: {ch_title}",
+                "concept_focus": concept,
+                "slide_count": len(slides),
+                "slides": slides
+            })
+
+        return chapter_sets
+
+    @classmethod
+    def generate_pptx_bytes(
+        cls,
+        module: CourseModuleSchema,
+        target_chapters: int = 12,
+        chapter_index: Optional[int] = None,
+        slides_per_chapter: int = 5
+    ) -> bytes:
+        """
+        Generates a widescreen (.pptx) PowerPoint presentation deck.
+        - If chapter_index (1..N) is specified, generates the presentation set for that specific Chapter.
+        - If chapter_index is None, generates the complete Master Multi-Chapter Presentation across all Chapter Sets.
+        """
+        prs = Presentation()
+        prs.slide_width = Inches(13.333)
+        prs.slide_height = Inches(7.5)
+        blank_layout = prs.slide_layouts[6]
+
+        def add_styled_slide(title_text: str, subtitle_tag: str, body_bullets: list, speaker_notes: str = ""):
+            slide = prs.slides.add_slide(blank_layout)
+
+            header_box = slide.shapes.add_textbox(Inches(0.6), Inches(0.4), Inches(12.1), Inches(1.25))
+            tf_h = header_box.text_frame
+            tf_h.word_wrap = True
+
+            p_tag = tf_h.paragraphs[0]
+            p_tag.text = subtitle_tag.upper()
+            p_tag.font.size = Pt(11)
+            p_tag.font.bold = True
+            p_tag.font.color.rgb = RGBColor(79, 70, 229)
+
+            p_title = tf_h.add_paragraph()
+            p_title.text = title_text
+            p_title.font.size = Pt(22)
+            p_title.font.bold = True
+            p_title.font.color.rgb = RGBColor(15, 23, 42)
+
+            body_box = slide.shapes.add_textbox(Inches(0.7), Inches(1.8), Inches(11.9), Inches(5.1))
+            tf_b = body_box.text_frame
+            tf_b.word_wrap = True
+
+            for idx, item in enumerate(body_bullets):
+                p = tf_b.paragraphs[0] if idx == 0 else tf_b.add_paragraph()
+                p.text = f"• {item}"
+                p.font.size = Pt(15)
+                p.font.color.rgb = RGBColor(30, 41, 59)
+                p.space_after = Pt(10)
+
+            if speaker_notes:
+                notes_slide = slide.notes_slide
+                notes_slide.notes_text_frame.text = speaker_notes
+
+        num_slides = max(1, min(int(slides_per_chapter or 5), 10))
+        all_sets = cls.build_chapter_slide_sets(
+            module, target_chapters=target_chapters, slides_per_chapter=num_slides
+        )
+        if chapter_index is not None and 1 <= chapter_index <= len(all_sets):
+            selected_sets = [all_sets[chapter_index - 1]]
+            deck_subtitle = f"Chapter {chapter_index} Presentation Deck ({num_slides} Slides) • {module.target_complexity} Tier"
+        else:
+            selected_sets = all_sets
+            deck_subtitle = f"Complete {len(all_sets)}-Chapter Master Presentation ({len(all_sets) * num_slides} Chapter Slides) • {module.target_complexity} Tier"
+
+        # Master Cover Slide
+        add_styled_slide(
+            title_text=module.module_title if not chapter_index else selected_sets[0]["chapter_title"],
+            subtitle_tag=f"Scholar.AI ACM/IEEE CS2023 Curriculum • {deck_subtitle}",
+            body_bullets=[
+                f"Course Module: {module.module_title}",
+                f"Included Chapter Sets: {len(selected_sets)} Chapter(s) × {num_slides} Slides per Chapter = {len(selected_sets) * num_slides} Lecture Slides",
+                f"Hands-On Practical Project: {module.practical_application.project_title}",
+                f"Problem-Solving Challenge: {module.problem_solving_scenario.scenario_title}",
+                f"Verified Peer-Reviewed Citations: {len(module.citations)} Academic References Grounded",
+            ],
+            speaker_notes=module.theory.detailed_explanation
+        )
+
+        # Render all slides for each selected Chapter Set
+        for ch_set in selected_sets:
+            for sl in ch_set["slides"]:
+                add_styled_slide(
+                    title_text=f"[Slide {sl['slide_code']}] {sl['slide_title']}",
+                    subtitle_tag=sl["subtitle"],
+                    body_bullets=sl["bullets"],
+                    speaker_notes=sl["speaker_notes"]
+                )
+
+        # Reference Slide at the end
+        cit_bullets = [
+            f"[{i+1}] {c.title} ({c.url or 'ACM/IEEE Standard'})"
+            for i, c in enumerate(module.citations[:6])
+        ]
+        if cit_bullets:
+            add_styled_slide(
+                title_text="Verified Peer-Reviewed Citations & Curriculum Sources",
+                subtitle_tag="ACM/IEEE CS2023 & OpenAlex / CrossRef Grounding",
+                body_bullets=cit_bullets
+            )
+
+        buf = io.BytesIO()
+        prs.save(buf)
+        return buf.getvalue()
+
+    @classmethod
+    def generate_pdf_bytes(
+        cls,
+        module: CourseModuleSchema,
+        doc_type: str = "full_lesson",
+        target_chapters: int = 12,
+        chapter_index: Optional[int] = None,
+        slides_per_chapter: int = 5
+    ) -> bytes:
+        """
+        Generates an accessible, printable PDF document (.pdf) for teachers and students.
+        Supported doc_type values:
+          - 'full_lesson'    : Complete 4-Tier Course Module Handout + Multi-Chapter Outline + Quiz + Citations
+          - 'flashcard'      : Active-Recall Study Flashcards & Exam Prep Q&A PDF
+          - 'slides'         : Printable Multi-Chapter Slide Deck Handout PDF (all chapters or specific chapter_index)
+          - 'lecture_script' : Instructor Lecture Script & Lab Facilitation Guide PDF
+        """
+        pdf = FPDF(orientation="P", unit="mm", format="A4")
+        pdf.set_auto_page_break(auto=True, margin=15)
+        pdf.add_page()
+
+        def write_heading(text: str, size: int = 16):
+            pdf.set_font("Helvetica", "B", size)
+            pdf.set_text_color(15, 23, 42)
+            pdf.multi_cell(0, 8, _sanitize_pdf_text(text), new_x="LMARGIN", new_y="NEXT")
+            pdf.ln(2)
+
+        def write_subheading(text: str, size: int = 12):
+            pdf.set_font("Helvetica", "B", size)
+            pdf.set_text_color(79, 70, 229)
+            pdf.multi_cell(0, 7, _sanitize_pdf_text(text), new_x="LMARGIN", new_y="NEXT")
+            pdf.ln(1)
+
+        def write_paragraph(text: str, bold: bool = False, size: int = 10):
+            pdf.set_font("Helvetica", "B" if bold else "", size)
+            pdf.set_text_color(30, 41, 59)
+            pdf.multi_cell(0, 5.5, _sanitize_pdf_text(text), new_x="LMARGIN", new_y="NEXT")
+            pdf.ln(2)
+
+        def write_code_block(code_str: str):
+            if not code_str:
+                return
+            pdf.set_font("Courier", "", 9)
+            pdf.set_fill_color(241, 245, 249)
+            pdf.set_text_color(15, 23, 42)
+            pdf.multi_cell(0, 4.8, _sanitize_pdf_text(code_str), fill=True, new_x="LMARGIN", new_y="NEXT")
+            pdf.ln(3)
+
+        if doc_type == "flashcard":
+            write_heading(f"Study Flashcards: {module.module_title}")
+            write_paragraph(f"Complexity Tier: {module.target_complexity} | ACM/IEEE CS2023 Grounded", bold=True)
+            for idx, concept in enumerate(module.theory.foundational_concepts, start=1):
+                rule_hint = (
+                    module.theory.core_syntax_or_rules[idx - 1]
+                    if idx - 1 < len(module.theory.core_syntax_or_rules)
+                    else module.theory.core_syntax_or_rules[0]
+                )
+                write_subheading(f"Flashcard #{idx}: {concept}")
+                write_paragraph(f"FRONT (Prompt): Define '{concept}' and explain its core rule in {module.module_title}.")
+                write_paragraph(f"BACK (Answer): {rule_hint}")
+            for q in module.mini_assessment.questions:
+                write_subheading(f"Exam Prep Flashcard (Q{q.question_id})")
+                write_paragraph(f"QUESTION: {q.prompt}")
+                write_paragraph(f"ANSWER ({q.correct_answer}): {q.explanation}")
+
+        elif doc_type == "lecture_script":
+            write_heading(f"Instructor Lecture Script: {module.module_title}")
+            write_subheading(f"Part 1: Theoretical Delivery — {module.theory.title}")
+            write_paragraph(module.theory.detailed_explanation)
+            write_subheading(f"Part 2: Guided Lab Facilitation — {module.practical_application.project_title}")
+            for st in module.practical_application.steps:
+                write_paragraph(
+                    f"Step {st.step_number}: {st.instruction}\nExpected Verification: {st.expected_outcome}"
+                )
+            write_subheading(f"Part 3: Coaching the Unguided Challenge — {module.problem_solving_scenario.scenario_title}")
+            write_paragraph(f"Challenge: {module.problem_solving_scenario.unguided_challenge}")
+            write_paragraph("Hints: " + " | ".join(module.problem_solving_scenario.hints))
+            write_paragraph("Evaluation Criteria: " + " | ".join(module.problem_solving_scenario.evaluation_criteria))
+
+        elif doc_type == "slides":
+            num_slides = max(1, min(int(slides_per_chapter or 5), 10))
+            all_sets = cls.build_chapter_slide_sets(
+                module, target_chapters=target_chapters, slides_per_chapter=num_slides
+            )
+            selected_sets = (
+                [all_sets[chapter_index - 1]]
+                if (chapter_index is not None and 1 <= chapter_index <= len(all_sets))
+                else all_sets
+            )
+            write_heading(f"Multi-Chapter Slide Deck Handout: {module.module_title}")
+            write_paragraph(
+                f"Contains {len(selected_sets)} Chapter Set(s) ({len(selected_sets) * num_slides} Presentation Slides)",
+                bold=True
+            )
+            for ch_set in selected_sets:
+                write_heading(ch_set["chapter_title"], size=14)
+                for sl in ch_set["slides"]:
+                    write_subheading(f"Slide {sl['slide_code']}: {sl['slide_title']}")
+                    for b in sl["bullets"]:
+                        write_paragraph(f"• {b}")
+
+        else:
+            # Default: Complete 4-Tier Lesson Handout PDF
+            write_heading(f"Scholar.AI Lesson Handout: {module.module_title}")
+            write_paragraph(f"Target Complexity: {module.target_complexity} | ACM/IEEE CS2023 Validated Curriculum", bold=True)
+
+            write_subheading(f"Tier 1: Theory — {module.theory.title}")
+            write_paragraph("Foundational Concepts: " + ", ".join(module.theory.foundational_concepts), bold=True)
+            for r in module.theory.core_syntax_or_rules:
+                write_paragraph(f"• {r}")
+            write_paragraph(module.theory.detailed_explanation)
+
+            write_subheading(f"Tier 2: Practical Application — {module.practical_application.project_title}")
+            write_paragraph("Prerequisites Covered: " + ", ".join(module.practical_application.prerequisites_covered), bold=True)
+            for st in module.practical_application.steps:
+                write_paragraph(f"Step {st.step_number}: {st.instruction}")
+                if st.code_or_command:
+                    write_code_block(st.code_or_command)
+                write_paragraph(f"Expected Outcome: {st.expected_outcome}")
+            if module.practical_application.complete_solution_code:
+                write_paragraph("Complete Reference Solution Code:", bold=True)
+                write_code_block(module.practical_application.complete_solution_code)
+
+            write_subheading(f"Tier 3: Problem-Solving Scenario — {module.problem_solving_scenario.scenario_title}")
+            write_paragraph(module.problem_solving_scenario.background_context)
+            write_paragraph(f"Challenge: {module.problem_solving_scenario.unguided_challenge}", bold=True)
+            for h in module.problem_solving_scenario.hints:
+                write_paragraph(f"• Hint: {h}")
+
+            write_subheading(f"Tier 4: Mini-Assessment — {module.mini_assessment.assessment_title}")
+            for q in module.mini_assessment.questions:
+                write_paragraph(f"Q{q.question_id}. {q.prompt}", bold=True)
+                if q.options:
+                    for opt in q.options:
+                        write_paragraph(f"   {opt.key}) {opt.text}")
+                write_paragraph(f"   Answer Key ({q.correct_answer}): {q.explanation}")
+
+            if module.citations:
+                write_subheading("Verified Peer-Reviewed Citations & References")
+                for i, c in enumerate(module.citations, start=1):
+                    write_paragraph(f"[{i}] {c.title} ({c.url or ''}) — {c.snippet}")
+
+        return bytes(pdf.output())

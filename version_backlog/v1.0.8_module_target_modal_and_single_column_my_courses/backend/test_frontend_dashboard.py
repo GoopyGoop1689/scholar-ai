@@ -1,0 +1,879 @@
+"""
+Scholar.AI v0.8 Frontend Dashboard & API Integration Test Suite
+Verifies static asset mounting, HTML dashboard serving, /api/status, /api/models,
+/api/evaluation-summary, Community Library seeding, and /api/validate Manual Override checks.
+"""
+import asyncio
+import time
+from fastapi.testclient import TestClient
+from app.main import app
+from app.core.acm_ieee_resources import get_curriculum_resource, build_prompt_resource_block
+from app.services.synthesizer import SynthesizerService
+from app.services.retrieval import RetrievalService
+
+
+def run_v08_frontend_tests():
+    print("=" * 78)
+    print("  SCHOLAR.AI v0.9: MULTI-USER DB, STAGE 1 LIVE RESEARCH AI & FRONTEND SUITE")
+    print("=" * 78)
+
+    with TestClient(app) as client:
+        # 1. Verify HTML Dashboard at GET /
+        res_root = client.get("/")
+        assert res_root.status_code == 200, f"GET / failed: {res_root.status_code}"
+        assert "Scholar.AI" in res_root.text and "Curriculum Studio" in res_root.text
+        print("  [PASS] GET / serves frontend/index.html Educator Dashboard (200 OK)")
+
+        # 2. Verify Static CSS & JS Assets
+        res_css = client.get("/static/styles.css")
+        res_js = client.get("/static/app.js")
+        assert res_css.status_code == 200 and res_js.status_code == 200
+        print("  [PASS] GET /static/styles.css and /static/app.js served (200 OK)")
+
+        # 3. Verify /api/status
+        res_status = client.get("/api/status")
+        assert res_status.status_code == 200
+        status_data = res_status.json()
+        assert status_data["providers_configured"]["gemini"] is True
+        assert status_data["providers_configured"]["groq"] is True
+        assert status_data["providers_configured"]["openrouter"] is True
+        print("  [PASS] GET /api/status reports Gemini, Groq, and OpenRouter active")
+
+        # 4. Verify /api/models
+        res_models = client.get("/api/models")
+        assert res_models.status_code == 200
+        models_data = res_models.json()
+        assert len(models_data["models"]) == 6
+        assert len(models_data["acm_presets"]) == 2
+        print("  [PASS] GET /api/models returns 6 live AI models & 2 ACM/IEEE CS2023 presets")
+
+        # 5. Verify /api/evaluation-summary
+        res_eval = client.get("/api/evaluation-summary")
+        assert res_eval.status_code == 200
+        eval_data = res_eval.json()
+        assert len(eval_data["prompt_evolution"]) == 3
+        assert len(eval_data["model_benchmarks"]) == 6
+        print("  [PASS] GET /api/evaluation-summary returns 3 prompt stages & 6 AI model benchmarks")
+
+        # 6. Verify Community Library Seeding & Manual Override Validation
+        res_lib = client.get("/api/courses/?published_only=true")
+        assert res_lib.status_code == 200
+        lib_courses = res_lib.json()
+        assert len(lib_courses) >= 1
+        print(f"  [PASS] GET /api/courses/?published_only=true returns {len(lib_courses)} published course(s)")
+
+        sample_mod = eval_data["model_benchmarks"][0]["original_generated_module"]
+        res_val_ok = client.post("/api/validate", json=sample_mod)
+        assert res_val_ok.status_code == 200 and res_val_ok.json()["is_valid"] is True
+        print("  [PASS] POST /api/validate verifies valid Educator Manual Override payload")
+
+        # 8. Verify Dynamic Custom Topic ACM/IEEE CS2023 Mapping
+        for custom_topic, expected_prefix in [
+            ("Transformer Neural Networks & Deep Learning", "CS2023-AI"),
+            ("SQL Relational Databases & B-Tree Indexing", "CS2023-DM"),
+            ("Cybersecurity Zero-Trust Authentication & TLS", "CS2023-SEC"),
+            ("Distributed Systems & Cloud Microservices", "CS2023-NC"),
+            ("Autonomous Drone PID Flight Control", "CS2023-SPD"),
+            ("React Frontend State Management", "CS2023-SDF"),
+        ]:
+            resource = get_curriculum_resource(custom_topic)
+            assert resource["ku_code"].startswith(expected_prefix), (
+                f"Expected {expected_prefix} for '{custom_topic}', got {resource['ku_code']}"
+            )
+            assert len(resource["course_outline_weeks"]) == 5
+            assert custom_topic in resource["course_outline_weeks"][0]
+        print("  [PASS] Dynamic Custom Topic Engine maps any topic to tailored 5-unit CS2023 outline")
+
+        # 9. Verify OpenRouter 550B JSON Syntax Auto-Repair (_repair_and_parse_json)
+        broken_550b_json = (
+            "<think>Internal reasoning steps...</think>\n"
+            "{\n"
+            '  "module_title": "Mastering Autonomous Drone PID Control",\n'
+            '  "sequence_order": 1\n'
+            '  "target_complexity": "Intermediate",\n'
+            '  "code_sample": "def compute_pid(err):\n    return Kp * err",\n'
+            '  "tags": ["robotics", "pid",]\n'
+            "}"
+        )
+        repaired_obj, had_fluff = SynthesizerService._repair_and_parse_json(broken_550b_json)
+        assert repaired_obj["module_title"] == "Mastering Autonomous Drone PID Control"
+        assert repaired_obj["target_complexity"] == "Intermediate"
+        assert "return Kp * err" in repaired_obj["code_sample"]
+        assert repaired_obj["tags"] == ["robotics", "pid"]
+        print("  [PASS] _repair_and_parse_json auto-repairs missing commas, unescaped newlines & trailing commas")
+
+        # 10. Verify Multi-User Registration, Login, Per-User Course Isolation & Course Cloning
+        res_users = client.get("/api/users/")
+        assert res_users.status_code == 200
+        users_list = res_users.json()
+        assert len(users_list) >= 3
+        print(f"  [PASS] GET /api/users/ returns {len(users_list)} seeded educator profiles")
+
+        unique_email = f"educator_{int(time.time())}@scholar.ai"
+        res_reg = client.post("/api/users/register", json={
+            "name": "Prof. Barbara Liskov",
+            "email": unique_email,
+            "password": "liskov_password"
+        })
+        assert res_reg.status_code == 201
+        new_user_id = res_reg.json()["user_id"]
+
+        res_login = client.post("/api/users/login", json={
+            "email": unique_email,
+            "password": "liskov_password"
+        })
+        assert res_login.status_code == 200 and res_login.json()["user_id"] == new_user_id
+
+        # Verify new user starts with 0 courses in their private workspace
+        res_my_empty = client.get(f"/api/courses/?user_id={new_user_id}")
+        assert res_my_empty.status_code == 200 and len(res_my_empty.json()) == 0
+
+        # Clone a published Community Library course into the new user's workspace
+        pub_course_id = lib_courses[0]["course_id"]
+        res_clone = client.post(f"/api/courses/{pub_course_id}/clone?target_user_id={new_user_id}")
+        assert res_clone.status_code == 201
+        cloned_data = res_clone.json()
+        assert cloned_data["user_id"] == new_user_id
+        assert cloned_data["creator_name"] == "Prof. Barbara Liskov"
+
+        # Verify new user now has 1 course in their workspace, isolated from other users
+        res_my_after = client.get(f"/api/courses/?user_id={new_user_id}")
+        assert res_my_after.status_code == 200 and len(res_my_after.json()) == 1
+        print("  [PASS] Multi-User Registration, Login, Per-User Course Isolation & Community Cloning verified")
+
+        # 11. Verify Live Stage 1 Peer-Reviewed Journal & NotebookLM-Style Literature Discovery (No Wikipedia!)
+        retriever = RetrievalService()
+        stage1_res = asyncio.run(
+            retriever.retrieve_domain_context(
+                topic="Autonomous Drone PID Flight Control",
+                notes="Focus on proportional-integral-derivative stability"
+            )
+        )
+        assert stage1_res["external_resources_found"] >= 1
+        assert len(stage1_res["citations"]) > 3
+        assert "wikipedia" not in stage1_res["retrieval_source_used"].lower()
+        assert "STAGE 1 PEER-REVIEWED STUDY PAPERS, JOURNAL ABSTRACTS & NOTEBOOKLM-STYLE SYNTHESIS" in stage1_res["raw_context"]
+        print(
+            f"  [PASS] Stage 1 Peer-Reviewed Discovery ({stage1_res['retrieval_source_used']}) "
+            f"found {stage1_res['external_resources_found']} peer-reviewed study papers/references "
+            f"(Total citations: {len(stage1_res['citations'])}, 0 Wikipedia sources)"
+        )
+
+        # 12. Verify Priority 1: Multi-Module Appending, Reordering & ERD Table #4 (`supplemental_assets`)
+        target_cid = cloned_data["course_id"]
+        second_mod = eval_data["model_benchmarks"][1]["original_generated_module"]
+        res_append = client.post(f"/api/courses/{target_cid}/modules", json=second_mod)
+        assert res_append.status_code == 201
+        appended_course = res_append.json()
+        assert len(appended_course["modules"]) == 2
+        assert appended_course["modules"][0]["sequence_order"] == 1
+        assert appended_course["modules"][1]["sequence_order"] == 2
+
+        # Verify ERD Table #4 (`supplemental_assets`) has 3 assets ('flashcard', 'slides', 'lecture_script')
+        mod_2_assets = appended_course["modules"][1]["supplemental_assets"]
+        assert len(mod_2_assets) == 3
+        asset_types = {a["asset_type"] for a in mod_2_assets}
+        assert asset_types == {"flashcard", "slides", "lecture_script"}
+
+        # Test explicit regeneration endpoint for supplemental_assets
+        mod_2_id = appended_course["modules"][1]["module_id"]
+        res_regen_assets = client.post(f"/api/courses/{target_cid}/modules/{mod_2_id}/assets")
+        assert res_regen_assets.status_code == 200 and len(res_regen_assets.json()) == 3
+
+        # Test sequence_order Reordering (swap Module #1 and Module #2)
+        mod_1_id = appended_course["modules"][0]["module_id"]
+        res_reorder = client.put(
+            f"/api/courses/{target_cid}/reorder",
+            json={
+                "reorder_list": [
+                    {"module_id": mod_2_id, "new_sequence_order": 1},
+                    {"module_id": mod_1_id, "new_sequence_order": 2},
+                ]
+            }
+        )
+        assert res_reorder.status_code == 200
+        res_after_reorder = client.get(f"/api/courses/{target_cid}")
+        reordered_mods = res_after_reorder.json()["modules"]
+        assert reordered_mods[0]["module_id"] == mod_2_id and reordered_mods[0]["sequence_order"] == 1
+        assert reordered_mods[1]["module_id"] == mod_1_id and reordered_mods[1]["sequence_order"] == 2
+        print("  [PASS] Multi-Module Appending, Live sequence_order Reordering & `supplemental_assets` Table verified")
+
+        # 13. Verify Accessible Teacher Resource Exports (.pptx PowerPoint & .pdf PDF) + Native Form Download + PDF Course Outline Upload
+        import json as _json
+        res_pptx = client.post("/api/export/pptx", json=sample_mod)
+        assert res_pptx.status_code == 200
+        assert res_pptx.content.startswith(b"PK") and len(res_pptx.content) > 15000
+
+        res_dl_pptx = client.post(
+            "/api/export/download",
+            data={"module_json": _json.dumps(sample_mod), "format_type": "pptx", "doc_type": "slides"}
+        )
+        assert res_dl_pptx.status_code == 200 and res_dl_pptx.content.startswith(b"PK")
+        assert "attachment" in res_dl_pptx.headers.get("content-disposition", "")
+
+        res_dl_pdf = client.post(
+            "/api/export/download",
+            data={"module_json": _json.dumps(sample_mod), "format_type": "pdf", "doc_type": "full_lesson"}
+        )
+        assert res_dl_pdf.status_code == 200 and res_dl_pdf.content.startswith(b"%PDF")
+        assert "attachment" in res_dl_pdf.headers.get("content-disposition", "")
+        print(f"  [PASS] POST /api/export/download & /pptx generate valid native PowerPoint ({len(res_pptx.content)} bytes)")
+
+        res_pdf_full = client.post("/api/export/pdf?doc_type=full_lesson", json=sample_mod)
+        assert res_pdf_full.status_code == 200
+        assert res_pdf_full.content.startswith(b"%PDF") and len(res_pdf_full.content) > 2000
+        res_pdf_flash = client.post("/api/export/pdf?doc_type=flashcard", json=sample_mod)
+        assert res_pdf_flash.status_code == 200 and res_pdf_flash.content.startswith(b"%PDF")
+        print(f"  [PASS] POST /api/export/pdf generates valid Lesson & Flashcard PDFs ({len(res_pdf_full.content)} bytes)")
+
+        # Verify uploading the generated PDF into /api/ingest/extract for Course Outline PDF extraction
+        res_pdf_outline = client.post(
+            "/api/ingest/extract",
+            files={"file": ("course_outline.pdf", res_pdf_full.content, "application/pdf")}
+        )
+        assert res_pdf_outline.status_code == 200
+        assert res_pdf_outline.json()["char_count"] > 100
+        print("  [PASS] Course Outline PDF upload & extraction verified via POST /api/ingest/extract")
+
+        # 14. Verify AI Testing & System Design Decision Log (JSON, CSV & Markdown)
+        res_ai_logs = client.get("/api/ai-testing-logs")
+        assert res_ai_logs.status_code == 200
+        ai_logs_data = res_ai_logs.json()
+        assert len(ai_logs_data["design_experiments"]) == 8
+        assert len(ai_logs_data["live_test_runs"]) >= 6
+        res_csv = client.get("/api/ai-testing-logs/export-csv")
+        res_md = client.get("/api/ai-testing-logs/export-md")
+        assert res_csv.status_code == 200 and "test_run_id" in res_csv.text
+        assert res_md.status_code == 200 and "EXP-08" in res_md.text
+        print("  [PASS] AI Testing & System Design Decision Log (EXP-01..08 + CSV/MD exports) verified")
+
+        # 15. Verify 4-Framework Topic-to-Complexity Contradiction Detector & Spiral/ZPD Reframing
+        # 15A: Up-Scaffolding ('Programming 1' [Year 1] at 'Advanced' [Year 3])
+        res_up = client.get("/api/check-alignment?topic=Programming%201&target_complexity=Advanced")
+        assert res_up.status_code == 200
+        up_data = res_up.json()
+        assert up_data["has_contradiction"] is True
+        assert up_data["contradiction_type"] == "up_scaffolding"
+        assert up_data["canonical_complexity"] == "Foundational"
+        assert "Spiral Curriculum" in up_data["framework_applied"]
+        up_block = build_prompt_resource_block("Programming 1", target_complexity="Advanced")
+        assert "PEDAGOGICAL CONTRADICTION REFRAMING" in up_block
+        assert "10.1080/01421599979752" in up_block
+
+        # 15B: Down-Scaffolding ('Distributed Consensus & Raft Protocol' [Year 3] at 'Foundational' [Year 1])
+        res_down = client.get(
+            "/api/check-alignment?topic=Distributed%20Consensus%20%26%20Raft&target_complexity=Foundational"
+        )
+        assert res_down.status_code == 200
+        down_data = res_down.json()
+        assert down_data["has_contradiction"] is True
+        assert down_data["contradiction_type"] == "down_scaffolding"
+        assert down_data["canonical_complexity"] == "Advanced"
+        assert "Zone of Proximal Development" in down_data["framework_applied"]
+        down_block = build_prompt_resource_block(
+            "Distributed Consensus & Raft", target_complexity="Foundational"
+        )
+        assert "10.1111/j.1469-7610.1976.tb00381.x" in down_block
+
+        # 15C: Aligned ('Programming 1' at 'Foundational')
+        res_aligned = client.get("/api/check-alignment?topic=Programming%201&target_complexity=Foundational")
+        assert res_aligned.status_code == 200 and res_aligned.json()["has_contradiction"] is False
+        print("  [PASS] 4-Framework Contradiction Detector (Spiral Up-Scaffolding & ZPD Down-Scaffolding) verified")
+
+        # 16. Verify Multi-Chapter Slide Deck Expansion (12 Chapters x 5 Slides = 60 Slides + Per-Chapter PPTX/PDF)
+        res_ch_sets = client.post("/api/export/chapter-sets?target_chapters=12", json=sample_mod)
+        assert res_ch_sets.status_code == 200
+        ch_data = res_ch_sets.json()
+        assert ch_data["chapter_count"] == 12
+        assert ch_data["slides_per_chapter"] == 5
+        assert ch_data["total_slides"] == 60
+        assert len(ch_data["chapter_sets"][0]["slides"]) == 5
+
+        res_ch3_pptx = client.post(
+            "/api/export/download",
+            data={
+                "module_json": _json.dumps(sample_mod),
+                "format_type": "pptx",
+                "doc_type": "slides",
+                "target_chapters": "12",
+                "chapter_index": "3"
+            }
+        )
+        assert res_ch3_pptx.status_code == 200 and res_ch3_pptx.content.startswith(b"PK")
+        assert "chapter_3_slides.pptx" in res_ch3_pptx.headers.get("content-disposition", "")
+        print(
+            f"  [PASS] Multi-Chapter Slide Sets verified: 12 Chapters x 5 Slides = {ch_data['total_slides']} Slides "
+            f"(Master PPTX: {len(res_pptx.content)} bytes | Chapter 3 PPTX: {len(res_ch3_pptx.content)} bytes)"
+        )
+
+        # 17. Verify Universal Semantic AI Topic Classifier across Non-CS Disciplines (DIY Mechanics, Biology, Finance)
+        res_diy = client.get(
+            "/api/check-alignment?topic=DIY%20Mechanics%20using%20recycle%20material&target_complexity=Advanced"
+        )
+        assert res_diy.status_code == 200
+        diy_data = res_diy.json()
+        assert diy_data["has_contradiction"] is True
+        assert diy_data["contradiction_type"] == "up_scaffolding"
+        assert diy_data["canonical_complexity"] == "Foundational"
+        assert "depth_ceiling_map" in diy_data and "Advanced" in diy_data["depth_ceiling_map"]
+        assert len(diy_data["reframed_outline"]) == 5
+        print(
+            f"  [PASS] Universal Semantic AI Classifier on 'DIY Mechanics using recycle material' -> "
+            f"Discipline: {diy_data['detected_discipline']} | Canonical: {diy_data['canonical_complexity']} "
+            f"({diy_data['classification_method']})"
+        )
+
+        res_bio = client.get(
+            "/api/check-alignment?topic=Mendelian%20Genetics%20and%20Punnett%20Squares&target_complexity=Advanced"
+        )
+        assert res_bio.status_code == 200
+        bio_data = res_bio.json()
+        assert bio_data["has_contradiction"] is True
+        assert bio_data["canonical_complexity"] == "Foundational"
+        print(
+            f"  [PASS] Universal Semantic AI Classifier on 'Mendelian Genetics and Punnett Squares' -> "
+            f"Discipline: {bio_data['detected_discipline']} | Canonical: {bio_data['canonical_complexity']}"
+        )
+
+        # 18. Verify v1.0.1 Customizable Material Checkboxes, Slides-per-Topic Slider (3..10), Prominent Slides & No Tier Subheaders
+        html_body = res_root.text
+        assert 'id="chk-gen-slides"' in html_body
+        assert 'id="chk-gen-script"' in html_body
+        assert 'id="chk-gen-flashcards"' in html_body
+        assert 'id="slides-per-chapter-slider"' in html_body
+        assert 'id="btn-goto-viewer"' not in html_body
+        assert "📊" not in html_body and "📄" not in html_body
+        assert 'class="tier-tag"' not in html_body
+        assert "Tier 1 •" not in html_body and "Tier 2 •" not in html_body
+        assert "Tier 3 •" not in html_body and "Tier 4 •" not in html_body
+        assert "Proposal Page 20 ERD Table #4" not in html_body
+        assert 'id="btn-toggle-all-slides"' in html_body
+        assert html_body.index('id="chapter-slides-section"') < html_body.index('id="theory-explanation"')
+
+        res_custom_slides = client.post(
+            "/api/export/chapter-sets?target_chapters=10&slides_per_chapter=8",
+            json=sample_mod
+        )
+        assert res_custom_slides.status_code == 200
+        cs_data = res_custom_slides.json()
+        assert cs_data["chapter_count"] == 10
+        assert cs_data["slides_per_chapter"] == 8
+        assert cs_data["total_slides"] == 80
+        assert len(cs_data["chapter_sets"][0]["slides"]) == 8
+
+        res_dl_custom = client.post(
+            "/api/export/download",
+            data={
+                "module_json": _json.dumps(sample_mod),
+                "format_type": "pptx",
+                "doc_type": "slides",
+                "target_chapters": "6",
+                "chapter_index": "1",
+                "slides_per_chapter": "7"
+            }
+        )
+        assert res_dl_custom.status_code == 200 and res_dl_custom.content.startswith(b"PK")
+        print(
+            f"  [PASS] v1.0.0 Customizable Material Tick-Boxes & Slides-per-Topic Slider verified "
+            f"(10 Chapters x 8 Slides = {cs_data['total_slides']} Slides | 7-Slide Chapter PPTX: {len(res_dl_custom.content)} bytes)"
+        )
+
+        # 19. Verify v1.0.1 Duplicate Topic Detection & Context-Aware Mid-Course Topic Insertion
+        assert 'id="duplicate-course-alert"' in html_body
+        assert 'id="add-topic-modal"' in html_body
+        assert 'id="btn-open-add-topic-modal"' in html_body
+
+        # Check duplicate against the cloned course owned by new_user_id (same level vs different level vs unique topic)
+        cloned_title = appended_course["course_title"].replace(" (Cloned Copy)", "")
+        res_dup_same = client.get(
+            f"/api/courses/check-duplicate?user_id={new_user_id}&topic={cloned_title}&target_complexity={appended_course['target_complexity']}"
+        )
+        assert res_dup_same.status_code == 200
+        dup_same = res_dup_same.json()
+        assert dup_same["has_duplicate"] is True
+        assert dup_same["duplicate_scope"] == "same_level_course"
+        assert dup_same["allow_proceed"] is True
+
+        alt_level = "Advanced" if appended_course["target_complexity"] != "Advanced" else "Foundational"
+        res_dup_diff = client.get(
+            f"/api/courses/check-duplicate?user_id={new_user_id}&topic={cloned_title}&target_complexity={alt_level}"
+        )
+        assert res_dup_diff.status_code == 200
+        assert res_dup_diff.json()["duplicate_scope"] == "different_level_variant"
+
+        res_dup_unique = client.get(
+            f"/api/courses/check-duplicate?user_id={new_user_id}&topic=Quantum%20Thermodynamics%20Lab&target_complexity=Foundational"
+        )
+        assert res_dup_unique.status_code == 200 and res_dup_unique.json()["has_duplicate"] is False
+
+        # Intra-course duplicate check & mid-course insertion at position 1 (insert_after_sequence=0)
+        res_intra_dup = client.get(
+            f"/api/courses/check-duplicate?user_id={new_user_id}&course_id={appended_course['course_id']}&topic={appended_course['modules'][0]['module_title']}"
+        )
+        assert res_intra_dup.status_code == 200 and res_intra_dup.json()["duplicate_scope"] == "same_course_module"
+
+        mid_mod = dict(sample_mod)
+        mid_mod["module_title"] = "Inserted Intro Topic: Python Environment & Syntax"
+        res_insert_mid = client.post(
+            f"/api/courses/{appended_course['course_id']}/modules?insert_after_sequence=0",
+            json=mid_mod
+        )
+        assert res_insert_mid.status_code == 201
+        inserted_course = res_insert_mid.json()
+        assert inserted_course["modules"][0]["module_title"] == "Inserted Intro Topic: Python Environment & Syntax"
+        assert inserted_course["modules"][0]["sequence_order"] == 1
+        assert inserted_course["modules"][1]["sequence_order"] == 2
+        print(
+            f"  [PASS] v1.0.1 Duplicate Topic Detection (same-level, variant, intra-course) & "
+            f"Mid-Course Insertion (sequence_order shift 1..{len(inserted_course['modules'])}) verified"
+        )
+
+        # 20. Verify v1.0.2 Per-Chapter Mini Challenges, Per-Chapter Mini Quizzes & Teacher Quiz Exports (Student PDF, Answer Key PDF, Google Forms .gs, CSV)
+        assert 'id="chapter-mini-challenges"' in html_body
+        assert 'id="chapter-mini-quizzes"' in html_body
+        assert 'id="google-forms-modal"' in html_body
+
+        res_ch_assess = client.post("/api/export/chapter-assessments?target_chapters=12", json=sample_mod)
+        assert res_ch_assess.status_code == 200
+        ca_data = res_ch_assess.json()
+        assert len(ca_data["mini_challenges"]) == 12
+        assert len(ca_data["mini_quizzes"]) == 12
+        assert len(ca_data["mini_quizzes"][0]["questions"]) == 3
+
+        res_student_pdf = client.post(
+            "/api/export/download",
+            data={
+                "module_json": _json.dumps(sample_mod),
+                "format_type": "pdf",
+                "doc_type": "quiz_student",
+                "target_chapters": "12",
+                "chapter_index": ""
+            }
+        )
+        assert res_student_pdf.status_code == 200 and res_student_pdf.content.startswith(b"%PDF")
+
+        res_key_pdf = client.post(
+            "/api/export/download",
+            data={
+                "module_json": _json.dumps(sample_mod),
+                "format_type": "pdf",
+                "doc_type": "quiz_answer_key",
+                "target_chapters": "12",
+                "chapter_index": "2"
+            }
+        )
+        assert res_key_pdf.status_code == 200 and res_key_pdf.content.startswith(b"%PDF")
+        assert "chapter_2_quiz_answer_key.pdf" in res_key_pdf.headers.get("content-disposition", "")
+
+        res_ch_handout = client.post(
+            "/api/export/download",
+            data={
+                "module_json": _json.dumps(sample_mod),
+                "format_type": "pdf",
+                "doc_type": "challenge_handout",
+                "target_chapters": "12",
+                "chapter_index": "1"
+            }
+        )
+        assert res_ch_handout.status_code == 200 and res_ch_handout.content.startswith(b"%PDF")
+
+        res_gs_json = client.post("/api/export/google-forms-script?target_chapters=12&chapter_index=3", json=sample_mod)
+        assert res_gs_json.status_code == 200
+        gs_data = res_gs_json.json()
+        assert gs_data["question_count"] == 3
+        assert "FormApp.create(" in gs_data["script"] and "form.setIsQuiz(true);" in gs_data["script"]
+
+        res_gs_dl = client.post(
+            "/api/export/download",
+            data={
+                "module_json": _json.dumps(sample_mod),
+                "format_type": "gs",
+                "doc_type": "quiz",
+                "target_chapters": "12",
+                "chapter_index": ""
+            }
+        )
+        assert res_gs_dl.status_code == 200 and b"createScholarAIQuizForm" in res_gs_dl.content
+
+        res_csv_dl = client.post(
+            "/api/export/download",
+            data={
+                "module_json": _json.dumps(sample_mod),
+                "format_type": "csv",
+                "doc_type": "quiz",
+                "target_chapters": "12",
+                "chapter_index": "1"
+            }
+        )
+        assert res_csv_dl.status_code == 200 and b"Question Prompt" in res_csv_dl.content and b"Correct Answer" in res_csv_dl.content
+        print(
+            f"  [PASS] v1.0.2 Per-Chapter Mini Challenges & Mini Quizzes + Teacher Exports verified "
+            f"(Student PDF: {len(res_student_pdf.content)}B | Key PDF: {len(res_key_pdf.content)}B | "
+            f"Google Forms .gs: {len(res_gs_dl.content)}B | CSV: {len(res_csv_dl.content)}B)"
+        )
+
+        # 21. Verify v1.0.3 Single-Section AI Regeneration, Drag-and-Drop UI & Delete Module/Course
+        assert 'id="regen-section-modal"' in html_body
+        assert "openRegenSectionModal('theory')" in html_body
+        assert "openRegenSectionModal('practical_application')" in html_body
+        assert "openRegenSectionModal('problem_solving_scenario')" in html_body
+        assert "openRegenSectionModal('mini_assessment')" in html_body
+        assert 'id="reorder-status-msg"' in html_body
+
+        res_regen = client.post(
+            "/api/regenerate-section",
+            json={
+                "module": sample_mod,
+                "section_name": "problem_solving_scenario",
+                "educator_feedback": "Focus the challenge on a university library book-borrowing tracker.",
+                "provider": "groq",
+                "model": "qwen/qwen3.8-27b"
+            }
+        )
+        assert res_regen.status_code == 200
+        regen_data = res_regen.json()
+        assert regen_data["validation_passed"] is True
+        assert regen_data["section_name"] == "problem_solving_scenario"
+        # Ensure untouched sections remain 100% preserved
+        assert regen_data["module"]["theory"]["title"] == sample_mod["theory"]["title"]
+        assert regen_data["module"]["practical_application"]["project_title"] == sample_mod["practical_application"]["project_title"]
+        assert regen_data["module"]["mini_assessment"]["assessment_title"] == sample_mod["mini_assessment"]["assessment_title"]
+
+        # Delete the inserted module from the test course & verify sequence_order re-normalization (1..2)
+        inserted_mod_id = inserted_course["modules"][0]["module_id"]
+        res_del_mod = client.delete(
+            f"/api/courses/{appended_course['course_id']}/modules/{inserted_mod_id}"
+        )
+        assert res_del_mod.status_code == 200 and res_del_mod.json()["remaining_modules"] == 2
+        res_after_del = client.get(f"/api/courses/{appended_course['course_id']}")
+        rem_orders = [m["sequence_order"] for m in res_after_del.json()["modules"]]
+        assert rem_orders == [1, 2]
+
+        # Clean up test course via DELETE /api/courses/{course_id}
+        res_del_course = client.delete(f"/api/courses/{appended_course['course_id']}")
+        assert res_del_course.status_code == 200 and res_del_course.json()["status"] == "deleted"
+        print(
+            f"  [PASS] v1.0.3 Single-Section AI Regeneration ({regen_data['model_used']}, {regen_data['latency_seconds']}s), "
+            f"Drag-and-Drop Reorder & Delete Module/Course verified"
+        )
+
+        # 22. Verify v1.0.4 Per-Chapter Practical Labs, Specific-Chapter AI Regeneration, Chapter Delete & Chapter Drag-and-Drop
+        assert 'id="chapter-practical-labs"' in html_body
+        assert 'id="btn-toggle-all-labs"' in html_body
+        assert 'id="regen-chapter-select"' in html_body
+        assert "practical_labs" in ca_data and len(ca_data["practical_labs"]) == 12
+
+        res_lab_pdf = client.post(
+            "/api/export/download",
+            data={
+                "module_json": _json.dumps(sample_mod),
+                "format_type": "pdf",
+                "doc_type": "lab_handout",
+                "target_chapters": "12",
+                "chapter_index": "2"
+            }
+        )
+        assert res_lab_pdf.status_code == 200 and res_lab_pdf.content.startswith(b"%PDF")
+        assert "chapter_2_lab_handout.pdf" in res_lab_pdf.headers.get("content-disposition", "")
+
+        ch2_key = sample_mod["theory"]["slide_breakdown_notes"][1]
+        res_ch_regen = client.post(
+            "/api/regenerate-section",
+            json={
+                "module": sample_mod,
+                "section_name": "practical_application",
+                "chapter_index": 2,
+                "chapter_key": ch2_key,
+                "educator_feedback": "Focus Chapter 2 lab on building a smart thermostat class with temperature bounds.",
+                "provider": "gemini",
+                "model": "gemini-3-flash-preview"
+            }
+        )
+        assert res_ch_regen.status_code == 200
+        ch_regen_data = res_ch_regen.json()
+        assert ch_regen_data["validation_passed"] is True
+        assert ch_regen_data["chapter_index"] == 2
+        overrides = ch_regen_data["module"]["theory"].get("chapter_overrides") or {}
+        assert ch2_key in overrides and "lab" in overrides[ch2_key]
+        print(
+            f"  [PASS] v1.0.4 Specific-Chapter AI Regeneration (Ch 2 Lab via {ch_regen_data['model_used']}, {ch_regen_data['latency_seconds']}s), "
+            f"Per-Chapter Labs ({len(res_lab_pdf.content)}B PDF), Chapter Drag-and-Drop & Delete verified"
+        )
+
+        # 23. Verify v1.0.5 Decluttered Action Menus & Per-Chapter / Quiz Manual Editing Sync to Exports
+        assert 'id="chapter-edit-modal"' in html_body
+        assert 'openFullQuizManualEditor()' in html_body
+        assert 'class="chapter-menu-dropdown hidden"' in html_body
+
+        manual_mod = _json.loads(_json.dumps(sample_mod))
+        ch1_key = manual_mod["theory"]["slide_breakdown_notes"][0]
+        manual_mod["theory"]["chapter_overrides"] = {
+            ch1_key: {
+                "slides": [
+                    {
+                        "slide_title": "Custom Educator Edited Slide 1",
+                        "bullets": ["Manually edited bullet point for Chapter 1"],
+                        "speaker_notes": ""
+                    }
+                ],
+                "quiz": [
+                    {
+                        "question_id": 1,
+                        "question_type": "multiple_choice",
+                        "prompt": "Custom Manually Edited Chapter 1 Question?",
+                        "options": [
+                            {"key": "A", "text": "Edited Correct Option"},
+                            {"key": "B", "text": "Distractor Option"}
+                        ],
+                        "correct_answer": "A",
+                        "explanation": "Verified by manual educator edit."
+                    }
+                ]
+            }
+        }
+        res_manual_gs = client.post("/api/export/google-forms-script?target_chapters=12&chapter_index=1", json=manual_mod)
+        assert res_manual_gs.status_code == 200
+        assert "Custom Manually Edited Chapter 1 Question?" in res_manual_gs.json()["script"]
+        res_manual_pptx = client.post(
+            "/api/export/download",
+            data={
+                "module_json": _json.dumps(manual_mod),
+                "format_type": "pptx",
+                "doc_type": "slides",
+                "target_chapters": "12",
+                "chapter_index": "1",
+                "slides_per_chapter": "5"
+            }
+        )
+        assert res_manual_pptx.status_code == 200 and res_manual_pptx.content.startswith(b"PK")
+        print(
+            f"  [PASS] v1.0.5 Decluttered Action Dropdowns & Per-Chapter Manual Editor verified "
+            f"(Manual Quiz -> Google Forms .gs & Manual Slides -> PPTX {len(res_manual_pptx.content)}B synced)"
+        )
+
+        # 24. Verify v1.0.6 Authentication Hardening (PBKDF2-HMAC-SHA256, HS256 JWT, Ownership Guard & AES-256-GCM Key Vault)
+        import uuid as _uuid
+        from app.core.security import decode_access_token, decrypt_api_key
+        from app.core.database import SessionLocal as _SessionLocal
+        from app.models.entities import User as _UserModel, UserApiKey as _UserApiKey
+
+        assert 'id="user-vault-panel"' in html_body
+        assert 'id="jwt-session-banner"' in html_body
+        assert 'id="fallback-cache-banner"' in html_body
+        assert 'id="version-history-modal"' in html_body
+        assert 'id="course-export-menu-wrap"' in html_body
+
+        # Unauthenticated /me and /vault/keys must return 401
+        assert client.get("/api/users/me").status_code == 401
+        assert client.get("/api/users/vault/keys").status_code == 401
+
+        uniq_a = f"auth_a_{_uuid.uuid4().hex[:8]}@scholar.ai"
+        uniq_b = f"auth_b_{_uuid.uuid4().hex[:8]}@scholar.ai"
+        reg_a = client.post("/api/users/register", json={"name": "Dr. Auth A", "email": uniq_a, "password": "StrongPassword!24"})
+        assert reg_a.status_code == 201
+        data_a = reg_a.json()
+        tok_a = data_a["access_token"]
+        assert tok_a and len(tok_a.split(".")) == 3
+        claims_a = decode_access_token(tok_a)
+        assert int(claims_a["sub"]) == data_a["user_id"]
+
+        # Verify password stored as PBKDF2-HMAC-SHA256 in SQLite
+        _db = _SessionLocal()
+        try:
+            u_row = _db.query(_UserModel).filter(_UserModel.user_id == data_a["user_id"]).first()
+            assert u_row.password_hash.startswith("pbkdf2_sha256$200000$")
+        finally:
+            _db.close()
+
+        # Verify /me with valid Bearer JWT
+        me_res = client.get("/api/users/me", headers={"Authorization": f"Bearer {tok_a}"})
+        assert me_res.status_code == 200 and me_res.json()["email"] == uniq_a
+
+        # Verify AES-256-GCM Encrypted API Key Vault (ciphertext at rest, round-trip decrypt, masked hint only)
+        raw_secret_key = "AIzaSyTestSecretKey_ScholarAI_2026_XYZ9"
+        v_save = client.post(
+            "/api/users/vault/keys",
+            headers={"Authorization": f"Bearer {tok_a}"},
+            json={"provider": "gemini", "api_key": raw_secret_key}
+        )
+        assert v_save.status_code == 201
+        assert v_save.json()["encryption_cipher"] == "AES-256-GCM"
+        assert raw_secret_key not in _json.dumps(v_save.json())
+        _db = _SessionLocal()
+        try:
+            k_row = _db.query(_UserApiKey).filter(_UserApiKey.user_id == data_a["user_id"], _UserApiKey.provider == "gemini").first()
+            assert k_row and k_row.encrypted_key.startswith("aes256gcm$")
+            assert raw_secret_key not in k_row.encrypted_key
+            assert decrypt_api_key(k_row.encrypted_key) == raw_secret_key
+        finally:
+            _db.close()
+        v_list = client.get("/api/users/vault/keys", headers={"Authorization": f"Bearer {tok_a}"})
+        assert v_list.status_code == 200 and len(v_list.json()) == 1
+        assert client.delete("/api/users/vault/keys/gemini", headers={"Authorization": f"Bearer {tok_a}"}).status_code == 200
+
+        # Verify Course Ownership Guard (Educator B with valid JWT cannot mutate Educator A's course -> 403)
+        reg_b = client.post("/api/users/register", json={"name": "Dr. Auth B", "email": uniq_b, "password": "StrongPassword!25"})
+        tok_b = reg_b.json()["access_token"]
+        owned_course = client.post(
+            "/api/courses/",
+            headers={"Authorization": f"Bearer {tok_a}"},
+            json={
+                "user_id": data_a["user_id"],
+                "course_title": "JWT Protected Security Course",
+                "target_complexity": "Intermediate",
+                "modules": [sample_mod]
+            }
+        )
+        assert owned_course.status_code == 201
+        owned_cid = owned_course.json()["course_id"]
+        owned_mid = owned_course.json()["modules"][0]["module_id"]
+        forbidden_pub = client.put(f"/api/courses/{owned_cid}/publish", headers={"Authorization": f"Bearer {tok_b}"})
+        assert forbidden_pub.status_code == 403
+        forbidden_del = client.delete(f"/api/courses/{owned_cid}", headers={"Authorization": f"Bearer {tok_b}"})
+        assert forbidden_del.status_code == 403
+        print("  [PASS] v1.0.6 Auth Hardening verified (PBKDF2-HMAC-SHA256, HS256 JWT, 401/403 Ownership Guard & AES-256-GCM API Key Vault)")
+
+        # 25. Verify v1.0.6 Exponential Backoff & Safe Cached Fallback
+        import asyncio as _asyncio
+        import httpx as _httpx
+        from app.services.cache_fallback import SafeCurriculumCache
+        from app.schemas.curriculum import CourseModuleSchema as _CMSchema
+
+        parsed_sample = _CMSchema.model_validate(sample_mod)
+        SafeCurriculumCache.save_validated_module(
+            topic="Quantum Cryptography & Lattice Signatures",
+            target_complexity="Advanced",
+            module=parsed_sample,
+            provider_used="Test Cache Seeder",
+            model_used="gemini-3-flash-preview"
+        )
+        exact_hit = SafeCurriculumCache.lookup_safe_fallback("Quantum Cryptography & Lattice Signatures", "Advanced")
+        assert exact_hit is not None and "Exact Verified Cache" in exact_hit[1]
+        sim_hit = SafeCurriculumCache.lookup_safe_fallback("Introduction to Quantum Cryptography Lattice", "Advanced")
+        assert sim_hit is not None
+
+        # Simulate transient HTTP 429 then HTTP 200 to verify explicit exponential backoff retry counter
+        synth_bo = SynthesizerService()
+        call_counter = {"n": 0}
+        class _FakeClient:
+            async def post(self, url, headers=None, json=None):
+                call_counter["n"] += 1
+                req = _httpx.Request("POST", url)
+                if call_counter["n"] == 1:
+                    return _httpx.Response(429, headers={"Retry-After": "0.25"}, request=req)
+                return _httpx.Response(200, json={"ok": True}, request=req)
+
+        bo_resp = _asyncio.run(
+            synth_bo._post_with_exponential_backoff(
+                _FakeClient(), "https://example.test/api", {}, {"test": 1}, max_attempts=2, base_delay=0.05
+            )
+        )
+        assert bo_resp.status_code == 200 and synth_bo.last_backoff_retries == 1
+
+        st_v106 = client.get("/api/status").json()
+        assert st_v106["security_hardening"]["api_key_vault"] == "AES-256-GCM"
+        assert st_v106["safe_cached_fallback"]["cached_modules"] >= 1
+        print(
+            f"  [PASS] v1.0.6 Exponential Backoff (429->200 retries={synth_bo.last_backoff_retries}) & "
+            f"Safe Cached Fallback ({st_v106['safe_cached_fallback']['cached_modules']} cached modules) verified"
+        )
+
+        # 26. Verify v1.0.6 Module Version History (Non-Destructive Restore) & Multi-Module Combined Course Exports (.pptx / .pdf / .zip)
+        import io as _io
+        import zipfile as _zipfile
+
+        # Add a second module to owned_course so multi-module export covers 2 modules
+        mod2_payload = _json.loads(_json.dumps(sample_mod))
+        mod2_payload["module_title"] = "Module 2: Advanced Design Patterns & Concurrency"
+        res_add_m2 = client.post(f"/api/courses/{owned_cid}/modules", json=mod2_payload)
+        assert res_add_m2.status_code == 201 and len(res_add_m2.json()["modules"]) == 2
+
+        # Check initial v1 version exists
+        v_list_1 = client.get(f"/api/courses/{owned_cid}/modules/{owned_mid}/versions")
+        assert v_list_1.status_code == 200 and len(v_list_1.json()) == 1
+        v1_id = v_list_1.json()[0]["version_id"]
+        orig_title = v_list_1.json()[0]["module_title"]
+
+        # Edit module title -> creates v2
+        res_edit_v2 = client.put(
+            f"/api/courses/{owned_cid}/modules/{owned_mid}",
+            headers={"Authorization": f"Bearer {tok_a}"},
+            json={"module_title": "Edited v2 Title for History Test", "change_summary": "Updated module title in v2"}
+        )
+        assert res_edit_v2.status_code == 200
+        v_list_2 = client.get(f"/api/courses/{owned_cid}/modules/{owned_mid}/versions").json()
+        assert len(v_list_2) == 2 and v_list_2[0]["version_number"] == 2
+
+        # Non-destructive restore back to v1 -> creates v3 and restores original title
+        res_restore = client.post(
+            f"/api/courses/{owned_cid}/modules/{owned_mid}/versions/{v1_id}/restore",
+            headers={"Authorization": f"Bearer {tok_a}"}
+        )
+        assert res_restore.status_code == 200
+        assert res_restore.json()["module_title"] == orig_title
+        v_list_3 = client.get(f"/api/courses/{owned_cid}/modules/{owned_mid}/versions").json()
+        assert len(v_list_3) == 3 and "Restored from v1" in v_list_3[0]["change_summary"]
+
+        # Multi-module Combined Course Exports: Master PPTX, Handbook PDF, and Complete ZIP Bundle
+        exp_pptx = client.get(f"/api/courses/{owned_cid}/export?format_type=pptx&slides_per_chapter=4")
+        assert exp_pptx.status_code == 200 and exp_pptx.content.startswith(b"PK")
+
+        exp_pdf = client.get(f"/api/courses/{owned_cid}/export?format_type=pdf")
+        assert exp_pdf.status_code == 200 and exp_pdf.content.startswith(b"%PDF")
+
+        exp_zip = client.get(f"/api/courses/{owned_cid}/export?format_type=zip&slides_per_chapter=4")
+        assert exp_zip.status_code == 200 and exp_zip.content.startswith(b"PK")
+        with _zipfile.ZipFile(_io.BytesIO(exp_zip.content), "r") as zf:
+            names = zf.namelist()
+            assert "00_Course_Handbook.pdf" in names
+            assert "00_Master_Course_Slides.pptx" in names
+            assert "00_Course_Metadata.json" in names
+            assert any(n.startswith("module_01_") and n.endswith("google_forms_quiz.gs") for n in names)
+            assert any(n.startswith("module_02_") and n.endswith("slides.pptx") for n in names)
+
+        # Clean up test course using owner's Bearer JWT
+        assert client.delete(f"/api/courses/{owned_cid}", headers={"Authorization": f"Bearer {tok_a}"}).status_code == 200
+        print(
+            f"  [PASS] v1.0.6 Module Version History (v1->v2->v3 non-destructive restore) & "
+            f"Multi-Module Course Exports verified (PPTX: {len(exp_pptx.content)}B | PDF: {len(exp_pdf.content)}B | ZIP: {len(exp_zip.content)}B)"
+        )
+
+        # 27. Verify v1.0.8 Pre-Generation Module Destination Modal & Single-Column Self-Made vs Community-Saved Containers
+        assert 'id="module-target-modal"' in html_body
+        assert 'id="radio-target-new"' in html_body and 'id="radio-target-existing"' in html_body
+        assert 'id="my-modules-list-stage"' in html_body
+        assert 'id="self-made-modules-list"' in html_body
+        assert 'id="community-saved-modules-list"' in html_body
+        assert 'id="btn-back-to-modules"' in html_body
+
+        sm_res = client.post(
+            "/api/courses/",
+            headers={"Authorization": f"Bearer {tok_a}"},
+            json={
+                "user_id": data_a["user_id"],
+                "course_title": "Self-Made Python Module",
+                "target_complexity": "Foundational",
+                "modules": [sample_mod]
+            }
+        )
+        assert sm_res.status_code == 201 and sm_res.json()["source_type"] == "self_made"
+        sm_cid = sm_res.json()["course_id"]
+        client.put(f"/api/courses/{sm_cid}/publish", headers={"Authorization": f"Bearer {tok_a}"})
+
+        cl_res = client.post(f"/api/courses/{sm_cid}/clone?target_user_id={reg_b.json()['user_id']}")
+        assert cl_res.status_code == 201 and cl_res.json()["source_type"] == "community_saved"
+        cl_cid = cl_res.json()["course_id"]
+
+        b_list = client.get(f"/api/courses/?user_id={reg_b.json()['user_id']}").json()
+        assert any(c["course_id"] == cl_cid and c["source_type"] == "community_saved" for c in b_list)
+        client.delete(f"/api/courses/{sm_cid}", headers={"Authorization": f"Bearer {tok_a}"})
+        client.delete(f"/api/courses/{cl_cid}", headers={"Authorization": f"Bearer {tok_b}"})
+        print("  [PASS] v1.0.8 Module Destination Modal & Single-Column Self-Made vs Community-Saved Containers verified")
+
+    print("\n" + "=" * 78)
+    print("  ALL 27/27 v1.0.8 MODULE-FIRST WORKFLOW & FULL PLATFORM TESTS PASSED!")
+    print("=" * 78)
+
+
+if __name__ == "__main__":
+    run_v08_frontend_tests()
