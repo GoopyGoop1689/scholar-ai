@@ -382,7 +382,16 @@ class SynthesizerService:
         self.last_used_cached_fallback = False
         self.last_fallback_reason = None
 
-        if self.use_mock or not api_key:
+        failover_candidates = (
+            [(endpoint, api_key, model, provider_name)]
+            if (disable_failover and api_key)
+            else self._build_failover_chain(
+                provider_override=provider_override,
+                model_override=model_override
+            )
+        )
+
+        if self.use_mock or not failover_candidates:
             cached = SafeCurriculumCache.lookup_safe_fallback(topic, target_complexity)
             if cached:
                 mod, src_desc = cached
@@ -435,13 +444,7 @@ class SynthesizerService:
         self.last_system_prompt = system_instruction
         self.last_user_prompt = user_content
 
-        if disable_failover:
-            failover_chain = [(endpoint, api_key, model, provider_name)]
-        else:
-            failover_chain = self._build_failover_chain(
-                provider_override=provider_override,
-                model_override=model_override
-            )
+        failover_chain = failover_candidates
 
         for idx, (cand_endpoint, cand_key, cand_model, cand_provider) in enumerate(failover_chain):
             try:

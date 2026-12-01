@@ -726,5 +726,22 @@
       "Added mini password tip, live strength meter, and automatic 5-rule live checklist (8+ chars, upper, lower, number, special) on registration & password change + backend validation.",
       "Verified all 30/30 automated tests pass."
     ]
+  },
+  {
+    "version": "v1.1.4",
+    "folder": "version_backlog/v1.1.4_remove_vault_ui_and_smart_model_failover",
+    "timestamp": "2026-12-01 19:06:01",
+    "summary": "Removed API Key Vault UI from educator profiles and added smart model dropdown filtering + live failover when an unconfigured provider is requested.",
+    "changed_files": [
+      "backend/app/services/synthesizer.py",
+      "frontend/index.html",
+      "frontend/app.js",
+      "backend/test_frontend_dashboard.py"
+    ],
+    "details": [
+      "Removed #user-vault-panel and vault tabs from #user-modal and profile dropdown.",
+      "Added filterModelDropdownsByConfiguredProviders() in frontend/app.js driven by GET /api/status.",
+      "Updated SynthesizerService.generate_course_module() to check failover_candidates before dropping to cache/mock."
+    ]
   }
 ]

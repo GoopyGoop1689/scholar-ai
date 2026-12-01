@@ -110,10 +110,32 @@ function switchWorkspaceView(viewName) {
 async function fetchGatewayStatus() {
   try {
     const res = await fetch("/api/status");
-    await res.json();
+    const data = await res.json();
+    const configured = data?.providers_configured || {};
+    filterModelDropdownsByConfiguredProviders(configured);
   } catch (err) {
     // Status check silent in simplified UI
   }
+}
+
+function filterModelDropdownsByConfiguredProviders(configured) {
+  const selectIds = ["model-select", "add-topic-model-select", "regen-model-select"];
+  selectIds.forEach((id) => {
+    const sel = document.getElementById(id);
+    if (!sel) return;
+    let firstValidValue = null;
+    Array.from(sel.options).forEach((opt) => {
+      const [prov] = (opt.value || "").split("|");
+      const isAvail = Boolean(configured[prov]);
+      opt.disabled = !isAvail;
+      opt.hidden = !isAvail;
+      if (isAvail && !firstValidValue) firstValidValue = opt.value;
+    });
+    const currentOpt = sel.options[sel.selectedIndex];
+    if (currentOpt && currentOpt.disabled && firstValidValue) {
+      sel.value = firstValidValue;
+    }
+  });
 }
 
 async function fetchModelsAndPresets() {

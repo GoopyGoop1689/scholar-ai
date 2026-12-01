@@ -657,7 +657,7 @@ def run_v08_frontend_tests():
         from app.core.database import SessionLocal as _SessionLocal
         from app.models.entities import User as _UserModel, UserApiKey as _UserApiKey
 
-        assert 'id="user-vault-panel"' in html_body
+        assert 'id="user-vault-panel"' not in html_body
         assert 'id="jwt-session-banner"' in html_body
         assert 'id="fallback-cache-banner"' in html_body
         assert 'id="version-history-modal"' in html_body
