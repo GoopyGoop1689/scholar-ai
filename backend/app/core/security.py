@@ -10,9 +10,10 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import secrets
 import time
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -59,8 +60,32 @@ def _get_aes256_key() -> bytes:
 
 
 # ---------------------------------------------------------------------------
-# 1. PBKDF2-HMAC-SHA256 Password Hashing (with legacy upgrade support)
+# 1. PBKDF2-HMAC-SHA256 Password Hashing & Strength Validation
 # ---------------------------------------------------------------------------
+
+def validate_password_strength(password: str) -> Tuple[bool, List[str]]:
+    """
+    Validates that a newly created password meets Scholar.AI's 5 security criteria:
+      1. At least 8 characters
+      2. At least 1 uppercase letter (A-Z)
+      3. At least 1 lowercase letter (a-z)
+      4. At least 1 number (0-9)
+      5. At least 1 special character (!@#$%^&*...)
+    """
+    pwd = password or ""
+    missing: List[str] = []
+    if len(pwd) < 8:
+        missing.append("at least 8 characters")
+    if not re.search(r"[A-Z]", pwd):
+        missing.append("at least 1 uppercase letter (A-Z)")
+    if not re.search(r"[a-z]", pwd):
+        missing.append("at least 1 lowercase letter (a-z)")
+    if not re.search(r"[0-9]", pwd):
+        missing.append("at least 1 number (0-9)")
+    if not re.search(r"[^A-Za-z0-9]", pwd):
+        missing.append("at least 1 special character (e.g. !@#$%)")
+    return (len(missing) == 0), missing
+
 
 def hash_password_pbkdf2(password: str) -> str:
     """Hashes a plaintext password with a unique 16-byte CSPRNG salt using PBKDF2-HMAC-SHA256."""

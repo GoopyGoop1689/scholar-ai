@@ -7,11 +7,111 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Lexend:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/styles.css?v=1.0.9" />
+  <link rel="stylesheet" href="/static/styles.css?v=1.1.3" />
 </head>
 <body>
-  <!-- Top Navigation Header -->
-  <header class="topbar">
+  <!-- =========================================================================
+       FIRST PAGE: SINGLE-ACCOUNT AUTHENTICATION GATE (SIGN IN / REGISTER)
+       ========================================================================= -->
+  <section id="auth-gate-screen" class="auth-gate-wrapper">
+    <div class="auth-gate-card card">
+      <div class="auth-gate-brand">
+        <div class="brand-badge">S.AI</div>
+        <div>
+          <h1 style="font-size:1.35rem; margin:0; color:var(--text);">Scholar.AI</h1>
+          <p class="muted small" style="margin:0;">Deterministic STEM Curriculum Studio</p>
+        </div>
+      </div>
+
+      <div class="modal-tab-bar auth-gate-tabs" role="tablist">
+        <button type="button" class="modal-tab-btn active" data-gate-tab="login" id="gate-tab-login">Sign In</button>
+        <button type="button" class="modal-tab-btn" data-gate-tab="register" id="gate-tab-register">Create Account</button>
+      </div>
+
+      <div id="gate-auth-alert" class="error-banner hidden" style="margin-top:0.85rem;"></div>
+
+      <!-- Gate Tab 1: Sign In -->
+      <form id="gate-login-form" style="margin-top:1rem;">
+        <div class="form-group">
+          <label for="gate-login-email">Institutional Email <span class="req">*</span></label>
+          <input type="email" id="gate-login-email" placeholder="e.g., wen.zhan@scholar.ai" autocomplete="username" required />
+        </div>
+
+        <div class="form-group">
+          <label for="gate-login-password">Password <span class="req">*</span></label>
+          <input type="password" id="gate-login-password" placeholder="Enter your password" autocomplete="current-password" required />
+        </div>
+
+        <button type="submit" class="btn primary full-width" id="btn-gate-login" style="padding:0.7rem; margin-top:0.25rem;">
+          Sign In to Workspace
+        </button>
+
+        <p class="muted small" style="text-align:center; margin-top:0.9rem;">
+          New to Scholar.AI?
+          <button type="button" class="inline-link-btn" id="btn-switch-to-register">Create an educator account</button>
+        </p>
+      </form>
+
+      <!-- Gate Tab 2: Register New Educator Account (with Automatic Password Checklist) -->
+      <form id="gate-register-form" class="hidden" style="margin-top:1rem;">
+        <div class="form-group">
+          <label for="gate-reg-name">Educator Full Name &amp; Title <span class="req">*</span></label>
+          <input type="text" id="gate-reg-name" placeholder="e.g., Dr. Grace Hopper (Senior Lecturer)" autocomplete="name" required />
+        </div>
+
+        <div class="form-group">
+          <label for="gate-reg-email">Institutional Email <span class="req">*</span></label>
+          <input type="email" id="gate-reg-email" placeholder="e.g., grace.hopper@university.edu" autocomplete="email" required />
+        </div>
+
+        <div class="form-group">
+          <label for="gate-reg-password">Create Password <span class="req">*</span></label>
+          <div class="pwd-input-wrap">
+            <input type="password" id="gate-reg-password" placeholder="Create a strong password" autocomplete="new-password" required />
+            <button type="button" class="pwd-toggle-btn" id="btn-toggle-reg-pwd" aria-label="Show or hide password">Show</button>
+          </div>
+
+          <!-- Mini Password Guidance Tip & Automatic Live Checklist -->
+          <div class="password-tip-box" id="password-tip-box">
+            <p class="password-tip-text">
+              <strong>Password Tip:</strong> Combine a memorable phrase with uppercase, numbers, and a symbol. Each rule checks off automatically as you type:
+            </p>
+            <div class="pwd-strength-row">
+              <div class="pwd-strength-track">
+                <div class="pwd-strength-fill" id="reg-pwd-strength-fill" style="width:0%;"></div>
+              </div>
+              <span class="pwd-strength-label" id="reg-pwd-strength-label">Enter password</span>
+            </div>
+            <ul class="password-checklist" id="password-checklist" aria-live="polite">
+              <li class="pwd-rule" data-pwd-rule="length"><span class="pwd-icon">○</span> At least 8 characters</li>
+              <li class="pwd-rule" data-pwd-rule="upper"><span class="pwd-icon">○</span> At least 1 uppercase letter (A–Z)</li>
+              <li class="pwd-rule" data-pwd-rule="lower"><span class="pwd-icon">○</span> At least 1 lowercase letter (a–z)</li>
+              <li class="pwd-rule" data-pwd-rule="number"><span class="pwd-icon">○</span> At least 1 number (0–9)</li>
+              <li class="pwd-rule" data-pwd-rule="special"><span class="pwd-icon">○</span> At least 1 special character (!@#$%^&amp;*)</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="gate-reg-password-confirm">Confirm Password <span class="req">*</span></label>
+          <input type="password" id="gate-reg-password-confirm" placeholder="Re-enter your password" autocomplete="new-password" required />
+          <p class="small hidden" id="gate-reg-match-hint" style="margin-top:0.3rem; font-weight:600;"></p>
+        </div>
+
+        <button type="submit" class="btn primary full-width" id="btn-gate-register" style="padding:0.7rem; margin-top:0.25rem;">
+          Create Account &amp; Sign In
+        </button>
+
+        <p class="muted small" style="text-align:center; margin-top:0.9rem;">
+          Already have an account?
+          <button type="button" class="inline-link-btn" id="btn-switch-to-login">Sign in here</button>
+        </p>
+      </form>
+    </div>
+  </section>
+
+  <!-- Top Navigation Header (Shown only when signed in to 1 active educator account) -->
+  <header class="topbar hidden" id="app-topbar">
     <div class="brand">
       <div class="brand-badge">S.AI</div>
       <h1>Scholar.AI</h1>
@@ -35,38 +135,37 @@
       </button>
     </nav>
 
-    <!-- Top-Right Profile Avatar & Dropdown Menu -->
+    <!-- Top-Right Single-Account Profile Avatar & Dropdown Menu -->
     <div class="profile-menu-container" id="profile-menu-container">
-      <button type="button" class="profile-avatar-btn" id="btn-profile-avatar" aria-label="Open Profile Settings" aria-expanded="false">
-        <span class="avatar-circle" id="header-avatar-initials">GW</span>
+      <button type="button" class="profile-avatar-btn" id="btn-profile-avatar" aria-label="Open Account Menu" aria-expanded="false">
+        <span class="avatar-circle" id="header-avatar-initials">ED</span>
         <span class="profile-chevron" aria-hidden="true">▾</span>
       </button>
 
       <div class="profile-dropdown hidden" id="profile-dropdown" role="menu">
         <div class="profile-dropdown-header">
-          <div class="avatar-circle large" id="dropdown-avatar-initials">GW</div>
+          <div class="avatar-circle large" id="dropdown-avatar-initials">ED</div>
           <div class="profile-dropdown-info">
-            <strong id="dropdown-user-name">Goo Wen Zhan</strong>
-            <span class="muted small" id="dropdown-user-email">wen.zhan@scholar.ai</span>
+            <strong id="dropdown-user-name">Educator</strong>
+            <span class="muted small" id="dropdown-user-email">educator@scholar.ai</span>
+            <span class="badge published" style="margin-top:0.25rem; display:inline-block; font-size:0.68rem;">Signed In (HS256 JWT)</span>
           </div>
         </div>
 
-        <div class="profile-dropdown-section">
-          <span class="dropdown-section-label">Switch Profile</span>
-          <div id="dropdown-user-list" class="dropdown-user-list"></div>
-        </div>
-
-        <div class="profile-dropdown-footer">
+        <div class="profile-dropdown-footer" style="display:flex; flex-direction:column; gap:0.4rem;">
           <button type="button" class="dropdown-action-btn" id="btn-open-user-modal">
-            Profile Settings &amp; Sign In / Register
+            Account Security &amp; API Key Vault
+          </button>
+          <button type="button" class="dropdown-action-btn danger-action" id="btn-header-signout">
+            Sign Out
           </button>
         </div>
       </div>
     </div>
   </header>
 
-  <!-- Main Workspace Container -->
-  <main class="workspace">
+  <!-- Main Workspace Container (Shown only when signed in) -->
+  <main class="workspace hidden" id="app-workspace">
 
     <!-- =======================================================================
          VIEW 1: CREATE COURSE (STREAMLINED SINGLE-PANEL FORM)
@@ -927,7 +1026,7 @@
   </dialog>
 
   <!-- =======================================================================
-       MODAL DIALOG: MULTI-USER EDUCATOR AUTH (JWT HS256) & AES-256 KEY VAULT
+       MODAL DIALOG: SINGLE-ACCOUNT SECURITY (CHANGE PASSWORD) & AES-256 VAULT
        ======================================================================= -->
   <dialog id="user-modal" class="override-dialog" style="max-width:560px;">
     <div class="dialog-header">
@@ -939,48 +1038,53 @@
     </div>
 
     <div class="modal-tab-bar" role="tablist">
-      <button type="button" class="modal-tab-btn active" data-auth-tab="account" id="tab-auth-account">Account &amp; JWT Session</button>
+      <button type="button" class="modal-tab-btn active" data-auth-tab="account" id="tab-auth-account">Account &amp; Password</button>
       <button type="button" class="modal-tab-btn" data-auth-tab="vault" id="tab-auth-vault">Encrypted API Vault (AES-256)</button>
     </div>
 
-    <!-- Tab 1: Account & JWT Session -->
+    <!-- Tab 1: Active Account & Change Password -->
     <form method="dialog" id="user-auth-form">
       <div id="user-auth-alert" class="error-banner hidden" style="margin:0.8rem 1.35rem 0;"></div>
+      <div id="user-auth-success" class="muted small hidden" style="margin:0.8rem 1.35rem 0; color:var(--emerald); font-weight:600;"></div>
 
       <div class="dialog-body">
         <div class="jwt-status-pill" id="jwt-session-banner">
-          <span id="jwt-session-text">Session Status: Checking...</span>
-          <button type="button" class="btn secondary small-btn hidden" id="btn-jwt-signout">Sign Out</button>
+          <span id="jwt-session-text">JWT Session Active (HS256)</span>
+          <button type="button" class="btn secondary small-btn" id="btn-jwt-signout">Sign Out</button>
+        </div>
+
+        <h4 style="font-size:0.88rem; margin-bottom:0.55rem;">Change Account Password</h4>
+
+        <div class="form-group">
+          <label for="change-current-password">Current Password <span class="req">*</span></label>
+          <input type="password" id="change-current-password" placeholder="Enter current password" required />
         </div>
 
         <div class="form-group">
-          <label for="auth-mode-select">Action</label>
-          <select id="auth-mode-select">
-            <option value="login" selected>Sign In to Existing Account (Issue JWT)</option>
-            <option value="register">Register New Educator Account</option>
-          </select>
-        </div>
-
-        <div class="form-group hidden" id="auth-name-group">
-          <label for="auth-name-input">Educator Full Name &amp; Title <span class="req">*</span></label>
-          <input type="text" id="auth-name-input" placeholder="e.g., Dr. Grace Hopper (Senior Lecturer)" />
-        </div>
-
-        <div class="form-group">
-          <label for="auth-email-input">Institutional Email Address <span class="req">*</span></label>
-          <input type="text" id="auth-email-input" placeholder="e.g., wen.zhan@scholar.ai" required />
-        </div>
-
-        <div class="form-group">
-          <label for="auth-password-input">Password <span class="req">*</span></label>
-          <input type="password" id="auth-password-input" value="scholar123" required style="width:100%; padding:0.6rem 0.75rem; border:1px solid #cbd5e1; border-radius:7px;" />
+          <label for="change-new-password">New Password <span class="req">*</span></label>
+          <input type="password" id="change-new-password" placeholder="Create a strong new password" required />
+          <div class="password-tip-box" style="margin-top:0.5rem;">
+            <div class="pwd-strength-row">
+              <div class="pwd-strength-track">
+                <div class="pwd-strength-fill" id="chg-pwd-strength-fill" style="width:0%;"></div>
+              </div>
+              <span class="pwd-strength-label" id="chg-pwd-strength-label">Enter new password</span>
+            </div>
+            <ul class="password-checklist" id="change-password-checklist">
+              <li class="pwd-rule" data-pwd-rule="length"><span class="pwd-icon">○</span> At least 8 characters</li>
+              <li class="pwd-rule" data-pwd-rule="upper"><span class="pwd-icon">○</span> At least 1 uppercase letter (A–Z)</li>
+              <li class="pwd-rule" data-pwd-rule="lower"><span class="pwd-icon">○</span> At least 1 lowercase letter (a–z)</li>
+              <li class="pwd-rule" data-pwd-rule="number"><span class="pwd-icon">○</span> At least 1 number (0–9)</li>
+              <li class="pwd-rule" data-pwd-rule="special"><span class="pwd-icon">○</span> At least 1 special character (!@#$%^&amp;*)</li>
+            </ul>
+          </div>
         </div>
       </div>
 
       <div class="dialog-footer">
         <button type="button" class="btn secondary" id="btn-cancel-user-modal">Close</button>
         <button type="submit" class="btn primary" id="btn-submit-user-auth">
-          Sign In &amp; Start JWT Session
+          Update Password
         </button>
       </div>
     </form>
@@ -1314,6 +1418,6 @@
     <input type="hidden" name="slides_per_chapter" id="dl-slides-per-chapter" value="5" />
   </form>
 
-  <script src="/static/app.js?v=1.0.9"></script>
+  <script src="/static/app.js?v=1.1.3"></script>
 </body>
 </html>

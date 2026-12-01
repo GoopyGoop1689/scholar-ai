@@ -9,6 +9,7 @@ from app.core.security import (
     hash_password_pbkdf2,
     mask_api_key,
     require_current_user,
+    validate_password_strength,
     verify_password,
 )
 from app.models.entities import User, UserApiKey
@@ -77,6 +78,13 @@ def register_user(payload: UserRegisterRequest, db: Session = Depends(get_db)):
             detail=f"An educator account with email '{clean_email}' is already registered."
         )
 
+    is_strong, missing_rules = validate_password_strength(payload.password)
+    if not is_strong:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Password does not meet security requirements: needs {', '.join(missing_rules)}."
+        )
+
     new_user = User(
         name=payload.name.strip(),
         email=clean_email,
@@ -131,6 +139,12 @@ def change_password(
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Current password is incorrect."
+        )
+    is_strong, missing_rules = validate_password_strength(payload.new_password)
+    if not is_strong:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"New password does not meet security requirements: needs {', '.join(missing_rules)}."
         )
     current_user.password_hash = hash_password_pbkdf2(payload.new_password)
     db.commit()

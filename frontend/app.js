@@ -7,8 +7,9 @@
 
 const state = {
   inputMode: "prompt", // 'prompt' | 'upload'
-  currentUserId: parseInt(localStorage.getItem("scholar_active_user_id") || "1", 10),
-  currentUserName: localStorage.getItem("scholar_active_user_name") || "Goo Wen Zhan (Lead Educator)",
+  currentUserId: null,
+  currentUserName: "",
+  currentUserEmail: "",
   authToken: localStorage.getItem("scholar_jwt_token") || "",
   usersList: [],
   currentModule: null,
@@ -17,7 +18,8 @@ const state = {
   activeModuleId: null,
   evaluationSummary: null,
   revealAllQuizAnswers: false,
-  acmPresets: []
+  acmPresets: [],
+  workspaceInitialized: false
 };
 
 function getAuthHeaders(extra = {}) {
@@ -39,33 +41,19 @@ function escapeHtml(str) {
     .replace(/'/g, "&#039;");
 }
 
-// Initialize Dashboard on DOM Load
+// Initialize Dashboard on DOM Load (First Page = Single-Account Sign In / Register Gate)
 document.addEventListener("DOMContentLoaded", async () => {
+  bindAuthGateScreen();
   bindNavigation();
   bindUserControls();
   bindStudioControls();
   bindOverrideModal();
   bindCoursesAndLibraryControls();
-
-  await Promise.all([
-    fetchUsers(),
-    fetchGatewayStatus(),
-    fetchModelsAndPresets(),
-    fetchEvaluationSummary(),
-    fetchAiTestingDecisionLogs(),
-    loadMyCourses(),
-    loadCommunityLibrary()
-  ]);
-
   bindAddTopicModal();
   bindVersionHistoryModal();
   bindModuleTargetModal();
-  checkDuplicateCourseTopic();
 
-  // Pre-populate the Lesson Viewer with a sample module in the background while keeping Create Course active
-  if (state.evaluationSummary?.model_benchmarks?.length > 0) {
-    loadBenchmarkedModelIntoStudio(1, false);
-  }
+  await bootstrapAuthSession();
 });
 
 // ============================================================================
@@ -2767,7 +2755,7 @@ async function applyManualOverride() {
 }
 
 // ============================================================================
-// 6. MULTI-USER ACCOUNTS, SAVE COURSE, REORDER MODULES & COMMUNITY LIBRARY
+// 6. SINGLE-ACCOUNT AUTH GATE, PASSWORD CHECKLIST & SESSION ISOLATION (v1.1.3)
 // ============================================================================
 function getInitials(name) {
   if (!name) return "ED";
@@ -2779,70 +2767,326 @@ function getInitials(name) {
   return cleaned.slice(0, 2).toUpperCase() || "ED";
 }
 
+function evaluatePasswordRules(pwd = "") {
+  return {
+    length: pwd.length >= 8,
+    upper: /[A-Z]/.test(pwd),
+    lower: /[a-z]/.test(pwd),
+    number: /[0-9]/.test(pwd),
+    special: /[^A-Za-z0-9]/.test(pwd)
+  };
+}
+
+function bindPasswordChecklist({
+  inputId,
+  checklistId,
+  strengthFillId,
+  strengthLabelId,
+  confirmInputId = null,
+  matchHintId = null
+}) {
+  const inputEl = document.getElementById(inputId);
+  const listEl = document.getElementById(checklistId);
+  const fillEl = document.getElementById(strengthFillId);
+  const labelEl = document.getElementById(strengthLabelId);
+  const confirmEl = confirmInputId ? document.getElementById(confirmInputId) : null;
+  const matchEl = matchHintId ? document.getElementById(matchHintId) : null;
+
+  if (!inputEl || !listEl) return () => ({ allMet: false, matches: true });
+
+  const update = () => {
+    const val = inputEl.value || "";
+    const rules = evaluatePasswordRules(val);
+    let score = 0;
+
+    Object.entries(rules).forEach(([key, met]) => {
+      if (met) score += 1;
+      const li = listEl.querySelector(`[data-pwd-rule="${key}"]`);
+      if (!li) return;
+      li.classList.toggle("met", met);
+      const icon = li.querySelector(".pwd-icon");
+      if (icon) icon.textContent = met ? "✓" : "○";
+    });
+
+    if (fillEl && labelEl) {
+      const pct = val.length === 0 ? 0 : Math.round((score / 5) * 100);
+      fillEl.style.width = `${pct}%`;
+      if (val.length === 0) {
+        fillEl.style.background = "#ded6c9";
+        labelEl.textContent = "Enter password";
+        labelEl.style.color = "var(--muted)";
+      } else if (score <= 2) {
+        fillEl.style.background = "var(--danger)";
+        labelEl.textContent = "Weak";
+        labelEl.style.color = "var(--danger)";
+      } else if (score === 3) {
+        fillEl.style.background = "var(--amber)";
+        labelEl.textContent = "Fair";
+        labelEl.style.color = "var(--amber)";
+      } else if (score === 4) {
+        fillEl.style.background = "var(--primary)";
+        labelEl.textContent = "Good";
+        labelEl.style.color = "var(--primary)";
+      } else {
+        fillEl.style.background = "var(--emerald)";
+        labelEl.textContent = "Strong ✓";
+        labelEl.style.color = "var(--emerald)";
+      }
+    }
+
+    let matches = true;
+    if (confirmEl && matchEl) {
+      const cval = confirmEl.value || "";
+      if (!cval) {
+        matchEl.classList.add("hidden");
+        matches = false;
+      } else if (cval === val) {
+        matchEl.textContent = "✓ Passwords match";
+        matchEl.style.color = "var(--emerald)";
+        matchEl.classList.remove("hidden");
+        matches = true;
+      } else {
+        matchEl.textContent = "Passwords do not match yet";
+        matchEl.style.color = "var(--danger)";
+        matchEl.classList.remove("hidden");
+        matches = false;
+      }
+    }
+
+    return { allMet: score === 5, matches };
+  };
+
+  inputEl.addEventListener("input", update);
+  confirmEl?.addEventListener("input", update);
+  update();
+  return update;
+}
+
+function showAuthGateScreen(defaultTab = "login") {
+  document.getElementById("auth-gate-screen")?.classList.remove("hidden");
+  document.getElementById("app-topbar")?.classList.add("hidden");
+  document.getElementById("app-workspace")?.classList.add("hidden");
+  document.getElementById("profile-dropdown")?.classList.add("hidden");
+  switchAuthGateTab(defaultTab);
+}
+
+function switchAuthGateTab(tabName) {
+  const loginForm = document.getElementById("gate-login-form");
+  const regForm = document.getElementById("gate-register-form");
+  const alertEl = document.getElementById("gate-auth-alert");
+  alertEl?.classList.add("hidden");
+  document.querySelectorAll("[data-gate-tab]").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.gateTab === tabName);
+  });
+  loginForm?.classList.toggle("hidden", tabName !== "login");
+  regForm?.classList.toggle("hidden", tabName !== "register");
+}
+
+function renderActiveUserHeader(user) {
+  if (!user) return;
+  const initials = getInitials(user.name);
+  const headerAvatar = document.getElementById("header-avatar-initials");
+  const dropAvatar = document.getElementById("dropdown-avatar-initials");
+  const dropName = document.getElementById("dropdown-user-name");
+  const dropEmail = document.getElementById("dropdown-user-email");
+  if (headerAvatar) headerAvatar.textContent = initials;
+  if (dropAvatar) dropAvatar.textContent = initials;
+  if (dropName) dropName.textContent = user.name;
+  if (dropEmail) dropEmail.textContent = user.email;
+}
+
 async function fetchUsers() {
+  // Single-account mode: refreshes only the authenticated educator's profile via GET /api/users/me
+  if (!state.authToken) return;
   try {
-    const res = await fetch("/api/users/");
+    const res = await fetch("/api/users/me", { headers: getAuthHeaders() });
     if (!res.ok) return;
-    const users = await res.json();
-    state.usersList = users;
-
-    // Ensure currentUserId exists in DB; otherwise default to first user
-    if (!users.some((u) => u.user_id === state.currentUserId) && users.length > 0) {
-      state.currentUserId = users[0].user_id;
-      state.currentUserName = users[0].name;
-    } else {
-      const match = users.find((u) => u.user_id === state.currentUserId);
-      if (match) state.currentUserName = match.name;
-    }
-
-    const activeUser =
-      users.find((u) => u.user_id === state.currentUserId) || {
-        name: state.currentUserName,
-        email: "educator@scholar.ai"
-      };
-
-    // Update top-right avatar initials & dropdown header
-    const initials = getInitials(activeUser.name);
-    const headerAvatar = document.getElementById("header-avatar-initials");
-    const dropAvatar = document.getElementById("dropdown-avatar-initials");
-    const dropName = document.getElementById("dropdown-user-name");
-    const dropEmail = document.getElementById("dropdown-user-email");
-    if (headerAvatar) headerAvatar.textContent = initials;
-    if (dropAvatar) dropAvatar.textContent = initials;
-    if (dropName) dropName.textContent = activeUser.name;
-    if (dropEmail) dropEmail.textContent = activeUser.email;
-
-    // Populate Switch Profile list inside dropdown
-    const listEl = document.getElementById("dropdown-user-list");
-    if (listEl) {
-      listEl.innerHTML = users
-        .map(
-          (u) => `
-          <button type="button" class="dropdown-user-item ${
-            u.user_id === state.currentUserId ? "active" : ""
-          }" onclick="switchActiveUser(${u.user_id})">
-            <span>${escapeHtml(u.name)}</span>
-            <span class="muted small">${u.course_count} course(s)</span>
-          </button>`
-        )
-        .join("");
-    }
+    const me = await res.json();
+    state.currentUserId = me.user_id;
+    state.currentUserName = me.name;
+    state.currentUserEmail = me.email;
+    renderActiveUserHeader(me);
   } catch (err) {
-    console.error("Failed to fetch users:", err);
+    console.error("Failed to refresh active educator profile:", err);
   }
 }
 
-window.switchActiveUser = async function (uid) {
-  const u = state.usersList.find((x) => x.user_id === uid);
-  state.currentUserId = uid;
-  state.currentUserName = u ? u.name : `Educator #${uid}`;
-  localStorage.setItem("scholar_active_user_id", String(uid));
-  localStorage.setItem("scholar_active_user_name", state.currentUserName);
-  const dropdown = document.getElementById("profile-dropdown");
-  if (dropdown) dropdown.classList.add("hidden");
-  await fetchUsers();
-  await loadMyCourses();
-};
+async function enterAuthenticatedWorkspace(userObj) {
+  state.currentUserId = userObj.user_id;
+  state.currentUserName = userObj.name;
+  state.currentUserEmail = userObj.email;
+  localStorage.setItem("scholar_active_user_id", String(userObj.user_id));
+  localStorage.setItem("scholar_active_user_name", userObj.name);
+  renderActiveUserHeader(userObj);
+
+  document.getElementById("auth-gate-screen")?.classList.add("hidden");
+  document.getElementById("app-topbar")?.classList.remove("hidden");
+  document.getElementById("app-workspace")?.classList.remove("hidden");
+
+  await Promise.all([
+    fetchGatewayStatus(),
+    fetchModelsAndPresets(),
+    fetchEvaluationSummary(),
+    fetchAiTestingDecisionLogs(),
+    loadMyCourses(),
+    loadCommunityLibrary()
+  ]);
+
+  switchWorkspaceView("studio");
+  checkDuplicateCourseTopic();
+}
+
+function signOutToAuthGate() {
+  state.authToken = "";
+  state.currentUserId = null;
+  state.currentUserName = "";
+  state.currentUserEmail = "";
+  state.activeCourseId = null;
+  state.activeModuleId = null;
+  state.currentModule = null;
+  state.selectedCourseDetail = null;
+  state.myCoursesCache = [];
+  localStorage.removeItem("scholar_jwt_token");
+  localStorage.removeItem("scholar_active_user_id");
+  localStorage.removeItem("scholar_active_user_name");
+
+  const modal = document.getElementById("user-modal");
+  if (modal && modal.open) modal.close();
+
+  const loginPwd = document.getElementById("gate-login-password");
+  if (loginPwd) loginPwd.value = "";
+  showAuthGateScreen("login");
+}
+
+async function bootstrapAuthSession() {
+  if (!state.authToken) {
+    showAuthGateScreen("login");
+    return;
+  }
+  try {
+    const res = await fetch("/api/users/me", { headers: getAuthHeaders() });
+    if (!res.ok) {
+      signOutToAuthGate();
+      return;
+    }
+    const me = await res.json();
+    await enterAuthenticatedWorkspace(me);
+  } catch (err) {
+    showAuthGateScreen("login");
+  }
+}
+
+function bindAuthGateScreen() {
+  const loginForm = document.getElementById("gate-login-form");
+  const regForm = document.getElementById("gate-register-form");
+  const alertEl = document.getElementById("gate-auth-alert");
+
+  document.querySelectorAll("[data-gate-tab]").forEach((btn) => {
+    btn.addEventListener("click", () => switchAuthGateTab(btn.dataset.gateTab));
+  });
+  document.getElementById("btn-switch-to-register")?.addEventListener("click", () => switchAuthGateTab("register"));
+  document.getElementById("btn-switch-to-login")?.addEventListener("click", () => switchAuthGateTab("login"));
+
+  // Show/hide toggle for registration password
+  const togglePwdBtn = document.getElementById("btn-toggle-reg-pwd");
+  const regPwdInput = document.getElementById("gate-reg-password");
+  togglePwdBtn?.addEventListener("click", () => {
+    if (!regPwdInput) return;
+    const isHidden = regPwdInput.type === "password";
+    regPwdInput.type = isHidden ? "text" : "password";
+    togglePwdBtn.textContent = isHidden ? "Hide" : "Show";
+  });
+
+  const checkRegPassword = bindPasswordChecklist({
+    inputId: "gate-reg-password",
+    checklistId: "password-checklist",
+    strengthFillId: "reg-pwd-strength-fill",
+    strengthLabelId: "reg-pwd-strength-label",
+    confirmInputId: "gate-reg-password-confirm",
+    matchHintId: "gate-reg-match-hint"
+  });
+
+  loginForm?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    alertEl?.classList.add("hidden");
+    const email = document.getElementById("gate-login-email")?.value.trim() || "";
+    const password = document.getElementById("gate-login-password")?.value || "";
+    const btn = document.getElementById("btn-gate-login");
+    if (btn) btn.disabled = true;
+
+    try {
+      const res = await fetch("/api/users/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, password })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || "Invalid email or password.");
+      if (data.access_token) {
+        state.authToken = data.access_token;
+        localStorage.setItem("scholar_jwt_token", data.access_token);
+      }
+      await enterAuthenticatedWorkspace(data);
+    } catch (err) {
+      if (alertEl) {
+        alertEl.textContent = err.message;
+        alertEl.classList.remove("hidden");
+      }
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  });
+
+  regForm?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    alertEl?.classList.add("hidden");
+    const { allMet, matches } = checkRegPassword();
+    if (!allMet) {
+      if (alertEl) {
+        alertEl.textContent = "Please complete all 5 items in the password checklist before creating your account.";
+        alertEl.classList.remove("hidden");
+      }
+      return;
+    }
+    if (!matches) {
+      if (alertEl) {
+        alertEl.textContent = "Confirm Password must match Create Password.";
+        alertEl.classList.remove("hidden");
+      }
+      return;
+    }
+
+    const name = document.getElementById("gate-reg-name")?.value.trim() || "";
+    const email = document.getElementById("gate-reg-email")?.value.trim() || "";
+    const password = document.getElementById("gate-reg-password")?.value || "";
+    const btn = document.getElementById("btn-gate-register");
+    if (btn) btn.disabled = true;
+
+    try {
+      const res = await fetch("/api/users/register", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, email, password })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || "Account registration failed.");
+      if (data.access_token) {
+        state.authToken = data.access_token;
+        localStorage.setItem("scholar_jwt_token", data.access_token);
+      }
+      regForm.reset();
+      checkRegPassword();
+      await enterAuthenticatedWorkspace(data);
+    } catch (err) {
+      if (alertEl) {
+        alertEl.textContent = err.message;
+        alertEl.classList.remove("hidden");
+      }
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  });
+}
 
 function bindUserControls() {
   const avatarBtn = document.getElementById("btn-profile-avatar");
@@ -2864,30 +3108,30 @@ function bindUserControls() {
     });
   }
 
+  document.getElementById("btn-header-signout")?.addEventListener("click", signOutToAuthGate);
+
   const modal = document.getElementById("user-modal");
   const openBtn = document.getElementById("btn-open-user-modal");
   const closeBtn = document.getElementById("btn-close-user-modal");
   const cancelBtn = document.getElementById("btn-cancel-user-modal");
   const vaultCloseBtn = document.getElementById("btn-close-vault-footer");
-  const modeSel = document.getElementById("auth-mode-select");
-  const nameGroup = document.getElementById("auth-name-group");
-  const submitBtn = document.getElementById("btn-submit-user-auth");
   const form = document.getElementById("user-auth-form");
   const vaultPanel = document.getElementById("user-vault-panel");
   const signoutBtn = document.getElementById("btn-jwt-signout");
 
   if (!modal || !openBtn) return;
 
+  const checkChangePwd = bindPasswordChecklist({
+    inputId: "change-new-password",
+    checklistId: "change-password-checklist",
+    strengthFillId: "chg-pwd-strength-fill",
+    strengthLabelId: "chg-pwd-strength-label"
+  });
+
   function updateJwtBanner() {
     const txtEl = document.getElementById("jwt-session-text");
     if (!txtEl) return;
-    if (state.authToken) {
-      txtEl.textContent = `JWT Session Active (HS256) — Signed in as ${state.currentUserName}`;
-      signoutBtn?.classList.remove("hidden");
-    } else {
-      txtEl.textContent = `Profile Mode (${state.currentUserName}) — Sign in below to activate JWT & API Vault`;
-      signoutBtn?.classList.add("hidden");
-    }
+    txtEl.textContent = `JWT Session Active (HS256) — ${state.currentUserName} (${state.currentUserEmail})`;
   }
 
   function switchAuthModalTab(tabName) {
@@ -2906,6 +3150,7 @@ function bindUserControls() {
   openBtn.addEventListener("click", () => {
     if (dropdown) dropdown.classList.add("hidden");
     document.getElementById("user-auth-alert")?.classList.add("hidden");
+    document.getElementById("user-auth-success")?.classList.add("hidden");
     document.getElementById("vault-alert")?.classList.add("hidden");
     document.getElementById("vault-success")?.classList.add("hidden");
     updateJwtBanner();
@@ -2915,60 +3160,46 @@ function bindUserControls() {
   closeBtn?.addEventListener("click", () => modal.close());
   cancelBtn?.addEventListener("click", () => modal.close());
   vaultCloseBtn?.addEventListener("click", () => modal.close());
-
-  signoutBtn?.addEventListener("click", () => {
-    state.authToken = "";
-    localStorage.removeItem("scholar_jwt_token");
-    updateJwtBanner();
-  });
-
-  modeSel.addEventListener("change", () => {
-    const isReg = modeSel.value === "register";
-    nameGroup.classList.toggle("hidden", !isReg);
-    submitBtn.textContent = isReg
-      ? "Create Account & Issue JWT"
-      : "Sign In & Start JWT Session";
-  });
+  signoutBtn?.addEventListener("click", signOutToAuthGate);
 
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
     const alertEl = document.getElementById("user-auth-alert");
-    alertEl.classList.add("hidden");
+    const okEl = document.getElementById("user-auth-success");
+    alertEl?.classList.add("hidden");
+    okEl?.classList.add("hidden");
 
-    const mode = modeSel.value;
-    const name = document.getElementById("auth-name-input").value.trim();
-    const email = document.getElementById("auth-email-input").value.trim();
-    const password = document.getElementById("auth-password-input").value;
+    const { allMet } = checkChangePwd();
+    if (!allMet) {
+      if (alertEl) {
+        alertEl.textContent = "Please meet all 5 requirements in the new password checklist.";
+        alertEl.classList.remove("hidden");
+      }
+      return;
+    }
+
+    const current_password = document.getElementById("change-current-password")?.value || "";
+    const new_password = document.getElementById("change-new-password")?.value || "";
 
     try {
-      const endpoint = mode === "register" ? "/api/users/register" : "/api/users/login";
-      const body = mode === "register" ? { name: name || email.split("@")[0], email, password } : { email, password };
-      const res = await fetch(endpoint, {
+      const res = await fetch("/api/users/change-password", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body)
+        headers: getAuthHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify({ current_password, new_password })
       });
       const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.detail || "Authentication failed.");
+      if (!res.ok) throw new Error(data.detail || "Password update failed.");
+      form.reset();
+      checkChangePwd();
+      if (okEl) {
+        okEl.textContent = data.message || "Password updated securely.";
+        okEl.classList.remove("hidden");
       }
-
-      state.currentUserId = data.user_id;
-      state.currentUserName = data.name;
-      localStorage.setItem("scholar_active_user_id", String(data.user_id));
-      localStorage.setItem("scholar_active_user_name", data.name);
-      if (data.access_token) {
-        state.authToken = data.access_token;
-        localStorage.setItem("scholar_jwt_token", data.access_token);
-      }
-
-      updateJwtBanner();
-      await fetchUsers();
-      await loadMyCourses();
-      modal.close();
     } catch (err) {
-      alertEl.textContent = err.message;
-      alertEl.classList.remove("hidden");
+      if (alertEl) {
+        alertEl.textContent = err.message;
+        alertEl.classList.remove("hidden");
+      }
     }
   });
 

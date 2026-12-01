@@ -113,14 +113,14 @@ def run_v08_frontend_tests():
         res_reg = client.post("/api/users/register", json={
             "name": "Prof. Barbara Liskov",
             "email": unique_email,
-            "password": "liskov_password"
+            "password": "LiskovPass!2026"
         })
         assert res_reg.status_code == 201
         new_user_id = res_reg.json()["user_id"]
 
         res_login = client.post("/api/users/login", json={
             "email": unique_email,
-            "password": "liskov_password"
+            "password": "LiskovPass!2026"
         })
         assert res_login.status_code == 200 and res_login.json()["user_id"] == new_user_id
 
@@ -913,8 +913,27 @@ def run_v08_frontend_tests():
             assert dep in req_txt, f"Missing dependency in requirements.txt: {dep}"
         print("  [PASS] v1.1.0 Cloud Deployment Readiness verified (/api/health DB check, HTTPS security headers, Dockerfile, render.yaml, railway.json & CI)")
 
+        # 30. Verify v1.1.3 First-Page Single-Account Login/Register Gate & Automatic Password Checklist
+        assert 'id="auth-gate-screen"' in html_body
+        assert 'id="app-topbar"' in html_body and 'class="topbar hidden"' in html_body
+        assert 'id="app-workspace"' in html_body and 'class="workspace hidden"' in html_body
+        assert 'id="dropdown-user-list"' not in html_body and "Switch Profile" not in html_body
+        assert 'id="password-checklist"' in html_body
+        for rule_key in ("length", "upper", "lower", "number", "special"):
+            assert f'data-pwd-rule="{rule_key}"' in html_body
+
+        # Backend rejects weak password on registration with 400 and accepts strong password with 201
+        weak_email = f"weak_{_uuid.uuid4().hex[:8]}@scholar.ai"
+        res_weak = client.post("/api/users/register", json={
+            "name": "Weak Test User",
+            "email": weak_email,
+            "password": "weak"
+        })
+        assert res_weak.status_code == 400 and "security requirements" in res_weak.json()["detail"].lower()
+        print("  [PASS] v1.1.3 Single-Account First-Page Login/Register Gate & 5-Rule Password Strength Checklist verified")
+
     print("\n" + "=" * 78)
-    print("  ALL 29/29 v1.1.0 PRODUCTION DEPLOYMENT & FULL PLATFORM TESTS PASSED!")
+    print("  ALL 30/30 v1.1.3 SINGLE-ACCOUNT AUTH GATE & FULL PLATFORM TESTS PASSED!")
     print("=" * 78)
 
 
