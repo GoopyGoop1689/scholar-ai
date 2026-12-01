@@ -7,6 +7,20 @@ This document tracks **every code or structural change** across the **Scholar.AI
 
 ---
 
+## 📦 Version `v1.1.2` — Phase 5A Empirical Stress Test (12 STEM Topics) & 1,200-Course `< 1.0s` Search Scale Benchmark
+- **Backlog Archive**: [`version_backlog/v1.1.2_phase5_stress_test_and_scale_benchmarks/`](file:///C:/Users/goowe/.gemini/antigravity/scratch/scholar-ai/version_backlog/v1.1.2_phase5_stress_test_and_scale_benchmarks)
+- **Summary**: Executed automated Phase 5A empirical evaluation validating all Capstone Proposal quantitative benchmarks (Pages 17 & 22): achieved **12/12 (100.0%)** 4-tier schema & export compliance across 12 diverse STEM disciplines (including live Stage 3B self-correction catching and repairing a factual quiz defect on `STEM-04`), **0 Wikipedia citations** (avg 13.25 peer-reviewed citations/topic), **4.98/5.0** mean cross-company peer auditor confidence, **100.0% `< 1.0s`** compliance across 50 indexed search queries on a **1,200-course** repository (mean `95.05 ms`, p50 `40.21 ms`, max `587.03 ms`), and sub-millisecond JWT (`0.625 ms`) & AES-256-GCM (`0.608 ms`) security overhead.
+
+### Added Files in `v1.1.2`:
+| File Path | Action | Change Description | Backlog Snapshot |
+| :--- | :---: | :--- | :--- |
+| [`backend/run_phase5_stress_benchmark.py`](file:///C:/Users/goowe/.gemini/antigravity/scratch/scholar-ai/backend/run_phase5_stress_benchmark.py) | **Added** | Automated Phase 5A stress-test & performance benchmarking runner (12 STEM topics, 1,200-course search scale test, PBKDF2/JWT/AES crypto latency test). | [`v1.1.2/run_phase5_stress_benchmark.py`](file:///C:/Users/goowe/.gemini/antigravity/scratch/scholar-ai/version_backlog/v1.1.2_phase5_stress_test_and_scale_benchmarks/backend/run_phase5_stress_benchmark.py) |
+| [`backend/evaluation_logs/PHASE5_STRESS_TEST_AND_BENCHMARK_REPORT.md`](file:///C:/Users/goowe/.gemini/antigravity/scratch/scholar-ai/backend/evaluation_logs/PHASE5_STRESS_TEST_AND_BENCHMARK_REPORT.md) | **Added** | Thesis-ready Phase 5A evaluation report with full executive scorecard and per-topic telemetry matrix. | [`v1.1.2/PHASE5_STRESS_TEST_AND_BENCHMARK_REPORT.md`](file:///C:/Users/goowe/.gemini/antigravity/scratch/scholar-ai/version_backlog/v1.1.2_phase5_stress_test_and_scale_benchmarks/backend/evaluation_logs/PHASE5_STRESS_TEST_AND_BENCHMARK_REPORT.md) |
+| [`backend/evaluation_logs/phase5_stem_compliance_results.csv`](file:///C:/Users/goowe/.gemini/antigravity/scratch/scholar-ai/backend/evaluation_logs/phase5_stem_compliance_results.csv) | **Added** | Raw CSV telemetry across all 12 STEM stress-test runs for thesis charts/tables. | [`v1.1.2/phase5_stem_compliance_results.csv`](file:///C:/Users/goowe/.gemini/antigravity/scratch/scholar-ai/version_backlog/v1.1.2_phase5_stress_test_and_scale_benchmarks/backend/evaluation_logs/phase5_stem_compliance_results.csv) |
+| [`backend/evaluation_logs/phase5_search_scale_results.csv`](file:///C:/Users/goowe/.gemini/antigravity/scratch/scholar-ai/backend/evaluation_logs/phase5_search_scale_results.csv) | **Added** | Raw 50-query latency log on 1,200 seeded courses proving `< 1.0s` compliance. | [`v1.1.2/phase5_search_scale_results.csv`](file:///C:/Users/goowe/.gemini/antigravity/scratch/scholar-ai/version_backlog/v1.1.2_phase5_stress_test_and_scale_benchmarks/backend/evaluation_logs/phase5_search_scale_results.csv) |
+
+---
+
 ## 📦 Version `v1.1.1` — PostgreSQL (`psycopg` v3) & Dialect-Agnostic Migration Fix for Render + Neon Cloud Deployment
 - **Backlog Archive**: [`version_backlog/v1.1.1_postgresql_psycopg_and_portable_migration_fix/`](file:///C:/Users/goowe/.gemini/antigravity/scratch/scholar-ai/version_backlog/v1.1.1_postgresql_psycopg_and_portable_migration_fix)
 - **Previous Versions Preserved**: `requirements.txt` & `database.py` in [`v1.1.0`](file:///C:/Users/goowe/.gemini/antigravity/scratch/scholar-ai/version_backlog/v1.1.0_production_cloud_deployment_package).

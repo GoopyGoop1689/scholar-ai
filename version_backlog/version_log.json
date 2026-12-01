@@ -688,5 +688,23 @@
       "Added psycopg[binary]>=3.2.0 to backend/requirements.txt.",
       "Replaced PRAGMA table_info with sqlalchemy.inspect(engine).get_columns(courses) and stripped stray quotes from DATABASE_URL."
     ]
+  },
+  {
+    "version": "v1.1.2",
+    "folder": "version_backlog/v1.1.2_phase5_stress_test_and_scale_benchmarks",
+    "timestamp": "2026-12-01 15:33:00",
+    "summary": "Phase 5A empirical stress-test & performance benchmarking: 12/12 (100%) STEM compliance & export integrity, live Stage 3B self-correction proof, 1,200-course search < 1.0s (mean 95.05ms, max 587.03ms), and sub-millisecond JWT/AES-256-GCM overhead.",
+    "changed_files": [
+      "backend/run_phase5_stress_benchmark.py",
+      "backend/evaluation_logs/PHASE5_STRESS_TEST_AND_BENCHMARK_REPORT.md",
+      "backend/evaluation_logs/phase5_stem_compliance_results.csv",
+      "backend/evaluation_logs/phase5_search_scale_results.csv"
+    ],
+    "details": [
+      "Executed 12-topic live STEM format compliance stress test with 100% pass rate (4.98/5.0 mean peer auditor confidence, 0 Wikipedia citations).",
+      "Verified live Stage 3B Self-Correcting Loop caught and repaired a factual quiz defect on STEM-04.",
+      "Verified 50 search queries across 1,200 courses resolved 100% under 1,000ms (mean 95.05ms, p50 40.21ms, max 587.03ms).",
+      "Measured PBKDF2 (227.51ms), HS256 JWT (0.625ms), and AES-256-GCM (0.608ms) security latencies."
+    ]
   }
 ]
