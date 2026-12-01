@@ -757,5 +757,18 @@
       "Removed #preset-box and cleared pre-filled OOP text in #topic-input and #notes-input.",
       "Guarded preset event listeners with optional chaining in frontend/app.js."
     ]
+  },
+  {
+    "version": "v1.1.6",
+    "folder": "version_backlog/v1.1.6_seeded_evaluator_test_account",
+    "timestamp": "2026-12-01 19:18:26",
+    "summary": "Seeded dedicated Guest Educator evaluation account (tester@scholar.ai) automatically in SQLite and PostgreSQL for Phase 5B user feedback.",
+    "changed_files": [
+      "backend/app/core/database.py"
+    ],
+    "details": [
+      "Added tester@scholar.ai / ScholarAI!2026 to seed_accounts in init_db().",
+      "Verified login + HS256 JWT /api/users/me authentication."
+    ]
   }
 ]

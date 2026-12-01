@@ -67,6 +67,7 @@ def init_db():
         ("Goo Wen Zhan (Lead Educator)", "wen.zhan@scholar.ai", "scholar123"),
         ("Assoc. Prof. Dr Sim Tze Ying", "sim.tzeying@sunway.edu.my", "scholar123"),
         ("Dr. Alan Turing (Visiting Faculty)", "turing@scholar.ai", "scholar123"),
+        ("Guest Educator (Evaluation Account)", "tester@scholar.ai", "ScholarAI!2026"),
     ]
 
     db = SessionLocal()

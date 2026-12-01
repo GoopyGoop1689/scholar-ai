@@ -7,6 +7,18 @@ This document tracks **every code or structural change** across the **Scholar.AI
 
 ---
 
+## 📦 Version `v1.1.6` — Seeded Dedicated Educator Evaluation Account (`tester@scholar.ai`) for Phase 5B User Feedback
+- **Backlog Archive**: [`version_backlog/v1.1.6_seeded_evaluator_test_account/`](file:///C:/Users/goowe/.gemini/antigravity/scratch/scholar-ai/version_backlog/v1.1.6_seeded_evaluator_test_account)
+- **Previous Versions Preserved**: `database.py` in [`v1.1.1`](file:///C:/Users/goowe/.gemini/antigravity/scratch/scholar-ai/version_backlog/v1.1.1_postgresql_psycopg_and_portable_migration_fix).
+- **Summary**: Added an idempotent seeded evaluation account (`tester@scholar.ai` / `ScholarAI!2026`) in `init_db()` so it is automatically provisioned in both local SQLite and live Render + Neon PostgreSQL for Phase 5B educator usability testing and supervisor evaluation.
+
+### Modified Files in `v1.1.6`:
+| File Path | Action | Change Description | Backlog Snapshot |
+| :--- | :---: | :--- | :--- |
+| [`backend/app/core/database.py`](file:///C:/Users/goowe/.gemini/antigravity/scratch/scholar-ai/backend/app/core/database.py) | **Modified** | Added `Guest Educator (Evaluation Account)` (`tester@scholar.ai`) to `seed_accounts` in `init_db()`. | [`v1.1.6/database.py`](file:///C:/Users/goowe/.gemini/antigravity/scratch/scholar-ai/version_backlog/v1.1.6_seeded_evaluator_test_account/backend/app/core/database.py) |
+
+---
+
 ## 📦 Version `v1.1.5` — Removed Quick Presets from Create Course for a Clean Blank-Canvas Authoring Flow
 - **Backlog Archive**: [`version_backlog/v1.1.5_remove_quick_presets/`](file:///C:/Users/goowe/.gemini/antigravity/scratch/scholar-ai/version_backlog/v1.1.5_remove_quick_presets)
 - **Previous Versions Preserved**: `index.html` & `app.js` in [`v1.1.4`](file:///C:/Users/goowe/.gemini/antigravity/scratch/scholar-ai/version_backlog/v1.1.4_remove_vault_ui_and_smart_model_failover).
