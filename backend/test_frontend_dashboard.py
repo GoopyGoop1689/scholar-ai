@@ -1110,8 +1110,50 @@ def run_v08_frontend_tests():
             _app_pipeline.synthesizer_service.use_mock = orig_mock
         print("  [PASS] v2.0.1 Full-Screen Slide Editor, Rich Prose Markdown Rendering, Grammar Polish & Old-vs-New Regeneration Compare verified")
 
+        # 37. Verify v2.0.2 Default Attached PPTX Template (Preserved Hero Cover) & Zero CS Boilerplate / Rubric Dumping on Slides
+        from app.services.exporter import DEFAULT_SLIDE_TEMPLATE_PATH, LessonResourceExporter as _Exporter
+        from app.schemas.curriculum import CourseModuleSchema as _CourseModuleSchema
+        from pptx.enum.shapes import MSO_SHAPE_TYPE as _MSO_SHAPE_TYPE
+
+        assert _os.path.isfile(DEFAULT_SLIDE_TEMPLATE_PATH), "Bundled default_slide_template.pptx missing!"
+        def_dl = client.post(
+            "/api/export/download",
+            data={
+                "module_json": _json.dumps(sample_mod),
+                "format_type": "pptx",
+                "doc_type": "slides",
+                "target_chapters": "3",
+                "slides_per_chapter": "3"
+            }
+        )
+        assert def_dl.status_code == 200 and def_dl.content.startswith(b"PK")
+        def_prs = _Presentation(_io.BytesIO(def_dl.content))
+        assert len(def_prs.slide_layouts) == 11
+        # Slide 1 preserves the custom default template's hero picture AND populates the module title!
+        assert any(sh.shape_type == _MSO_SHAPE_TYPE.PICTURE for sh in def_prs.slides[0].shapes)
+        assert sample_mod["module_title"] in (def_prs.slides[0].shapes.title.text or "")
+
+        # Verify generated slide sets have ZERO software-engineering boilerplate or rubric-criterion dumping
+        chem_sample = _json.loads(_json.dumps(sample_mod))
+        chem_sample["module_title"] = "IGCSE Chemistry: Alkanes and Alkenes"
+        chem_sample["problem_solving_scenario"]["evaluation_criteria"] = [
+            "Correct explanation that Propene is unsaturated and Propane is saturated."
+        ]
+        chem_sets = _Exporter.build_chapter_slide_sets(
+            _CourseModuleSchema.model_validate(chem_sample), target_chapters=4, slides_per_chapter=5
+        )
+        all_chem_bullets = " ".join(
+            b for ch in chem_sets for sl in ch["slides"] for b in sl["bullets"]
+        )
+        assert "deterministic state transitions" not in all_chem_bullets.lower()
+        assert "explicit boundary contracts" not in all_chem_bullets.lower()
+        assert "verification criterion:" not in all_chem_bullets.lower()
+        assert "deterministic state transitions" not in js_body.lower()
+        assert "hardcode global state" not in js_body.lower()
+        print("  [PASS] v2.0.2 Default Attached PPTX Template (Hero Cover Preserved) & Zero CS Boilerplate / Rubric Dumping on Slides verified")
+
     print("\n" + "=" * 78)
-    print("  ALL 36/36 v2.0.1 PROTOTYPE 2 + UX POLISH TESTS PASSED!")
+    print("  ALL 37/37 v2.0.2 DEFAULT TEMPLATE & CLEAN SLIDE CONTENT TESTS PASSED!")
     print("=" * 78)
 
 

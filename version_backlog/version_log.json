@@ -941,5 +941,25 @@
       "Clean HTML rendering of **bold**, *italic*, headings & lists in Detailed Lesson Notes and slides",
       "Side-by-side Old vs New regeneration comparison modal (preview_only=true) with Keep Original / Keep New"
     ]
+  },
+  {
+    "version": "v2.0.2",
+    "folder": "version_backlog/v2.0.2_default_pptx_template_and_clean_slide_content",
+    "timestamp": "2026-12-05 17:37:32",
+    "summary": "Bundled attached PowerPoint template as automatic default (overridden by custom user uploads) and removed all hardcoded CS boilerplate and rubric dumping from generated slides, labs, and quizzes (37/37 tests passing).",
+    "changed_files": [
+      "backend/app/assets/default_slide_template.pptx",
+      "backend/app/services/exporter.py",
+      "frontend/app.js",
+      "frontend/index.html",
+      "backend/test_frontend_dashboard.py",
+      "CHANGELOG.md"
+    ],
+    "details": [
+      "Bundled default_slide_template.pptx preserving Slide 1 hero artwork and 11 master layouts",
+      "User-uploaded .pptx template overrides default seamlessly",
+      "Removed deterministic state transitions / explicit boundary contracts / Verification Criterion rubric dumping from slide builders",
+      "Subject-authentic explanations, worked answers, and distractors across Python exporter and frontend JS"
+    ]
   }
 ]

@@ -21,6 +21,9 @@ from app.schemas.curriculum import CourseModuleSchema
 UPLOADED_TEMPLATES_DIR = os.path.abspath(
     os.path.join(os.path.dirname(__file__), "..", "..", "uploaded_templates")
 )
+DEFAULT_SLIDE_TEMPLATE_PATH = os.path.abspath(
+    os.path.join(os.path.dirname(__file__), "..", "assets", "default_slide_template.pptx")
+)
 os.makedirs(UPLOADED_TEMPLATES_DIR, exist_ok=True)
 _TEMPLATE_ID_RE = re.compile(r"^[a-f0-9]{12,36}$")
 
@@ -72,20 +75,20 @@ def _sanitize_pdf_text(text: Optional[str]) -> str:
     return out.encode("latin-1", errors="replace").decode("latin-1")
 
 
-# Progressive academic sub-themes used when expanding a course into an 8, 10, or 12-Chapter Full Semester Syllabus
+# Subject-neutral progressive academic sub-themes (never injects CS-only jargon into Chemistry/Biology/Physics/etc.)
 SEMESTER_CHAPTER_PROGRESSION = [
-    "Foundational Paradigm, Core Definitions & Architectural Motivation",
-    "State Representation, Memory Model & Data Lifecycle",
-    "Formal Syntax Rules, Type Contracts & Boundary Invariants",
-    "Modular Abstraction, Encapsulation & Interface Design",
-    "Hierarchical Composition, Code Reuse & Polymorphic Dispatch",
-    "Guided Implementation Patterns & Standard Library Mechanics",
-    "Algorithmic Complexity, Time/Space Trade-Offs & Profiling",
-    "Error Handling, Defensive Programming & Fault Isolation",
-    "Testing Strategies, Unit Verification & Invariant Assertions",
-    "Concurrency, Asynchronous State & Edge-Case Resilience",
-    "Production Architecture, Refactoring & Design Patterns",
-    "Capstone Problem-Solving Synthesis & Diagnostic Mastery"
+    "Core Concepts & Key Definitions",
+    "Key Principles, Laws & Mechanisms",
+    "Essential Rules, Equations & Notation",
+    "Worked Examples & Step-by-Step Analysis",
+    "Guided Practical Activity & Observations",
+    "Comparing Related Concepts & Patterns",
+    "Real-World Applications & Case Studies",
+    "Common Misconceptions & How to Avoid Them",
+    "Experimental Analysis & Evidence Evaluation",
+    "Extended Practice & Problem Decomposition",
+    "Cross-Topic Connections & Synthesis",
+    "Comprehensive Review & Mastery Check"
 ]
 
 
@@ -140,41 +143,61 @@ class LessonResourceExporter:
         return path if os.path.isfile(path) else None
 
     @classmethod
-    def _load_presentation(cls, template_id: Optional[str] = None) -> Tuple[Presentation, bool]:
+    def _load_presentation(cls, template_id: Optional[str] = None) -> Tuple[Presentation, bool, bool]:
         """
-        Loads a user-uploaded .pptx template (clearing any sample slides while keeping master themes,
-        backgrounds, fonts, and layouts) or falls back to a clean 16:9 widescreen Presentation.
+        Loads a presentation template in priority order:
+          1. User-uploaded custom .pptx template (if `template_id` is provided & valid)
+          2. Bundled default Scholar.AI template (`backend/app/assets/default_slide_template.pptx`)
+          3. Fallback blank 16:9 presentation
+
+        Returns `(prs, is_templated, has_preserved_cover_slide)`.
+        If Slide 1 of the template contains decorative non-placeholder artwork (such as cover shapes
+        and hero imagery) with empty title placeholder text, Slide 1 is preserved as the cover slide
+        while sample slides 2..N are cleanly removed.
         """
         tpl_path = cls.resolve_template_path(template_id)
+        if not tpl_path and os.path.isfile(DEFAULT_SLIDE_TEMPLATE_PATH):
+            tpl_path = DEFAULT_SLIDE_TEMPLATE_PATH
+
         if tpl_path:
             try:
                 prs = Presentation(tpl_path)
-                # Remove any pre-existing sample slides cleanly so only generated slides appear
+                preserve_first = False
+                if len(prs.slides) > 0:
+                    first_slide = prs.slides[0]
+                    has_decorative_art = any(not sh.is_placeholder for sh in first_slide.shapes)
+                    title_sh = getattr(first_slide.shapes, "title", None)
+                    title_empty = (title_sh is not None) and (not (title_sh.text or "").strip())
+                    if has_decorative_art and title_empty:
+                        preserve_first = True
+
                 xml_slides = prs.slides._sldIdLst
-                for sld_id in list(xml_slides):
+                slides_to_remove = list(xml_slides)[1:] if preserve_first else list(xml_slides)
+                for sld_id in slides_to_remove:
                     r_id = sld_id.rId
                     xml_slides.remove(sld_id)
                     try:
                         prs.part.drop_rel(r_id)
                     except Exception:
                         pass
-                return prs, True
+                return prs, True, preserve_first
             except Exception:
                 pass
 
         prs = Presentation()
         prs.slide_width = Inches(13.333)
         prs.slide_height = Inches(7.5)
-        return prs, False
+        return prs, False, False
 
     @staticmethod
-    def _pick_template_layouts(prs: Presentation) -> Tuple[Any, Any, Any]:
-        """Selects (title_layout, content_layout, blank_layout) safely from any .pptx template."""
+    def _pick_template_layouts(prs: Presentation) -> Tuple[Any, Any, Any, Any]:
+        """Selects (title_layout, content_layout, section_layout, blank_layout) safely from any .pptx template."""
         layouts = list(prs.slide_layouts)
         if not layouts:
             raise ValueError("Presentation has no slide layouts.")
         title_layout = layouts[0]
         content_layout = layouts[1] if len(layouts) > 1 else layouts[0]
+        section_layout = layouts[2] if len(layouts) > 2 else title_layout
         blank_layout = layouts[6] if len(layouts) > 6 else layouts[-1]
 
         for lay in layouts:
@@ -189,11 +212,46 @@ class LessonResourceExporter:
                 break
         for lay in layouts:
             lname = (lay.name or "").lower()
+            if "section header" in lname or "section" in lname:
+                section_layout = lay
+                break
+        for lay in layouts:
+            lname = (lay.name or "").lower()
             if "blank" in lname:
                 blank_layout = lay
                 break
 
-        return title_layout, content_layout, blank_layout
+        return title_layout, content_layout, section_layout, blank_layout
+
+    @staticmethod
+    def _populate_preserved_cover_slide(slide: Any, title_text: str, subtitle_text: str, speaker_notes: str = ""):
+        """Fills the Title & Subtitle placeholders on a template's preserved graphic Cover Slide."""
+        title_text = _strip_markdown_and_polish(title_text)
+        subtitle_text = _strip_markdown_and_polish(subtitle_text)
+        speaker_notes = _strip_markdown_and_polish(speaker_notes)
+
+        title_shape = getattr(slide.shapes, "title", None)
+        if title_shape is not None and title_shape.has_text_frame:
+            title_shape.text = title_text
+            for p in title_shape.text_frame.paragraphs:
+                if len(title_text) > 55:
+                    p.font.size = Pt(28)
+                elif len(title_text) > 35:
+                    p.font.size = Pt(34)
+
+        for ph in slide.placeholders:
+            if title_shape is not None and ph.placeholder_format.idx == title_shape.placeholder_format.idx:
+                continue
+            if ph.placeholder_format.idx in (10, 11, 12):
+                continue
+            if ph.has_text_frame:
+                ph.text = subtitle_text
+                for p in ph.text_frame.paragraphs:
+                    p.font.size = Pt(14)
+                break
+
+        if speaker_notes:
+            slide.notes_slide.notes_text_frame.text = speaker_notes
 
     @classmethod
     def _add_templated_slide(
@@ -205,6 +263,7 @@ class LessonResourceExporter:
         body_bullets: List[str],
         speaker_notes: str = "",
         is_cover: bool = False,
+        is_section: bool = False,
         accent_rgb: Tuple[int, int, int] = (79, 70, 229),
         title_rgb: Tuple[int, int, int] = (15, 23, 42)
     ):
@@ -212,16 +271,19 @@ class LessonResourceExporter:
         subtitle_tag = _strip_markdown_and_polish(subtitle_tag)
         body_bullets = [_strip_markdown_and_polish(b) for b in (body_bullets or []) if _strip_markdown_and_polish(b)]
         speaker_notes = _strip_markdown_and_polish(speaker_notes)
-        title_layout, content_layout, blank_layout = cls._pick_template_layouts(prs)
+        title_layout, content_layout, section_layout, blank_layout = cls._pick_template_layouts(prs)
 
         if is_templated:
-            layout = title_layout if is_cover else content_layout
+            layout = title_layout if is_cover else (section_layout if is_section else content_layout)
             slide = prs.slides.add_slide(layout)
 
             # Populate Title placeholder if present
             title_shape = getattr(slide.shapes, "title", None)
             if title_shape is not None and title_shape.has_text_frame:
                 title_shape.text = title_text
+                if len(title_text) > 58:
+                    for p in title_shape.text_frame.paragraphs:
+                        p.font.size = Pt(22)
             else:
                 tb = slide.shapes.add_textbox(Inches(0.6), Inches(0.45), Inches(11.5), Inches(1.0))
                 tf = tb.text_frame
@@ -231,17 +293,20 @@ class LessonResourceExporter:
                 p.font.size = Pt(24)
                 p.font.bold = True
 
-            # Find best body/subtitle placeholder (excluding title placeholder)
+            # Find best body/content placeholder (strictly excluding title, date=10, footer=11, slide_num=12)
             body_placeholder = None
             for ph in slide.placeholders:
-                if title_shape is not None and ph.placeholder_format.idx == title_shape.placeholder_format.idx:
+                p_idx = ph.placeholder_format.idx
+                if title_shape is not None and p_idx == title_shape.placeholder_format.idx:
+                    continue
+                if p_idx in (10, 11, 12):
                     continue
                 if ph.has_text_frame:
                     body_placeholder = ph
                     break
 
             lines_to_render: List[str] = []
-            if subtitle_tag:
+            if subtitle_tag and (is_cover or is_section):
                 lines_to_render.append(subtitle_tag)
             lines_to_render.extend(body_bullets or [])
 
@@ -249,14 +314,18 @@ class LessonResourceExporter:
                 tf_b = body_placeholder.text_frame
                 tf_b.clear()
                 tf_b.word_wrap = True
+                font_sz = Pt(14) if len(lines_to_render) >= 5 else Pt(16)
                 for idx, item in enumerate(lines_to_render):
                     p = tf_b.paragraphs[0] if idx == 0 else tf_b.add_paragraph()
-                    p.text = item if (idx == 0 and subtitle_tag) else f"• {item}"
-                    if idx == 0 and subtitle_tag:
+                    if is_cover or is_section:
+                        p.text = item
+                    else:
+                        p.text = item
+                    p.font.size = font_sz
+                    if idx == 0 and subtitle_tag and (is_cover or is_section):
                         p.font.bold = True
                     p.space_after = Pt(8)
             else:
-                # Fallback textbox inside template bounds
                 w_in = max(6.0, (prs.slide_width / 914400) - 1.4)
                 h_in = max(3.5, (prs.slide_height / 914400) - 2.2)
                 body_box = slide.shapes.add_textbox(Inches(0.7), Inches(1.8), Inches(w_in), Inches(h_in))
@@ -264,7 +333,7 @@ class LessonResourceExporter:
                 tf_b.word_wrap = True
                 for idx, item in enumerate(lines_to_render):
                     p = tf_b.paragraphs[0] if idx == 0 else tf_b.add_paragraph()
-                    p.text = item if (idx == 0 and subtitle_tag) else f"• {item}"
+                    p.text = f"• {item}"
                     p.font.size = Pt(15)
                     p.space_after = Pt(8)
 
@@ -273,7 +342,7 @@ class LessonResourceExporter:
                 notes_slide.notes_text_frame.text = speaker_notes
             return slide
 
-        # Default clean Scholar.AI widescreen slide when no custom template is uploaded
+        # Fallback clean widescreen slide if no template file exists on disk
         slide = prs.slides.add_slide(blank_layout)
         header_box = slide.shapes.add_textbox(Inches(0.6), Inches(0.4), Inches(12.1), Inches(1.25))
         tf_h = header_box.text_frame
@@ -315,24 +384,25 @@ class LessonResourceExporter:
         slides_per_chapter: int = 5
     ) -> List[Dict[str, Any]]:
         """
-        Constructs a list of Chapter Slide Sets (1 set per chapter, `slides_per_chapter` detailed slides per set,
-        configurable from 3 to 10 slides per chapter).
+        Constructs subject-authentic Chapter Slide Sets (`slides_per_chapter` slides per chapter,
+        3 to 10 slides) using the module's actual theory explanations, rules, worked examples,
+        practical steps, and Q&A rationales — never injecting CS-only boilerplate or rubric lines.
         """
         raw_notes = list(module.theory.slide_breakdown_notes or [])
-        concepts = list(module.theory.foundational_concepts or ["Core Architecture"])
-        rules = list(module.theory.core_syntax_or_rules or ["Enforce strict modular boundaries"])
+        concepts = list(module.theory.foundational_concepts or [module.module_title or "Key Concept"])
+        rules = list(module.theory.core_syntax_or_rules or [f"Apply the core principles of {module.module_title}."])
         steps = list(module.practical_application.steps or [])
         questions = list(module.mini_assessment.questions or [])
-        hints = list(module.problem_solving_scenario.hints or ["Decompose state transitions"])
-        criteria = list(module.problem_solving_scenario.evaluation_criteria or ["Verify boundary invariants"])
+        hints = list(module.problem_solving_scenario.hints or [f"Break down the problem using {concepts[0]}."])
 
-        # Split detailed explanation into sentences for rich per-chapter theory slides
+        # Split detailed explanation into clean sentences for authentic subject slides
+        clean_explanation = _strip_markdown_and_polish(module.theory.detailed_explanation or "")
         sentences = [
-            s.strip() for s in re.split(r"(?<=[.!?])\s+", module.theory.detailed_explanation or "")
+            s.strip() for s in re.split(r"(?<=[.!?])\s+", clean_explanation)
             if len(s.strip()) > 20
         ]
         if not sentences:
-            sentences = [module.theory.detailed_explanation or f"Core principles of {module.module_title}."]
+            sentences = [clean_explanation or f"Core principles and applications of {module.module_title}."]
 
         num_chapters = max(1, min(target_chapters or len(raw_notes) or 5, 16))
         num_slides = max(1, min(int(slides_per_chapter or 5), 10))
@@ -340,140 +410,157 @@ class LessonResourceExporter:
         chapter_sets: List[Dict[str, Any]] = []
         for ch_idx in range(num_chapters):
             ch_num = ch_idx + 1
-            concept = concepts[ch_idx % len(concepts)]
-            next_concept = concepts[(ch_idx + 1) % len(concepts)]
-            rule = rules[ch_idx % len(rules)]
-            alt_rule = rules[(ch_idx + 1) % len(rules)]
+            concept = _strip_markdown_and_polish(concepts[ch_idx % len(concepts)])
+            next_concept = _strip_markdown_and_polish(concepts[(ch_idx + 1) % len(concepts)])
+            rule = _strip_markdown_and_polish(rules[ch_idx % len(rules)])
+            alt_rule = _strip_markdown_and_polish(rules[(ch_idx + 1) % len(rules)])
             step = steps[ch_idx % len(steps)] if steps else None
             alt_step = steps[(ch_idx + 1) % len(steps)] if steps else None
             quiz_q = questions[ch_idx % len(questions)] if questions else None
-            hint = hints[ch_idx % len(hints)]
-            criterion = criteria[ch_idx % len(criteria)]
+            hint = _strip_markdown_and_polish(hints[ch_idx % len(hints)])
 
             if ch_idx < len(raw_notes):
-                clean_note = re.sub(r"^(Slide|Unit|Chapter|Week)\s*\d+\s*[:\-—]\s*", "", raw_notes[ch_idx], flags=re.IGNORECASE).strip()
-                ch_title = clean_note[:85]
-                ch_focus = raw_notes[ch_idx]
+                clean_note = re.sub(
+                    r"^(Slide|Unit|Chapter|Week)\s*\d+\s*[:\-—]\s*", "", raw_notes[ch_idx], flags=re.IGNORECASE
+                ).strip()
+                ch_title = _strip_markdown_and_polish(clean_note)[:85]
+                ch_focus = _strip_markdown_and_polish(raw_notes[ch_idx])
             else:
                 theme = SEMESTER_CHAPTER_PROGRESSION[ch_idx % len(SEMESTER_CHAPTER_PROGRESSION)]
                 ch_title = f"{concept} — {theme}"
-                ch_focus = f"Chapter {ch_num}: Applying {theme} to {concept} in {module.module_title}."
+                ch_focus = f"Exploring {concept} through {theme.lower()} in {module.module_title}."
 
             s1 = sentences[ch_idx % len(sentences)]
             s2 = sentences[(ch_idx + 1) % len(sentences)]
             s3 = sentences[(ch_idx + 2) % len(sentences)]
+            s4 = sentences[(ch_idx + 3) % len(sentences)]
+            q_explanation = _strip_markdown_and_polish(quiz_q.explanation) if (quiz_q and quiz_q.explanation) else s2
+
+            # Build Step 4 (Guided Activity) bullets without fake code placeholders on non-CS topics
+            lab_bullets = [
+                f"Activity: {_strip_markdown_and_polish(module.practical_application.project_title)}",
+                f"Guided Step: {_strip_markdown_and_polish(step.instruction) if step else f'Work through a structured example applying {concept}.'}",
+            ]
+            if step and step.code_or_command and step.code_or_command.strip():
+                lab_bullets.append(f"Method / Example: {_strip_markdown_and_polish(step.code_or_command)[:180]}")
+            lab_bullets.append(
+                f"Expected Result: {_strip_markdown_and_polish(step.expected_outcome) if step else f'Clear demonstration of {concept} in practice.'}"
+            )
+
+            ext_lab_bullets = [
+                f"Follow-Up Task: {_strip_markdown_and_polish(alt_step.instruction) if alt_step else f'Connect {concept} with {next_concept} in a second example.'}",
+            ]
+            if alt_step and alt_step.code_or_command and alt_step.code_or_command.strip():
+                ext_lab_bullets.append(f"Worked Method: {_strip_markdown_and_polish(alt_step.code_or_command)[:180]}")
+            ext_lab_bullets.extend([
+                f"Expected Outcome: {_strip_markdown_and_polish(alt_step.expected_outcome) if alt_step else f'Accurate application of both {concept} and {next_concept}.'}",
+                f"Key Tip: {hint}"
+            ])
 
             candidate_pool = [
                 {
                     "slide_title": f"Chapter {ch_num}: {ch_title}",
-                    "tag": "Chapter Overview & Learning Objectives",
+                    "tag": "Chapter Overview & Learning Goals",
                     "bullets": [
-                        f"Chapter Focus: {ch_focus}",
-                        f"Primary Concept Node: {concept} ({module.target_complexity} Tier)",
-                        f"Objective 1 (Understand): Explain the architecture and formal invariants of {concept}.",
-                        f"Objective 2 (Apply): Implement {concept} within '{module.practical_application.project_title}'.",
-                        f"Objective 3 (Analyze & Evaluate): Diagnose edge cases and verify '{criterion}'."
+                        f"Topic Focus: {ch_focus}",
+                        f"Key Concept: {concept} ({module.target_complexity} Level)",
+                        f"Learning Goal 1: Define {concept} clearly and explain how it works.",
+                        f"Learning Goal 2: Apply the key principle — {rule}",
+                        f"Learning Goal 3: Practice {concept} through '{_strip_markdown_and_polish(module.practical_application.project_title)}'."
                     ],
-                    "speaker_notes": f"Welcome to Chapter {ch_num}. In this {num_slides}-slide lecture set, we cover {ch_title} with a focus on {concept}."
+                    "speaker_notes": f"Introduce Chapter {ch_num}: {ch_title}. Focus students on {concept} and how it connects to the lesson."
                 },
                 {
-                    "slide_title": f"Ch {ch_num} Theory: Conceptual Foundations of {concept}",
-                    "tag": "Theoretical Foundations",
+                    "slide_title": f"Understanding {concept}",
+                    "tag": "Core Concept Explanation",
                     "bullets": [
-                        f"Core Principle: {s1}",
-                        f"Architectural Mechanics: {s2}",
-                        f"Role in {module.theory.title}: Connects '{concept}' to downstream practical execution.",
-                        f"Cognitive Scaffolding: Transitions learners from conceptual mental models to formal rules."
+                        s1,
+                        s2 if s2 != s1 else f"{concept} is a foundational idea within {module.theory.title}.",
+                        f"How It Connects: Understanding {concept} directly prepares learners for {next_concept}.",
+                        f"Key Rule to Remember: {rule}"
                     ],
                     "speaker_notes": f"{s1} {s2}"
                 },
                 {
-                    "slide_title": f"Ch {ch_num} Formal Rules & Syntax Contracts",
-                    "tag": "Formal Specification & Invariants",
+                    "slide_title": f"Key Principles & Worked Explanation: {concept}",
+                    "tag": "Rules, Principles & Explanation",
                     "bullets": [
-                        f"Mandated Rule / Syntax: {rule}",
-                        f"Prerequisite Anchor: '{concept}' must be verified before practical composition.",
-                        f"Verification Criterion: {criterion}",
-                        f"Engineering Best Practice: Enforce deterministic state transitions and explicit type/boundary contracts."
+                        f"Core Rule / Principle: {rule}",
+                        f"Why It Works: {q_explanation}",
+                        f"Supporting Principle: {alt_rule}" if alt_rule != rule else f"Further Detail: {s3}",
+                        f"Study Tip: {hint}"
                     ],
-                    "speaker_notes": f"Emphasize rule: {rule}. Students should verify {criterion}."
+                    "speaker_notes": f"Walk through the rule '{rule}' and explain why: {q_explanation}"
                 },
                 {
-                    "slide_title": f"Ch {ch_num} Hands-On Implementation Walkthrough",
-                    "tag": "Guided Coding Lab",
-                    "bullets": [
-                        f"Lab Project: {module.practical_application.project_title}",
-                        f"Implementation Step: {step.instruction if step else f'Implement {concept} module'}",
-                        f"Code / Command: {(step.code_or_command or '')[:180] if step else '# See reference solution'}",
-                        f"Expected Verification: {step.expected_outcome if step else 'All unit assertions pass.'}"
-                    ],
-                    "speaker_notes": step.code_or_command if (step and step.code_or_command) else (module.practical_application.complete_solution_code or "")
+                    "slide_title": f"Guided Activity: Applying {concept}",
+                    "tag": "Guided Practical Activity",
+                    "bullets": lab_bullets,
+                    "speaker_notes": (
+                        step.code_or_command if (step and step.code_or_command)
+                        else f"Guide students step-by-step through {module.practical_application.project_title}."
+                    )
                 },
                 {
-                    "slide_title": f"Ch {ch_num} Problem-Solving & Concept Check",
-                    "tag": "Challenge & Review Quiz",
+                    "slide_title": f"Concept Check & Worked Answer",
+                    "tag": "Review Question & Explanation",
                     "bullets": [
-                        f"Scenario Application ({module.problem_solving_scenario.scenario_title}): {hint}",
-                        f"Review Question: {quiz_q.prompt if quiz_q else f'How does {concept} enforce {rule}?'}",
-                        f"Verified Answer Key ({quiz_q.correct_answer if quiz_q else 'Key'}): {(quiz_q.explanation if quiz_q else s1)[:180]}",
-                        f"Chapter {ch_num} Takeaway: Mastery of {concept} prepares learners for Chapter {min(ch_num + 1, num_chapters)}."
+                        f"Question: {_strip_markdown_and_polish(quiz_q.prompt) if quiz_q else f'Explain how {concept} relates to: {rule}'}",
+                        f"Answer ({_strip_markdown_and_polish(quiz_q.correct_answer) if quiz_q else concept}): {q_explanation}",
+                        f"Practical Clue: {hint}",
+                        f"Up Next: Moving from {concept} into {next_concept}."
                     ],
-                    "speaker_notes": f"Review question rationale: {quiz_q.explanation if quiz_q else s1}"
+                    "speaker_notes": f"Discuss the question with the class before revealing the explanation: {q_explanation}"
                 },
                 {
-                    "slide_title": f"Ch {ch_num} Deep Dive: State Representation & Data Flow",
-                    "tag": "Architectural Deep Dive",
+                    "slide_title": f"Closer Look: Linking {concept} & {next_concept}",
+                    "tag": "Deeper Exploration",
                     "bullets": [
-                        f"Structural Mechanics: {s3}",
-                        f"Cross-Concept Coupling: Interaction between '{concept}' and '{next_concept}'.",
-                        f"Secondary Invariant: {alt_rule}",
-                        f"Design Trade-off: Balancing abstraction clarity with runtime predictability in {module.target_complexity} systems."
+                        s3,
+                        s4 if s4 != s3 else f"Connecting {concept} with {next_concept} clarifies how concepts build across {module.module_title}.",
+                        f"Related Principle: {alt_rule}",
+                        f"Key Comparison: Notice when to apply '{concept}' versus '{next_concept}'."
                     ],
-                    "speaker_notes": f"Deep dive into {concept} and how it interacts with {next_concept}."
+                    "speaker_notes": f"Deepen student understanding by linking {concept} and {next_concept}."
                 },
                 {
-                    "slide_title": f"Ch {ch_num} Extended Lab: Verification & Integration",
-                    "tag": "Extended Lab Practice",
-                    "bullets": [
-                        f"Integration Task: {alt_step.instruction if alt_step else f'Integrate {concept} with {next_concept}'}",
-                        f"Verification Command: {(alt_step.code_or_command or '')[:180] if alt_step else '# Run integration test suite'}",
-                        f"Expected Outcome: {alt_step.expected_outcome if alt_step else 'Deterministic output verified across boundary cases.'}",
-                        f"Rubric Alignment: Satisfies '{criterion}'."
-                    ],
-                    "speaker_notes": f"Walk students through integrating {concept} in the lab environment."
+                    "slide_title": f"Extended Practice: {ch_title}",
+                    "tag": "Extended Practice",
+                    "bullets": ext_lab_bullets,
+                    "speaker_notes": f"Use this extended practice task to reinforce {concept}."
                 },
                 {
-                    "slide_title": f"Ch {ch_num} Common Pitfalls, Anti-Patterns & Debugging",
-                    "tag": "Diagnostics & Anti-Patterns",
+                    "slide_title": f"Common Misconceptions & How to Avoid Them",
+                    "tag": "Misconceptions & Study Tips",
                     "bullets": [
-                        f"Pitfall 1: Violating '{rule}' during state initialization or mutation.",
-                        f"Pitfall 2: Skipping prerequisite verification for '{concept}' before invoking downstream dependencies.",
-                        f"Debugging Strategy: Isolate '{concept}' inputs and assert '{criterion}'.",
-                        f"Remediation Hint: {hint}"
+                        f"Common Mistake: Overlooking the core principle — {rule}",
+                        f"Accurate Explanation: {q_explanation}",
+                        f"How to Check Your Work: {hint}",
+                        f"Remember: Always distinguish clearly between {concept} and {next_concept}."
                     ],
-                    "speaker_notes": f"Highlight common student mistakes when working with {concept}."
+                    "speaker_notes": f"Address common student mistakes related to {concept}."
                 },
                 {
-                    "slide_title": f"Ch {ch_num} Real-World Industry Case Study",
+                    "slide_title": f"Real-World Application: {_strip_markdown_and_polish(module.problem_solving_scenario.scenario_title)}",
                     "tag": "Applied Case Study",
                     "bullets": [
-                        f"Scenario Context: {(module.problem_solving_scenario.background_context or s1)[:180]}",
-                        f"Engineering Challenge: {(module.problem_solving_scenario.unguided_challenge or ch_focus)[:180]}",
-                        f"Role of {concept}: Provides modular isolation and verifiable correctness.",
-                        f"Evaluation Metric: {criterion}"
+                        f"Context: {_strip_markdown_and_polish(module.problem_solving_scenario.background_context or s1)[:220]}",
+                        f"Problem to Solve: {_strip_markdown_and_polish(module.problem_solving_scenario.unguided_challenge or ch_focus)[:220]}",
+                        f"Applying {concept}: Use '{rule}' to analyze and justify your answer.",
+                        f"Helpful Hint: {hint}"
                     ],
-                    "speaker_notes": module.problem_solving_scenario.background_context or s1
+                    "speaker_notes": _strip_markdown_and_polish(module.problem_solving_scenario.background_context or s1)
                 },
                 {
-                    "slide_title": f"Ch {ch_num} Summary & Synthesis Bridge",
-                    "tag": "Chapter Synthesis",
+                    "slide_title": f"Chapter {ch_num} Summary & Key Takeaways",
+                    "tag": "Chapter Summary",
                     "bullets": [
-                        f"Key Concept Mastered: {concept} ({ch_title})",
-                        f"Core Rule Enforced: {rule}",
-                        f"Practical Deliverable Verified: {module.practical_application.project_title}",
-                        f"Next Chapter Preview: Transitioning from '{concept}' to '{next_concept}'."
+                        f"Key Concept Covered: {concept}",
+                        f"Core Rule / Takeaway: {rule}",
+                        f"Explanation to Remember: {q_explanation[:200]}",
+                        f"Next Topic Preview: {next_concept}"
                     ],
-                    "speaker_notes": f"Conclude Chapter {ch_num} and preview the next unit."
+                    "speaker_notes": f"Recap the core takeaways of Chapter {ch_num} and preview {next_concept}."
                 }
             ]
 
@@ -529,14 +616,15 @@ class LessonResourceExporter:
         - If chapter_index (1..N) is specified, generates the presentation set for that specific Chapter.
         - If chapter_index is None, generates the complete Master Multi-Chapter Presentation across all Chapter Sets.
         """
-        prs, is_templated = cls._load_presentation(template_id)
+        prs, is_templated, has_preserved_cover = cls._load_presentation(template_id)
 
         def add_styled_slide(
             title_text: str,
             subtitle_tag: str,
             body_bullets: list,
             speaker_notes: str = "",
-            is_cover: bool = False
+            is_cover: bool = False,
+            is_section: bool = False
         ):
             cls._add_templated_slide(
                 prs=prs,
@@ -546,6 +634,7 @@ class LessonResourceExporter:
                 body_bullets=body_bullets,
                 speaker_notes=speaker_notes,
                 is_cover=is_cover,
+                is_section=is_section,
                 accent_rgb=(79, 70, 229),
                 title_rgb=(15, 23, 42)
             )
@@ -556,31 +645,40 @@ class LessonResourceExporter:
         )
         if chapter_index is not None and 1 <= chapter_index <= len(all_sets):
             selected_sets = [all_sets[chapter_index - 1]]
-            deck_subtitle = f"Chapter {chapter_index} Presentation Deck ({num_slides} Slides) • {module.target_complexity} Tier"
+            deck_subtitle = f"Chapter {chapter_index} • {num_slides} Slides • {module.target_complexity} Level"
         else:
             selected_sets = all_sets
-            deck_subtitle = f"Complete {len(all_sets)}-Chapter Master Presentation ({len(all_sets) * num_slides} Chapter Slides) • {module.target_complexity} Tier"
+            deck_subtitle = f"{len(all_sets)} Chapters ({len(all_sets) * num_slides} Slides) • {module.target_complexity} Level"
 
-        # Master Cover Slide
-        add_styled_slide(
-            title_text=module.module_title if not chapter_index else selected_sets[0]["chapter_title"],
-            subtitle_tag=f"Scholar.AI Lesson Slides • {deck_subtitle}",
-            body_bullets=[
-                f"Course Module: {module.module_title}",
-                f"Included Chapter Sets: {len(selected_sets)} Chapter(s) × {num_slides} Slides per Chapter = {len(selected_sets) * num_slides} Lecture Slides",
-                f"Hands-On Practical Project: {module.practical_application.project_title}",
-                f"Problem-Solving Challenge: {module.problem_solving_scenario.scenario_title}",
-                f"Academic Citations: {len(module.citations)} Verified References Grounded",
-            ],
-            speaker_notes=module.theory.detailed_explanation,
-            is_cover=True
-        )
+        # Master Cover Slide (preserves custom hero graphic on Slide 1 of the default template!)
+        cover_title = module.module_title if not chapter_index else selected_sets[0]["chapter_title"]
+        if has_preserved_cover and len(prs.slides) > 0:
+            cls._populate_preserved_cover_slide(
+                prs.slides[0],
+                title_text=cover_title,
+                subtitle_text=f"Scholar.AI Lesson Slides\n{deck_subtitle}",
+                speaker_notes=module.theory.detailed_explanation
+            )
+        else:
+            add_styled_slide(
+                title_text=cover_title,
+                subtitle_tag=f"Scholar.AI Lesson Slides • {deck_subtitle}",
+                body_bullets=[
+                    f"Lesson: {module.module_title}",
+                    f"Included Chapters: {len(selected_sets)} Chapter(s) × {num_slides} Slides",
+                    f"Practical Activity: {module.practical_application.project_title}",
+                    f"Problem Challenge: {module.problem_solving_scenario.scenario_title}",
+                    f"References: {len(module.citations)} Academic Sources"
+                ],
+                speaker_notes=module.theory.detailed_explanation,
+                is_cover=True
+            )
 
         # Render all slides for each selected Chapter Set
         for ch_set in selected_sets:
             for sl in ch_set["slides"]:
                 add_styled_slide(
-                    title_text=f"[Slide {sl['slide_code']}] {sl['slide_title']}",
+                    title_text=f"{sl['slide_code']}  {sl['slide_title']}",
                     subtitle_tag=sl["subtitle"],
                     body_bullets=sl["bullets"],
                     speaker_notes=sl["speaker_notes"]
@@ -588,13 +686,13 @@ class LessonResourceExporter:
 
         # Reference Slide at the end
         cit_bullets = [
-            f"[{i+1}] {c.title} ({c.url or 'ACM/IEEE Standard'})"
+            f"[{i+1}] {c.title}" + (f" ({c.url})" if c.url else "")
             for i, c in enumerate(module.citations[:6])
         ]
         if cit_bullets:
             add_styled_slide(
-                title_text="Verified Peer-Reviewed Citations & Curriculum Sources",
-                subtitle_tag="ACM/IEEE CS2023 & OpenAlex / CrossRef Grounding",
+                title_text="References & Curriculum Sources",
+                subtitle_tag="Academic References",
                 body_bullets=cit_bullets
             )
 
@@ -652,7 +750,7 @@ class LessonResourceExporter:
 
         if doc_type == "flashcard":
             write_heading(f"Study Flashcards: {module.module_title}")
-            write_paragraph(f"Complexity Tier: {module.target_complexity} | ACM/IEEE CS2023 Grounded", bold=True)
+            write_paragraph(f"Academic Level: {module.target_complexity} | Scholar.AI Study Deck", bold=True)
             for idx, concept in enumerate(module.theory.foundational_concepts, start=1):
                 rule_hint = (
                     module.theory.core_syntax_or_rules[idx - 1]
@@ -831,7 +929,7 @@ class LessonResourceExporter:
         else:
             # Default: Complete Lesson Handout PDF
             write_heading(f"Scholar.AI Lesson Handout: {module.module_title}")
-            write_paragraph(f"Target Complexity: {module.target_complexity} | ACM/IEEE CS2023 Validated Curriculum", bold=True)
+            write_paragraph(f"Academic Level: {module.target_complexity} | Complete Lesson Handout", bold=True)
 
             write_subheading(f"Tier 1: Theory — {module.theory.title}")
             write_paragraph("Foundational Concepts: " + ", ".join(module.theory.foundational_concepts), bold=True)
@@ -927,20 +1025,21 @@ class LessonResourceExporter:
             lab_steps = [
                 {
                     "step_number": 1,
-                    "instruction": step1.instruction if step1 else f"Implement the core structure for {concept} following '{rule}'.",
-                    "code_or_command": (step1.code_or_command or "") if step1 else f"# Chapter {ch_num} starter for {concept}",
-                    "expected_outcome": step1.expected_outcome if step1 else f"Core {concept} component executes without errors."
+                    "instruction": step1.instruction if step1 else f"Complete the guided activity for {concept} applying: {rule}",
+                    "code_or_command": (step1.code_or_command or "") if step1 else "",
+                    "expected_outcome": step1.expected_outcome if step1 else f"Clear demonstration and observation of {concept}."
                 },
                 {
                     "step_number": 2,
                     "instruction": (
-                        f"Extend and test '{concept}' against boundary rule '{rule}'"
-                        + (f" — building toward: {step2.instruction}" if step2 else ".")
+                        f"Apply '{concept}' using the rule: {rule}"
+                        + (f" — next: {step2.instruction}" if step2 else ".")
                     ),
-                    "code_or_command": (step2.code_or_command or "") if step2 else f"# Verify {criterion}",
+                    "code_or_command": (step2.code_or_command or "") if step2 else "",
                     "expected_outcome": (
-                        f"All assertions pass and satisfy '{criterion}'"
-                        + (f" ({step2.expected_outcome})" if step2 else ".")
+                        step2.expected_outcome
+                        if (step2 and step2.expected_outcome)
+                        else f"Verified result showing accurate application of {concept}."
                     )
                 }
             ]
@@ -1100,19 +1199,19 @@ class LessonResourceExporter:
                     "explanation": base_q.explanation
                 })
 
-            # Q2: Chapter-specific MCQ on formal rule / invariant
+            # Q2: Chapter-specific subject-neutral MCQ on the key rule / principle
             ch_questions.append({
                 "question_id": len(ch_questions) + 1,
                 "question_type": "multiple_choice",
-                "prompt": f"In Chapter {ch_num} ({concept}), which rule or principle must be enforced?",
+                "prompt": f"In Chapter {ch_num} ({concept}), which statement accurately describes the key principle?",
                 "options": [
                     {"key": "A", "text": rule},
-                    {"key": "B", "text": f"Bypass {concept} validation and hardcode global state directly."},
-                    {"key": "C", "text": f"Replace {concept} completely with unrelated ad-hoc routines ignoring '{criterion}'."},
-                    {"key": "D", "text": f"Skip prerequisite verification before integrating {next_concept}."}
+                    {"key": "B", "text": f"{concept} operates independently of any governing rules or evidence in {module.module_title}."},
+                    {"key": "C", "text": f"{concept} and {next_concept} are always identical and can be used interchangeably in every situation."},
+                    {"key": "D", "text": f"None of the concepts in {module.module_title} apply to {concept}."}
                 ],
                 "correct_answer": "A",
-                "explanation": f"Chapter {ch_num} focuses on '{concept}', which explicitly requires enforcing: {rule}."
+                "explanation": f"Chapter {ch_num} focuses on '{concept}', governed by the key principle: {rule}."
             })
 
             # Q3: Short-answer exit ticket question
@@ -1120,14 +1219,14 @@ class LessonResourceExporter:
                 "question_id": len(ch_questions) + 1,
                 "question_type": "fill_in_blank",
                 "prompt": (
-                    f"Short Answer: Explain briefly how '{concept}' helps satisfy '{criterion}' "
-                    f"in '{module.practical_application.project_title}'."
+                    f"Short Answer: In your own words, explain how '{concept}' applies to "
+                    f"'{module.practical_application.project_title}'."
                 ),
                 "options": [],
-                "correct_answer": f"{concept} enforces '{rule}' to guarantee {criterion}.",
+                "correct_answer": f"{concept} applies the principle: {rule}",
                 "explanation": (
-                    f"Full-credit answers link '{concept}' directly to the rule '{rule}' "
-                    f"(and optionally contrast it with '{alt_rule}') to verify '{criterion}'."
+                    f"Strong answers clearly explain '{concept}' using the rule '{rule}' "
+                    f"and connect it to the real example in '{module.practical_application.project_title}'."
                 )
             })
 
@@ -1327,12 +1426,18 @@ class LessonResourceExporter:
         Course Cover Slide -> Syllabus Roadmap -> For each module: Section Divider + Key Module Slides.
         Supports optional user-uploaded .pptx slide templates (`template_id`).
         """
-        prs, is_templated = cls._load_presentation(template_id)
+        prs, is_templated, has_preserved_cover = cls._load_presentation(template_id)
         SAGE_DARK = RGBColor(0x2D, 0x4A, 0x3E)
         SAGE_ACCENT = RGBColor(0x5F, 0x85, 0x75)
         MUTED = RGBColor(0x52, 0x5C, 0x53)
 
-        def _add_content_slide(title_text: str, subtitle_text: str, bullets: List[str], is_cover: bool = False):
+        def _add_content_slide(
+            title_text: str,
+            subtitle_text: str,
+            bullets: List[str],
+            is_cover: bool = False,
+            is_section: bool = False
+        ):
             cls._add_templated_slide(
                 prs=prs,
                 is_templated=is_templated,
@@ -1340,12 +1445,19 @@ class LessonResourceExporter:
                 subtitle_tag=subtitle_text,
                 body_bullets=bullets[:8],
                 is_cover=is_cover,
+                is_section=is_section,
                 accent_rgb=(0x5F, 0x85, 0x75),
                 title_rgb=(0x2D, 0x4A, 0x3E)
             )
 
         # Slide 1: Course Title Slide
-        if is_templated:
+        if has_preserved_cover and len(prs.slides) > 0:
+            cls._populate_preserved_cover_slide(
+                prs.slides[0],
+                title_text=course_title,
+                subtitle_text=f"{target_complexity} Level • Educator: {creator_name}\n{len(modules)} Sequential Topic(s)"
+            )
+        elif is_templated:
             _add_content_slide(
                 course_title,
                 f"SCHOLAR.AI MASTER COURSE DECK  |  {target_complexity.upper()} LEVEL",
@@ -1353,7 +1465,7 @@ class LessonResourceExporter:
                 is_cover=True
             )
         else:
-            _, _, blank_layout = cls._pick_template_layouts(prs)
+            _, _, _, blank_layout = cls._pick_template_layouts(prs)
             cover = prs.slides.add_slide(blank_layout)
             cbox = cover.shapes.add_textbox(Inches(0.9), Inches(1.8), Inches(11.5), Inches(4.0))
             ctf = cbox.text_frame
@@ -1377,23 +1489,23 @@ class LessonResourceExporter:
 
         # Slide 2: Course Syllabus Roadmap
         roadmap_bullets = [
-            f"Module {idx}: {m.module_title} ({len(m.theory.slide_breakdown_notes or []) or 5} topics, {len(m.mini_assessment.questions or [])} quiz items)"
+            f"Topic {idx}: {m.module_title} ({len(m.theory.slide_breakdown_notes or []) or 5} chapters, {len(m.mini_assessment.questions or [])} quiz items)"
             for idx, m in enumerate(modules, start=1)
         ]
-        _add_content_slide("Course Syllabus & Learning Pathway", "COURSE OVERVIEW", roadmap_bullets or ["No modules in course yet."])
+        _add_content_slide("Course Syllabus & Learning Pathway", "COURSE OVERVIEW", roadmap_bullets or ["No topics in course yet."])
 
         # Per-Module Section Divider + Chapter Slides
         for m_idx, mod in enumerate(modules, start=1):
-            # Module Divider Slide
+            # Module Divider Slide (uses Section Header layout in template)
             if is_templated:
                 _add_content_slide(
                     mod.module_title,
                     f"TOPIC {m_idx} OF {len(modules)}  —  {course_title}",
                     ["Key Concepts: " + ", ".join((mod.theory.foundational_concepts or [])[:5])],
-                    is_cover=True
+                    is_section=True
                 )
             else:
-                _, _, blank_layout = cls._pick_template_layouts(prs)
+                _, _, _, blank_layout = cls._pick_template_layouts(prs)
                 div_slide = prs.slides.add_slide(blank_layout)
                 dbox = div_slide.shapes.add_textbox(Inches(0.9), Inches(2.2), Inches(11.5), Inches(3.2))
                 dtf = dbox.text_frame

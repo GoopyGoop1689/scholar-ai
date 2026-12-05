@@ -1917,18 +1917,18 @@ function renderModuleIntoStudio(module, telemetry = {}) {
 }
 
 const SEMESTER_CHAPTER_THEMES = [
-  "Foundational Paradigm, Core Definitions & Architectural Motivation",
-  "State Representation, Memory Model & Data Lifecycle",
-  "Formal Syntax Rules, Type Contracts & Boundary Invariants",
-  "Modular Abstraction, Encapsulation & Interface Design",
-  "Hierarchical Composition, Code Reuse & Polymorphic Dispatch",
-  "Guided Implementation Patterns & Standard Library Mechanics",
-  "Algorithmic Complexity, Time/Space Trade-Offs & Profiling",
-  "Error Handling, Defensive Programming & Fault Isolation",
-  "Testing Strategies, Unit Verification & Invariant Assertions",
-  "Concurrency, Asynchronous State & Edge-Case Resilience",
-  "Production Architecture, Refactoring & Design Patterns",
-  "Capstone Problem-Solving Synthesis & Diagnostic Mastery"
+  "Core Concepts & Key Definitions",
+  "Key Principles, Laws & Mechanisms",
+  "Essential Rules, Equations & Notation",
+  "Worked Examples & Step-by-Step Analysis",
+  "Guided Practical Activity & Observations",
+  "Comparing Related Concepts & Patterns",
+  "Real-World Applications & Case Studies",
+  "Common Misconceptions & How to Avoid Them",
+  "Experimental Analysis & Evidence Evaluation",
+  "Extended Practice & Problem Decomposition",
+  "Cross-Topic Connections & Synthesis",
+  "Comprehensive Review & Mastery Check"
 ];
 
 function buildChapterSlideSetsClientSide(
@@ -1939,26 +1939,23 @@ function buildChapterSlideSetsClientSide(
   const rawNotes = mod.theory?.slide_breakdown_notes || [];
   const concepts = mod.theory?.foundational_concepts?.length
     ? mod.theory.foundational_concepts
-    : ["Core Architecture"];
+    : [mod.module_title || "Key Concept"];
   const rules = mod.theory?.core_syntax_or_rules?.length
     ? mod.theory.core_syntax_or_rules
-    : ["Enforce modular boundaries"];
+    : [`Apply the core principles of ${mod.module_title || "this topic"}.`];
   const steps = mod.practical_application?.steps || [];
   const questions = mod.mini_assessment?.questions || [];
   const hints = mod.problem_solving_scenario?.hints?.length
     ? mod.problem_solving_scenario.hints
-    : ["Decompose state transitions"];
-  const criteria = mod.problem_solving_scenario?.evaluation_criteria?.length
-    ? mod.problem_solving_scenario.evaluation_criteria
-    : ["Verify boundary invariants"];
+    : [`Break down the problem step by step using ${concepts[0]}.`];
 
-  const rawExplanation = mod.theory?.detailed_explanation || "";
+  const rawExplanation = (mod.theory?.detailed_explanation || "").replace(/\*\*/g, "");
   const sentences = rawExplanation
     .split(/(?<=[.!?])\s+/)
     .map((s) => s.trim())
     .filter((s) => s.length > 20);
   if (sentences.length === 0) {
-    sentences.push(rawExplanation || `Core principles of ${mod.module_title}.`);
+    sentences.push(rawExplanation || `Core principles and applications of ${mod.module_title}.`);
   }
 
   const numSlides = Math.max(1, Math.min(10, parseInt(slidesPerChapter, 10) || 5));
@@ -1974,7 +1971,6 @@ function buildChapterSlideSetsClientSide(
     const altStep = steps.length ? steps[(i + 1) % steps.length] : null;
     const quizQ = questions.length ? questions[i % questions.length] : null;
     const hint = hints[i % hints.length];
-    const criterion = criteria[i % criteria.length];
 
     let chTitle;
     let chFocus;
@@ -1987,95 +1983,115 @@ function buildChapterSlideSetsClientSide(
     } else {
       const theme = SEMESTER_CHAPTER_THEMES[i % SEMESTER_CHAPTER_THEMES.length];
       chTitle = `${concept} — ${theme}`;
-      chFocus = `Chapter ${chNum}: Applying ${theme} to ${concept} in ${mod.module_title}.`;
+      chFocus = `Exploring ${concept} through ${theme.toLowerCase()} in ${mod.module_title}.`;
     }
 
     const s1 = sentences[i % sentences.length];
     const s2 = sentences[(i + 1) % sentences.length];
     const s3 = sentences[(i + 2) % sentences.length];
+    const s4 = sentences[(i + 3) % sentences.length];
+    const qExplanation = (quizQ && quizQ.explanation) ? quizQ.explanation : s2;
+
+    const labBullets = [
+      `Activity: ${mod.practical_application?.project_title || "Guided Practical Activity"}`,
+      `Guided Step: ${step ? step.instruction : `Work through a structured example applying ${concept}.`}`
+    ];
+    if (step && step.code_or_command && step.code_or_command.trim()) {
+      labBullets.push(`Method / Example: ${step.code_or_command.slice(0, 160)}`);
+    }
+    labBullets.push(
+      `Expected Result: ${step ? step.expected_outcome : `Clear demonstration of ${concept} in practice.`}`
+    );
+
+    const extLabBullets = [
+      `Follow-Up Task: ${altStep ? altStep.instruction : `Connect ${concept} with ${nextConcept} in a second worked example.`}`
+    ];
+    if (altStep && altStep.code_or_command && altStep.code_or_command.trim()) {
+      extLabBullets.push(`Worked Method: ${altStep.code_or_command.slice(0, 160)}`);
+    }
+    extLabBullets.push(
+      `Expected Outcome: ${altStep ? altStep.expected_outcome : `Accurate application of both ${concept} and ${nextConcept}.`}`,
+      `Key Tip: ${hint}`
+    );
 
     const candidatePool = [
       {
-        slide_title: `Chapter ${chNum} Overview & Learning Objectives`,
+        slide_title: `Chapter ${chNum}: ${chTitle}`,
         bullets: [
-          `Focus: ${chFocus}`,
-          `Core Concept Node: ${concept} (${mod.target_complexity || "Foundational"})`,
-          `Objective 1 (Understand): Explain the architecture and formal invariants of ${concept}.`,
-          `Objective 2 (Apply): Implement ${concept} in "${mod.practical_application?.project_title || "Hands-On Lab"}".`
+          `Topic Focus: ${chFocus}`,
+          `Key Concept: ${concept} (${mod.target_complexity || "Foundational"} Level)`,
+          `Learning Goal 1: Define ${concept} clearly and explain how it works.`,
+          `Learning Goal 2: Apply the key principle — ${rule}`
         ]
       },
       {
-        slide_title: `Theoretical Foundations & Architecture of ${concept}`,
+        slide_title: `Understanding ${concept}`,
         bullets: [
-          `Core Principle: ${s1}`,
-          `Architectural Mechanics: ${s2}`,
-          `System Role: Connects ${concept} to downstream practical execution.`
+          s1,
+          s2 !== s1 ? s2 : `${concept} is a foundational idea within ${mod.theory?.title || mod.module_title}.`,
+          `How It Connects: Understanding ${concept} prepares learners for ${nextConcept}.`,
+          `Key Rule to Remember: ${rule}`
         ]
       },
       {
-        slide_title: `Formal Syntax Rules & Design Invariants`,
+        slide_title: `Key Principles & Worked Explanation: ${concept}`,
         bullets: [
-          `Mandated Rule / Syntax: ${rule}`,
-          `Verification Criterion: ${criterion}`,
-          `Best Practice: Enforce deterministic state transitions and explicit boundary contracts.`
+          `Core Rule / Principle: ${rule}`,
+          `Why It Works: ${qExplanation}`,
+          altRule !== rule ? `Supporting Principle: ${altRule}` : `Further Detail: ${s3}`,
+          `Study Tip: ${hint}`
         ]
       },
       {
-        slide_title: `Guided Implementation & Code Walkthrough`,
+        slide_title: `Guided Activity: Applying ${concept}`,
+        bullets: labBullets
+      },
+      {
+        slide_title: `Concept Check & Worked Answer`,
         bullets: [
-          `Step: ${step ? step.instruction : `Implement ${concept} module`}`,
-          `Code: ${step && step.code_or_command ? step.code_or_command.slice(0, 140) : "# Reference lab implementation"}`,
-          `Expected Outcome: ${step ? step.expected_outcome : "Unit assertions pass."}`
+          `Question: ${quizQ ? quizQ.prompt : `Explain how ${concept} relates to: ${rule}`}`,
+          `Answer (${quizQ ? quizQ.correct_answer : concept}): ${qExplanation}`,
+          `Practical Clue: ${hint}`,
+          `Up Next: Moving from ${concept} into ${nextConcept}.`
         ]
       },
       {
-        slide_title: `Engineering Challenge & Chapter ${chNum} Review`,
+        slide_title: `Closer Look: Linking ${concept} & ${nextConcept}`,
         bullets: [
-          `Scenario Hint: ${hint}`,
-          `Review Q: ${quizQ ? quizQ.prompt : `How does ${concept} enforce ${rule}?`}`,
-          `Answer Key (${quizQ ? quizQ.correct_answer : "Verified"}): ${
-            quizQ ? quizQ.explanation.slice(0, 140) : s1.slice(0, 140)
-          }`
+          s3,
+          s4 !== s3 ? s4 : `Connecting ${concept} with ${nextConcept} clarifies how concepts build across ${mod.module_title}.`,
+          `Related Principle: ${altRule}`,
+          `Key Comparison: Notice when to apply "${concept}" versus "${nextConcept}".`
         ]
       },
       {
-        slide_title: `Deep Dive: State Representation & Data Flow`,
+        slide_title: `Extended Practice: ${chTitle}`,
+        bullets: extLabBullets
+      },
+      {
+        slide_title: `Common Misconceptions & How to Avoid Them`,
         bullets: [
-          `Structural Mechanics: ${s3}`,
-          `Cross-Concept Coupling: Interaction between "${concept}" and "${nextConcept}".`,
-          `Secondary Invariant: ${altRule}`
+          `Common Mistake: Overlooking the core principle — ${rule}`,
+          `Accurate Explanation: ${qExplanation}`,
+          `How to Check Your Work: ${hint}`,
+          `Remember: Distinguish clearly between ${concept} and ${nextConcept}.`
         ]
       },
       {
-        slide_title: `Extended Lab: Verification & Integration`,
+        slide_title: `Real-World Application: ${mod.problem_solving_scenario?.scenario_title || chTitle}`,
         bullets: [
-          `Integration Task: ${altStep ? altStep.instruction : `Integrate ${concept} with ${nextConcept}`}`,
-          `Verification Command: ${altStep && altStep.code_or_command ? altStep.code_or_command.slice(0, 140) : "# Run integration test suite"}`,
-          `Expected Outcome: ${altStep ? altStep.expected_outcome : "Deterministic output verified across boundary cases."}`
+          `Context: ${(mod.problem_solving_scenario?.background_context || s1).slice(0, 200)}`,
+          `Problem to Solve: ${(mod.problem_solving_scenario?.unguided_challenge || chFocus).slice(0, 200)}`,
+          `Applying ${concept}: Use "${rule}" to analyze and justify your answer.`
         ]
       },
       {
-        slide_title: `Common Pitfalls, Anti-Patterns & Debugging`,
+        slide_title: `Chapter ${chNum} Summary & Key Takeaways`,
         bullets: [
-          `Pitfall 1: Violating "${rule}" during state initialization or mutation.`,
-          `Pitfall 2: Skipping prerequisite verification for "${concept}".`,
-          `Debugging Strategy: Isolate "${concept}" inputs and assert "${criterion}".`
-        ]
-      },
-      {
-        slide_title: `Real-World Applied Case Study`,
-        bullets: [
-          `Scenario Context: ${(mod.problem_solving_scenario?.background_context || s1).slice(0, 150)}`,
-          `Challenge: ${(mod.problem_solving_scenario?.unguided_challenge || chFocus).slice(0, 150)}`,
-          `Evaluation Metric: ${criterion}`
-        ]
-      },
-      {
-        slide_title: `Chapter ${chNum} Summary & Synthesis Bridge`,
-        bullets: [
-          `Key Concept Mastered: ${concept} (${chTitle})`,
-          `Core Rule Enforced: ${rule}`,
-          `Next Chapter Preview: Transitioning from "${concept}" to "${nextConcept}".`
+          `Key Concept Covered: ${concept}`,
+          `Core Rule / Takeaway: ${rule}`,
+          `Explanation to Remember: ${qExplanation.slice(0, 180)}`,
+          `Next Topic Preview: ${nextConcept}`
         ]
       }
     ];
@@ -2265,24 +2281,21 @@ function buildChapterPracticalLabsClientSide(mod, numChapters = 12) {
           step_number: 1,
           instruction: step1
             ? step1.instruction
-            : `Implement the core structure for ${concept} following "${rule}".`,
-          code_or_command:
-            (step1 && step1.code_or_command) ||
-            `# Chapter ${chNum} starter code for ${concept}`,
+            : `Complete the guided activity for ${concept} applying: ${rule}`,
+          code_or_command: (step1 && step1.code_or_command) || "",
           expected_outcome: step1
             ? step1.expected_outcome
-            : `Core ${concept} component executes without errors.`
+            : `Clear demonstration and observation of ${concept}.`
         },
         {
           step_number: 2,
-          instruction: `Extend and test "${concept}" against boundary rule "${rule}"${
-            step2 ? ` — building toward: ${step2.instruction}` : "."
+          instruction: `Apply "${concept}" using the rule: ${rule}${
+            step2 ? ` — next: ${step2.instruction}` : "."
           }`,
-          code_or_command:
-            (step2 && step2.code_or_command) || `# Verify ${criterion}`,
-          expected_outcome: `All assertions pass and satisfy "${criterion}"${
-            step2 ? ` (${step2.expected_outcome})` : "."
-          }`
+          code_or_command: (step2 && step2.code_or_command) || "",
+          expected_outcome:
+            (step2 && step2.expected_outcome) ||
+            `Verified result showing accurate application of ${concept}.`
         }
       ],
       reference_code:
@@ -2604,32 +2617,32 @@ function buildChapterMiniQuizzesClientSide(mod, numChapters = 12) {
     chQuestions.push({
       question_id: chQuestions.length + 1,
       question_type: "multiple_choice",
-      prompt: `In Chapter ${chNum} (${concept}), which rule or principle must be enforced?`,
+      prompt: `In Chapter ${chNum} (${concept}), which statement accurately describes the key principle?`,
       options: [
         { key: "A", text: rule },
         {
           key: "B",
-          text: `Bypass ${concept} validation and hardcode global state directly.`
+          text: `${concept} operates independently of any governing rules or evidence in ${mod.module_title}.`
         },
         {
           key: "C",
-          text: `Replace ${concept} completely with unrelated ad-hoc routines ignoring "${criterion}".`
+          text: `${concept} and ${nextConcept} are always identical and can be used interchangeably in every situation.`
         },
         {
           key: "D",
-          text: `Skip prerequisite verification before integrating ${nextConcept}.`
+          text: `None of the concepts in ${mod.module_title} apply to ${concept}.`
         }
       ],
       correct_answer: "A",
-      explanation: `Chapter ${chNum} focuses on "${concept}", which explicitly requires enforcing: ${rule}.`
+      explanation: `Chapter ${chNum} focuses on "${concept}", governed by the key principle: ${rule}.`
     });
     chQuestions.push({
       question_id: chQuestions.length + 1,
       question_type: "fill_in_blank",
-      prompt: `Short Answer: Explain briefly how "${concept}" helps satisfy "${criterion}" in "${mod.practical_application?.project_title || mod.module_title}".`,
+      prompt: `Short Answer: In your own words, explain how "${concept}" applies to "${mod.practical_application?.project_title || mod.module_title}".`,
       options: [],
-      correct_answer: `${concept} enforces "${rule}" to guarantee ${criterion}.`,
-      explanation: `Full-credit answers link "${concept}" directly to the rule "${rule}" (and optionally contrast it with "${altRule}") to verify "${criterion}".`
+      correct_answer: `${concept} applies the principle: ${rule}`,
+      explanation: `Strong answers clearly explain "${concept}" using the rule "${rule}" and connect it to the real example in "${mod.practical_application?.project_title || mod.module_title}".`
     });
 
     quizzes.push({
