@@ -1,0 +1,31 @@
+# Secrets & local runtime credentials (NEVER commit!)
+.env
+backend/.env
+backend/.scholar_jwt_secret
+*.key
+*.pem
+
+# Local SQLite database files
+*.db
+*.db-journal
+*.sqlite
+*.sqlite3
+
+# Python caches & virtual environments
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+.pytest_cache/
+.mypy_cache/
+
+# Uploaded slide templates (runtime user files)
+backend/uploaded_templates/
+
+# OS & Editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

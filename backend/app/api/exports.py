@@ -1,7 +1,7 @@
 import re
 import json
 from typing import Optional
-from fastapi import APIRouter, Query, Form, HTTPException
+from fastapi import APIRouter, Query, Form, HTTPException, UploadFile, File
 from fastapi.responses import Response, FileResponse
 from app.schemas.curriculum import CourseModuleSchema
 from app.services.exporter import LessonResourceExporter
@@ -49,6 +49,26 @@ def get_expanded_chapter_slide_sets(
     }
 
 
+@router.post("/export/upload-template")
+async def upload_slide_template(file: UploadFile = File(...)):
+    """
+    Accepts an optional PowerPoint (.pptx) slide template from the educator so exported slide
+    decks inherit their custom master theme, fonts, logo, and slide layouts.
+    """
+    filename = (file.filename or "").strip()
+    if not filename.lower().endswith(".pptx"):
+        raise HTTPException(
+            status_code=400,
+            detail="Please upload a valid PowerPoint (.pptx) slide template file."
+        )
+    content = await file.read()
+    try:
+        info = LessonResourceExporter.save_slide_template(filename, content)
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
+    return {"status": "ok", **info}
+
+
 @router.post("/export/download")
 def download_module_resource_form(
     module_json: str = Form(..., description="Serialized CourseModuleSchema JSON"),
@@ -57,7 +77,8 @@ def download_module_resource_form(
     raw_text: str = Form("", description="Optional raw markdown text for direct .md download"),
     target_chapters: int = Form(12, description="Total number of chapter sets (e.g. 5, 8, 10, 12)"),
     chapter_index: str = Form("", description="Optional 1-based chapter index to export a single chapter set"),
-    slides_per_chapter: int = Form(5, description="Slides per chapter (3 to 10)")
+    slides_per_chapter: int = Form(5, description="Slides per chapter (3 to 10)"),
+    template_id: str = Form("", description="Optional uploaded .pptx template_id")
 ):
     """
     Browser-native HTTP form download endpoint (`Content-Disposition: attachment`).
@@ -79,7 +100,8 @@ def download_module_resource_form(
             module,
             target_chapters=target_chapters,
             chapter_index=ch_idx,
-            slides_per_chapter=slides_per_chapter
+            slides_per_chapter=slides_per_chapter,
+            template_id=(template_id or "").strip() or None
         )
         fname = f"{base_name}{ch_suffix}_slides.pptx"
         return Response(
@@ -199,7 +221,8 @@ def export_module_pptx(
     module: CourseModuleSchema,
     target_chapters: int = Query(12, ge=1, le=16),
     chapter_index: Optional[int] = Query(None, ge=1, le=16),
-    slides_per_chapter: int = Query(5, ge=1, le=10)
+    slides_per_chapter: int = Query(5, ge=1, le=10),
+    template_id: Optional[str] = Query(None)
 ):
     """
     Exports a generated 4-tier course module (all chapters or a specific chapter set) as a PowerPoint (.pptx) deck.
@@ -208,7 +231,8 @@ def export_module_pptx(
         module,
         target_chapters=target_chapters,
         chapter_index=chapter_index,
-        slides_per_chapter=slides_per_chapter
+        slides_per_chapter=slides_per_chapter,
+        template_id=template_id
     )
     ch_suffix = f"_chapter_{chapter_index}" if chapter_index else f"_{target_chapters}_chapters"
     fname = f"{_safe_filename(module.module_title)}{ch_suffix}_slides.pptx"

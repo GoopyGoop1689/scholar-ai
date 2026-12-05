@@ -546,6 +546,66 @@ class SynthesizerService:
         )
         return self._mock_generation(topic, target_complexity, citations)
 
+    @staticmethod
+    def _build_regeneration_intent_directive(educator_feedback: str) -> str:
+        """
+        Translates the educator's regeneration instruction into strict behavioral constraints so
+        'make it simpler' simplifies existing content without replacing topics, and 'make it more in depth'
+        genuinely expands depth and length instead of shortening.
+        """
+        fb = (educator_feedback or "").strip()
+        fb_lower = fb.lower()
+
+        base_rule = (
+            "STRICT EDIT-PRESERVATION RULE:\n"
+            "- Treat the CURRENT CONTENT provided below as the educator's approved working draft "
+            "(it may include manual edits written by the educator).\n"
+            "- DO NOT replace the section with completely new, unrelated topics or discard the educator's manual edits.\n"
+            "- Retain the same core structure, chapter topics, and educator-written details, applying ONLY the requested changes.\n"
+            "- NEVER invent fake citations, DOIs, or filler buzzwords.\n"
+        )
+
+        depth_keywords = (
+            "in depth", "in-depth", "more depth", "deeper", "detailed", "more detail",
+            "expand", "elaborate", "longer", "thorough", "rigorous", "advanced", "comprehensive"
+        )
+        simple_keywords = (
+            "simpler", "simplify", "easier", "beginner", "plain", "basic",
+            "less jargon", "kid", "student-friendly", "layman", "clearer"
+        )
+        concise_keywords = ("shorter", "concise", "brief", "summarize", "trim")
+
+        intent_rules: List[str] = []
+        if any(k in fb_lower for k in depth_keywords):
+            intent_rules.append(
+                "STRICT DEPTH & LENGTH EXPANSION RULE (CRITICAL):\n"
+                "- The educator explicitly requested MORE IN-DEPTH content.\n"
+                "- You MUST keep every existing point/edit AND expand the explanations, mechanisms, worked examples, "
+                "and technical detail so the output is noticeably MORE thorough (at least 1.35x to 1.6x richer and more detailed than the input).\n"
+                "- DO NOT shorten, compress, or drop existing bullets, steps, or explanations."
+            )
+        if any(k in fb_lower for k in simple_keywords):
+            intent_rules.append(
+                "STRICT SIMPLIFICATION RULE (CRITICAL):\n"
+                "- The educator explicitly requested SIMPLER content.\n"
+                "- Keep the EXACT same concepts, manual edits, and topic scope from the existing content, "
+                "but rewrite complex jargon into clear, plain everyday language with approachable examples and analogies.\n"
+                "- DO NOT swap in unrelated new topics or erase the educator's custom content."
+            )
+        if any(k in fb_lower for k in concise_keywords):
+            intent_rules.append(
+                "STRICT CONCISENESS RULE:\n"
+                "- Tighten wording while keeping every core concept and manual edit intact."
+            )
+
+        if not intent_rules:
+            intent_rules.append(
+                "TARGETED REFINEMENT RULE:\n"
+                "- Follow the educator's exact instruction closely while preserving all existing topics and manual edits."
+            )
+
+        return base_rule + "\n".join(intent_rules)
+
     async def regenerate_module_section(
         self,
         module: CourseModuleSchema,
@@ -556,9 +616,9 @@ class SynthesizerService:
     ) -> CourseModuleSchema:
         """
         Single-Section Local AI Regeneration (Proposal Pages 15 & 22):
-        Regenerates ONLY the requested pedagogical section ('theory', 'practical_application',
-        'problem_solving_scenario', or 'mini_assessment') incorporating educator feedback while
-        preserving the other three sections untouched and enforcing prerequisite consistency.
+        Refines ONLY the requested pedagogical section ('theory', 'practical_application',
+        'problem_solving_scenario', or 'mini_assessment') while strictly preserving existing
+        manual edits, chapter_overrides, and following educator instructions accurately.
         """
         section_models = {
             "theory": TheorySection,
@@ -580,7 +640,15 @@ class SynthesizerService:
         self.last_model_used = model
 
         updated_module = module.model_copy(deep=True)
-        current_section_json = getattr(updated_module, section_name).model_dump_json(indent=2)
+        existing_chapter_overrides = dict(updated_module.theory.chapter_overrides or {})
+        existing_slide_notes = list(updated_module.theory.slide_breakdown_notes or [])
+        # Exclude bulky chapter_overrides from the prompt JSON so the LLM focuses cleanly on the section text
+        if section_name == "theory":
+            prompt_theory = updated_module.theory.model_copy(deep=True)
+            prompt_theory.chapter_overrides = {}
+            current_section_json = prompt_theory.model_dump_json(indent=2)
+        else:
+            current_section_json = getattr(updated_module, section_name).model_dump_json(indent=2)
         theory_concepts = list(updated_module.theory.foundational_concepts or [])
 
         if self.use_mock or not api_key:
@@ -599,23 +667,27 @@ class SynthesizerService:
             existing_prereqs = list(updated_module.practical_application.prerequisites_covered or [])
             constraint_note = (
                 "CRITICAL PREREQUISITE RULE: `foundational_concepts` MUST retain all concepts already required by "
-                f"the Practical Lab (`{json.dumps(existing_prereqs)}`) so downstream prerequisites remain valid."
+                f"the Practical Lab (`{json.dumps(existing_prereqs)}`) so downstream prerequisites remain valid. "
+                f"Preserve the existing number of chapters in `slide_breakdown_notes` ({len(existing_slide_notes)} items) unless the educator asks to add/remove chapters."
             )
         elif section_name == "mini_assessment":
             constraint_note = (
-                "CRITICAL QUIZ RULE: Provide 3 to 5 accurate diagnostic questions (`multiple_choice` with options A-D "
+                "CRITICAL QUIZ RULE: Keep the existing question topics/manual edits unless asked to change them; "
+                "provide at least 3 accurate diagnostic questions (`multiple_choice` with options A-D "
                 "or `fill_in_the_blank`), ensuring every `correct_answer` and `explanation` is 100% factually verified."
             )
         else:
             constraint_note = (
-                "CRITICAL SCENARIO RULE: Provide a realistic unguided real-world engineering/domain challenge, "
-                "at least 2 scaffolded hints, and at least 2 clear evaluation rubric criteria."
+                "CRITICAL SCENARIO RULE: Preserve the core scenario theme and manual edits while improving per educator instructions; "
+                "include at least 2 scaffolded hints and at least 2 clear evaluation rubric criteria."
             )
 
+        intent_directive = self._build_regeneration_intent_directive(educator_feedback)
+
         system_instruction = (
-            "You are an expert AI Learning Engineer performing a targeted SINGLE-SECTION regeneration inside "
-            "Scholar.AI's Manual Educator Override workflow.\n"
-            f"Target Section to Regenerate: `{section_name}`\n"
+            "You are an expert AI Learning Engineer refining a SINGLE SECTION of an educator's lesson.\n"
+            f"Target Section to Refine: `{section_name}`\n"
+            f"{intent_directive}\n"
             f"{constraint_note}\n"
             "Return ONLY a single valid JSON object conforming strictly to the JSON Schema below "
             "(no markdown fences, no commentary, properly escaped quotes and newlines):\n"
@@ -625,10 +697,10 @@ class SynthesizerService:
         user_content = (
             f"Module Title: {updated_module.module_title}\n"
             f"Academic Level: {updated_module.target_complexity}\n"
-            f"Established Theory Concepts: {json.dumps(theory_concepts)}\n\n"
-            f"CURRENT `{section_name}` CONTENT TO IMPROVE/REPLACE:\n{current_section_json}\n\n"
-            f"EDUCATOR FEEDBACK & REGENERATION INSTRUCTIONS:\n"
-            f"{(educator_feedback or '').strip() or 'Generate a fresh, clearer, higher-quality alternative version of this section while keeping pedagogical rigor.'}"
+            f"Established Key Concepts: {json.dumps(theory_concepts)}\n\n"
+            f"CURRENT `{section_name}` DRAFT (PRESERVE MANUAL EDITS & REFINE IN-PLACE):\n{current_section_json}\n\n"
+            f"EDUCATOR INSTRUCTION (FOLLOW EXACTLY):\n"
+            f"{(educator_feedback or '').strip() or 'Polish clarity and readability while preserving all existing topics and educator edits.'}"
         )
 
         failover_chain = self._build_failover_chain(
@@ -642,7 +714,7 @@ class SynthesizerService:
                     if "generativelanguage.googleapis.com" in cand_endpoint:
                         gen_config: Dict[str, Any] = {
                             "responseMimeType": "application/json",
-                            "temperature": 0.35
+                            "temperature": 0.25
                         }
                         if "gemma-4" in cand_model:
                             gen_config["thinkingConfig"] = {"thinkingLevel": "MINIMAL"}
@@ -672,8 +744,8 @@ class SynthesizerService:
                                 {"role": "system", "content": system_instruction},
                                 {"role": "user", "content": user_content}
                             ],
-                            "temperature": 0.35,
-                            "max_tokens": 4096
+                            "temperature": 0.25,
+                            "max_tokens": 8192
                         }
                         if cand_provider != "OpenRouter Free Tier":
                             payload["response_format"] = {"type": "json_object"}
@@ -689,7 +761,7 @@ class SynthesizerService:
                 parsed, _ = self._repair_and_parse_json(raw_json)
                 new_section = target_model_cls.model_validate(parsed)
 
-                # Enforce strict Stage 3A prerequisite grounding automatically if LLM phrased a concept slightly differently
+                # Enforce strict Stage 3A prerequisite grounding & preserve educator chapter_overrides
                 if section_name == "practical_application" and theory_concepts:
                     valid_lower = {c.lower(): c for c in theory_concepts}
                     aligned = [valid_lower[p.lower()] for p in new_section.prerequisites_covered if p.lower() in valid_lower]
@@ -701,6 +773,14 @@ class SynthesizerService:
                         if ep.lower() not in lower_set:
                             new_section.foundational_concepts.append(ep)
                             lower_set.add(ep.lower())
+                    # Always preserve manual chapter overrides so they are never wiped out
+                    if existing_chapter_overrides:
+                        merged_overrides = dict(existing_chapter_overrides)
+                        if new_section.chapter_overrides:
+                            merged_overrides.update(new_section.chapter_overrides)
+                        new_section.chapter_overrides = merged_overrides
+                    if not new_section.slide_breakdown_notes and existing_slide_notes:
+                        new_section.slide_breakdown_notes = existing_slide_notes
 
                 setattr(updated_module, section_name, new_section)
                 self.last_provider_used = cand_provider if idx == 0 else f"{cand_provider} (Auto-Failover #{idx})"
@@ -852,6 +932,37 @@ class SynthesizerService:
             }
             task_desc = f"Generate EXACTLY 3 chapter mini-quiz questions (2 multiple_choice + 1 fill_in_blank) specifically for Chapter {chapter_index} ('{ch_key}')."
 
+        # Collect the chapter's CURRENT existing content (including any educator manual edits)
+        # so regeneration refines it in-place rather than replacing it with unrelated material
+        from app.services.exporter import LessonResourceExporter
+        current_chapter_content: Any = None
+        existing_override_entry = (updated_module.theory.chapter_overrides or {}).get(ch_key) or {}
+        if isinstance(existing_override_entry, dict) and existing_override_entry.get(override_field):
+            current_chapter_content = existing_override_entry.get(override_field)
+        else:
+            total_ch = max(len(notes), int(chapter_index), 1)
+            try:
+                if section_name == "theory":
+                    sets = LessonResourceExporter.build_chapter_slide_sets(
+                        updated_module, target_chapters=total_ch, slides_per_chapter=num_slides
+                    )
+                    if ch_idx < len(sets):
+                        current_chapter_content = sets[ch_idx].get("slides", [])
+                elif section_name == "practical_application":
+                    labs = LessonResourceExporter.build_chapter_practical_labs(updated_module, target_chapters=total_ch)
+                    if ch_idx < len(labs):
+                        current_chapter_content = labs[ch_idx]
+                elif section_name == "problem_solving_scenario":
+                    chals = LessonResourceExporter.build_chapter_mini_challenges(updated_module, target_chapters=total_ch)
+                    if ch_idx < len(chals):
+                        current_chapter_content = chals[ch_idx]
+                else:
+                    quizzes = LessonResourceExporter.build_chapter_mini_quizzes(updated_module, target_chapters=total_ch)
+                    if ch_idx < len(quizzes):
+                        current_chapter_content = quizzes[ch_idx].get("questions", [])
+            except Exception:
+                current_chapter_content = None
+
         endpoint, api_key, model, provider_name = self._resolve_provider(
             provider_override=provider_override,
             model_override=model_override
@@ -859,19 +970,28 @@ class SynthesizerService:
         self.last_provider_used = provider_name
         self.last_model_used = model
 
+        intent_directive = self._build_regeneration_intent_directive(educator_feedback)
+
         system_instruction = (
-            "You are an expert AI Learning Engineer regenerating content for ONE SPECIFIC CHAPTER of a course module.\n"
+            "You are an expert AI Learning Engineer refining content for ONE SPECIFIC CHAPTER of an educator's lesson.\n"
             f"{task_desc}\n"
+            f"{intent_directive}\n"
             "Return ONLY a valid JSON object matching this exact structure (no markdown fences, no commentary):\n"
             f"{json.dumps(schema_hint)}"
+        )
+        current_draft_block = (
+            f"\nCURRENT CHAPTER {chapter_index} DRAFT (PRESERVE EDUCATOR EDITS & APPLY ONLY REQUESTED CHANGES):\n"
+            f"{json.dumps({override_field: current_chapter_content}, indent=2)}\n"
+            if current_chapter_content else ""
         )
         user_content = (
             f"Course Module: {updated_module.module_title}\n"
             f"Academic Level: {updated_module.target_complexity}\n"
             f"Target Chapter #{chapter_index}: {ch_key}\n"
             f"Primary Concept Focus: {concept}\n"
-            f"Course Core Concepts: {json.dumps(concepts)}\n\n"
-            f"EDUCATOR FEEDBACK FOR CHAPTER {chapter_index}:\n{feedback_str}"
+            f"Course Key Concepts: {json.dumps(concepts)}\n"
+            f"{current_draft_block}\n"
+            f"EDUCATOR INSTRUCTION FOR CHAPTER {chapter_index} (FOLLOW EXACTLY):\n{feedback_str}"
         )
 
         if not self.use_mock and api_key:
@@ -885,7 +1005,7 @@ class SynthesizerService:
                         if "generativelanguage.googleapis.com" in cand_endpoint:
                             gen_config: Dict[str, Any] = {
                                 "responseMimeType": "application/json",
-                                "temperature": 0.35
+                                "temperature": 0.25
                             }
                             if "gemma-4" in cand_model:
                                 gen_config["thinkingConfig"] = {"thinkingLevel": "MINIMAL"}
@@ -909,8 +1029,8 @@ class SynthesizerService:
                                     {"role": "system", "content": system_instruction},
                                     {"role": "user", "content": user_content}
                                 ],
-                                "temperature": 0.35,
-                                "max_tokens": 3500
+                                "temperature": 0.25,
+                                "max_tokens": 8192
                             }
                             if cand_provider != "OpenRouter Free Tier":
                                 payload["response_format"] = {"type": "json_object"}
@@ -937,10 +1057,21 @@ class SynthesizerService:
                     logger.warning(f"Chapter {chapter_index} regen via {cand_provider} ({cand_model}) failed: {e}")
                     continue
 
-        # Safe deterministic fallback if offline/exhausted
+        # Safe deterministic edit-preserving fallback if offline/exhausted
         overrides = dict(updated_module.theory.chapter_overrides or {})
         entry = dict(overrides.get(ch_key) or {})
-        entry[override_field] = schema_hint[override_field]
+        if current_chapter_content:
+            preserved = json.loads(json.dumps(current_chapter_content))
+            tag_note = f" [{feedback_str[:60]}]" if feedback_str else ""
+            if section_name == "theory" and isinstance(preserved, list) and preserved:
+                preserved[0]["speaker_notes"] = (preserved[0].get("speaker_notes") or "") + tag_note
+            elif section_name == "practical_application" and isinstance(preserved, dict):
+                preserved["lab_title"] = (preserved.get("lab_title") or f"Chapter {chapter_index} Lab") + tag_note
+            elif section_name == "problem_solving_scenario" and isinstance(preserved, dict):
+                preserved["prompt"] = (preserved.get("prompt") or "") + tag_note
+            entry[override_field] = preserved
+        else:
+            entry[override_field] = schema_hint[override_field]
         overrides[ch_key] = entry
         updated_module.theory.chapter_overrides = overrides
         self.last_provider_used = f"{provider_name} (Fallback -> Local Chapter Regenerator)"

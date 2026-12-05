@@ -12,6 +12,88 @@ from app.schemas.curriculum import Citation
 logger = logging.getLogger(__name__)
 
 
+class UnidentifiableTopicError(ValueError):
+    """Raised when a requested topic is unrecognizable or lacks verifiable educational sources."""
+    pass
+
+
+_KNOWN_SHORT_ACRONYMS = {
+    "ai", "ml", "dl", "nlp", "cv", "os", "db", "sql", "cpu", "gpu", "ram", "rom",
+    "alu", "tcp", "udp", "dns", "http", "https", "html", "css", "xml", "json",
+    "api", "jwt", "rsa", "aes", "sha", "oop", "fp", "iot", "pcb", "pwm", "pid",
+    "fft", "dft", "bfs", "dfs", "bst", "avl", "dag", "np", "dna", "rna", "atp",
+    "ph", "nmr", "ir", "uv", "gc", "ms", "igcse", "gcse", "ib", "ap", "spm",
+    "stpm", "uec", "aqa", "ocr", "ngss", "stem", "cad", "cam", "fea", "cfd",
+    "led", "mosfet", "bjt", "opamp", "vhdl", "fpga", "asic", "usb", "i2c", "spi",
+    "c", "c++", "c#", "r", "go", "js", "ts", "php", "ux", "ui", "hci", "vr", "ar"
+}
+
+_KEYBOARD_MASH_SEQS = (
+    "qwerty", "asdfgh", "zxcvbn", "qazwsx", "wasdwasd", "poiuy", "lkjhg", "mnbvc",
+    "qwrtyp", "dfghjk", "hjkl", "123456", "abcdefg"
+)
+
+
+def _is_obviously_gibberish_topic(topic: str) -> Optional[str]:
+    """
+    Fast deterministic guard that catches keyboard mash, symbol-only strings,
+    or unpronounceable gibberish BEFORE calling any LLM or generating fake content.
+    Returns a plain-English reason string if invalid, or None if plausible.
+    """
+    raw = (topic or "").strip()
+    if len(raw) < 2:
+        return "Please enter a clearer course or lesson topic."
+
+    alpha_only = re.sub(r"[^a-zA-Z]", "", raw)
+    if len(alpha_only) < 2:
+        return (
+            f"We could not recognize '{raw}' as an educational topic. "
+            "Please enter a descriptive subject name (for example, 'IGCSE Organic Chemistry' or 'Python OOP')."
+        )
+
+    lower_raw = raw.lower()
+    if any(seq in lower_raw for seq in _KEYBOARD_MASH_SEQS):
+        return (
+            f"We could not identify a valid educational topic from '{raw}'. "
+            "Please check your spelling or provide a real subject/syllabus topic."
+        )
+
+    # Reject long repeated characters like 'aaaaaaa' or 'zzzzz'
+    if re.search(r"(.)\1{4,}", lower_raw):
+        return (
+            f"We could not identify a valid educational topic from '{raw}'. "
+            "Please enter a clear academic topic or upload your syllabus."
+        )
+
+    words = [w for w in re.findall(r"[a-zA-Z]+", lower_raw) if w]
+    if not words:
+        return f"We could not recognize '{raw}' as an educational topic."
+
+    # Check if every word is suspiciously unpronounceable (no vowels, long consonant runs, or high-entropy random string)
+    suspicious_count = 0
+    for w in words:
+        if w in _KNOWN_SHORT_ACRONYMS:
+            continue
+        has_vowel = bool(re.search(r"[aeiouy]", w))
+        long_consonants = bool(re.search(r"[bcdfghjklmnpqrstvwxz]{5,}", w))
+        if (len(w) >= 4 and not has_vowel) or long_consonants:
+            suspicious_count += 1
+        elif len(w) >= 7:
+            # Check vowel ratio for single-token random keyboard mashes like 'xkqzjpmw'
+            vowels = len(re.findall(r"[aeiouy]", w))
+            if vowels / len(w) < 0.12:
+                suspicious_count += 1
+
+    if suspicious_count == len(words) and len(words) >= 1:
+        return (
+            f"We could not recognize '{raw}' as a valid academic topic. "
+            "Scholar.AI will not guess or invent citations for unrecognized topics — "
+            "please check your spelling, enter a clearer topic, or upload your syllabus/notes."
+        )
+
+    return None
+
+
 class RetrievalService:
     """
     Stage 1 Peer-Reviewed Academic Literature & NotebookLM-Style Grounded Synthesis Service (v0.9.1).
@@ -213,7 +295,9 @@ class RetrievalService:
             f"Target Topic: {topic}\n"
             f"Educator Syllabus Notes: {notes or 'Standard undergraduate/graduate STEM rigor'}\n"
             f"Retrieved Peer-Reviewed Study Papers & Abstracts:\n{retrieved_papers_text or 'Synthesize from core peer-reviewed ACM/IEEE literature.'}\n\n"
-            f"Strictly avoid encyclopedias like Wikipedia. Ground your synthesis in peer-reviewed journals (IEEE, ACM, Springer, Elsevier) and formal university textbooks.\n"
+            f"Strictly avoid encyclopedias like Wikipedia. NEVER fabricate, guess, or invent fake DOIs, authors, or paper titles. "
+            f"Only list well-known, verifiable textbooks, official syllabi, or references present in the retrieved papers above. "
+            f"If you are uncertain of an exact URL/DOI, omit the entry or return an empty discovered_references list.\n"
             f"Return ONLY a valid JSON object with the following exact structure:\n"
             f'{{\n'
             f'  "technical_research_brief": "A rigorous 130-word NotebookLM-style source-grounded synthesis summarizing the theoretical mechanisms, mathematical/algorithmic invariants, and empirical findings from the retrieved study papers for this topic.",\n'
@@ -303,6 +387,63 @@ class RetrievalService:
 
         return [], "", "ACM/IEEE CS2023 Resource Bank"
 
+    async def _verify_topic_identifiability_with_llm(self, topic: str) -> Tuple[bool, str]:
+        """
+        Lightweight LLM verification called ONLY when OpenAlex and CrossRef both returned
+        zero peer-reviewed matches and no custom syllabus/notes were supplied.
+        Prevents fabricating buzzwords or fake citations for nonsense/fictional topics.
+        """
+        prompt = (
+            "You are a strict academic curriculum gatekeeper. Determine whether the user's input "
+            "is a real, identifiable educational or academic topic (in STEM, sciences, engineering, "
+            "computing, mathematics, humanities, business, or school/university syllabi like IGCSE/IB/AP/A-Level).\n"
+            "Reject gibberish, made-up/fictional concepts, random words, or topics with no real educational literature.\n"
+            f"Input topic: {json.dumps(topic)}\n"
+            'Return ONLY valid JSON: {"is_valid_topic": true or false, "reason": "short plain-English explanation"}'
+        )
+        from app.services.synthesizer import SynthesizerService
+
+        if self.groq_key:
+            try:
+                async with httpx.AsyncClient(timeout=8.0) as client:
+                    res = await client.post(
+                        "https://api.groq.com/openai/v1/chat/completions",
+                        headers={"Authorization": f"Bearer {self.groq_key}", "Content-Type": "application/json"},
+                        json={
+                            "model": "openai/gpt-oss-120b",
+                            "messages": [{"role": "user", "content": prompt}],
+                            "temperature": 0.0,
+                            "max_tokens": 200,
+                            "response_format": {"type": "json_object"}
+                        }
+                    )
+                    res.raise_for_status()
+                    parsed, _ = SynthesizerService._repair_and_parse_json(res.json()["choices"][0]["message"]["content"])
+                    return bool(parsed.get("is_valid_topic", True)), str(parsed.get("reason", ""))
+            except Exception as e:
+                logger.debug(f"Groq topic identifiability check skipped: {e}")
+
+        if self.gemini_key:
+            try:
+                url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite-preview:generateContent?key={self.gemini_key}"
+                async with httpx.AsyncClient(timeout=8.0) as client:
+                    res = await client.post(
+                        url,
+                        headers={"Content-Type": "application/json"},
+                        json={
+                            "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+                            "generationConfig": {"responseMimeType": "application/json", "temperature": 0.0}
+                        }
+                    )
+                    res.raise_for_status()
+                    parts = res.json()["candidates"][0]["content"]["parts"]
+                    parsed, _ = SynthesizerService._repair_and_parse_json(parts[-1]["text"])
+                    return bool(parsed.get("is_valid_topic", True)), str(parsed.get("reason", ""))
+            except Exception as e:
+                logger.debug(f"Gemini topic identifiability check skipped: {e}")
+
+        return True, ""
+
     async def retrieve_domain_context(
         self,
         topic: str,
@@ -310,11 +451,17 @@ class RetrievalService:
         target_complexity: Optional[str] = None
     ) -> Dict[str, Any]:
         """
-        Retrieves authoritative ACM/IEEE CS2023 course outline resources, applies 4-Framework
-        Spiral/ZPD Pedagogical Reframing if topic contradicts target_complexity, queries live
-        peer-reviewed study papers & abstracts from OpenAlex and CrossRef, and runs the
-        NotebookLM-Style Source-Grounded Literature Synthesis Agent over the retrieved papers.
+        Validates topic identifiability first so Scholar.AI never invents buzzwords or fake citations,
+        retrieves syllabus-first / domain-matched curriculum resources, queries OpenAlex and CrossRef
+        peer-reviewed papers, and synthesizes a source-grounded literature briefing.
         """
+        has_custom_materials = bool((notes or "").strip())
+
+        # Guard 1: Deterministic gibberish / keyboard-mash rejection (always active, even in mock mode)
+        gibberish_reason = _is_obviously_gibberish_topic(topic)
+        if gibberish_reason and not has_custom_materials:
+            raise UnidentifiableTopicError(gibberish_reason)
+
         acm_resource = get_curriculum_resource(
             topic, target_complexity=target_complexity, custom_outline=notes
         )
@@ -329,7 +476,7 @@ class RetrievalService:
                 "citations": base_citations,
                 "ku_code": acm_resource["ku_code"],
                 "expected_keywords": acm_resource["expected_syllabus_keywords"],
-                "retrieval_source_used": "Offline ACM/IEEE CS2023 Resource Bank",
+                "retrieval_source_used": "Offline Curriculum Resource Bank",
                 "external_resources_found": 0,
                 "alignment_report": acm_resource.get("alignment_report")
             }
@@ -339,6 +486,22 @@ class RetrievalService:
             self._search_openalex_peer_reviewed_journals(topic),
             self._search_crossref_academic_literature(topic)
         )
+
+        # Guard 2: If no peer-reviewed sources were found AND no custom syllabus/notes were provided
+        # AND the topic didn't match a known syllabus/domain framework, verify identifiability with LLM
+        ku_val = str(acm_resource.get("ku_code") or "")
+        matched_known_framework = (
+            bool(acm_resource.get("specified_syllabus"))
+            or (bool(ku_val) and not ku_val.startswith("STEM-CORE") and ku_val != "GEN-STEM-GENERAL")
+        )
+        if not openalex_cits and not crossref_cits and not has_custom_materials and not matched_known_framework:
+            is_valid_topic, reject_reason = await self._verify_topic_identifiability_with_llm(topic)
+            if not is_valid_topic:
+                raise UnidentifiableTopicError(
+                    f"Could not find reliable academic sources or identify '{topic}' as a valid educational topic. "
+                    f"{(reject_reason + ' ') if reject_reason else ''}"
+                    "Please check your spelling, enter a more specific subject, or upload your own syllabus/notes."
+                )
 
         # Step 1B: Feed the retrieved peer-reviewed paper abstracts into the NotebookLM-Style Synthesis AI
         combined_papers_for_briefing = "\n\n".join(filter(None, [openalex_papers_text, crossref_text]))

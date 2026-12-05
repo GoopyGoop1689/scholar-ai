@@ -1,7 +1,7 @@
 import os
 import json
 import time
-from typing import Literal, Optional
+from typing import List, Literal, Optional
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, HTTPException, Request
 from pydantic import BaseModel, Field
@@ -10,6 +10,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, JSONResponse
 from app.schemas.curriculum import GenerationRequest, GenerationResult, CourseModuleSchema
 from app.services.pipeline import CourseGenerationPipeline
+from app.services.retrieval import UnidentifiableTopicError
 from app.services.validator import PedagogicalValidator
 from app.core.config import settings
 from app.core.database import init_db, SessionLocal
@@ -345,10 +346,19 @@ def get_evaluation_summary():
 async def generate_curriculum(request: GenerationRequest):
     """
     Executes the multi-AI pipeline:
-    ACM/IEEE CS2023 + Perplexity retrieval -> Schema-Enforced Synthesis ->
-    Stage 3A Deterministic Parser + Stage 3B Cross-Company Peer AI Audit -> Self-Correction.
+    Topic & source grounding guard -> Schema-Enforced Synthesis ->
+    Deterministic & Peer Validation -> Self-Correction.
     """
-    result = await pipeline.execute(request)
+    try:
+        result = await pipeline.execute(request)
+    except UnidentifiableTopicError as topic_err:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "code": "unidentifiable_topic",
+                "message": str(topic_err)
+            }
+        )
     if not result.success and not result.module:
         raise HTTPException(
             status_code=500,
@@ -375,6 +385,7 @@ class SectionRegenerateRequest(BaseModel):
     section_name: Literal["theory", "practical_application", "problem_solving_scenario", "mini_assessment"]
     educator_feedback: Optional[str] = Field(default="")
     chapter_index: Optional[int] = Field(default=None, ge=1, le=16)
+    chapter_indices: Optional[List[int]] = Field(default=None)
     chapter_key: Optional[str] = Field(default=None)
     slides_per_chapter: int = Field(default=5, ge=3, le=10)
     provider: Optional[str] = Field(default=None)
@@ -386,22 +397,32 @@ class SectionRegenerateRequest(BaseModel):
 @app.post("/api/regenerate-section")
 async def regenerate_single_module_section(payload: SectionRegenerateRequest):
     """
-    Single-Section OR Specific-Chapter AI Regeneration inside the Manual Educator Override loop:
-    - When `chapter_index` is None: regenerates the entire selected section.
-    - When `chapter_index` (1..N) is set: regenerates ONLY that chapter's Slides, Lab, Mini Challenge, or Mini Quiz.
+    Edit-preserving Section OR Multi-Chapter AI Regeneration:
+    - When `chapter_indices` (e.g. [1, 3, 7]) or `chapter_index` is set: regenerates ONLY those selected chapters.
+    - Otherwise: refines the entire selected section while preserving manual edits and chapter overrides.
     """
     t0 = time.time()
-    if payload.chapter_index is not None:
-        updated_module = await pipeline.synthesizer_service.regenerate_specific_chapter(
-            module=payload.module,
-            section_name=payload.section_name,
-            chapter_index=payload.chapter_index,
-            chapter_key=payload.chapter_key,
-            slides_per_chapter=payload.slides_per_chapter,
-            educator_feedback=payload.educator_feedback or "",
-            provider_override=payload.provider,
-            model_override=payload.model
-        )
+    selected_chapters: List[int] = []
+    if payload.chapter_indices:
+        selected_chapters = sorted({int(c) for c in payload.chapter_indices if 1 <= int(c) <= 16})
+    elif payload.chapter_index is not None:
+        selected_chapters = [int(payload.chapter_index)]
+
+    if selected_chapters:
+        working_module = payload.module
+        for ch_num in selected_chapters:
+            ch_key_arg = payload.chapter_key if len(selected_chapters) == 1 else None
+            working_module = await pipeline.synthesizer_service.regenerate_specific_chapter(
+                module=working_module,
+                section_name=payload.section_name,
+                chapter_index=ch_num,
+                chapter_key=ch_key_arg,
+                slides_per_chapter=payload.slides_per_chapter,
+                educator_feedback=payload.educator_feedback or "",
+                provider_override=payload.provider,
+                model_override=payload.model
+            )
+        updated_module = working_module
     else:
         updated_module = await pipeline.synthesizer_service.regenerate_module_section(
             module=payload.module,
@@ -414,7 +435,7 @@ async def regenerate_single_module_section(payload: SectionRegenerateRequest):
     if not is_valid:
         raise HTTPException(
             status_code=422,
-            detail={"message": "Regenerated section failed pedagogical validation", "errors": errors}
+            detail={"message": "Regenerated section failed validation", "errors": errors}
         )
 
     persisted = False
@@ -426,7 +447,7 @@ async def regenerate_single_module_section(payload: SectionRegenerateRequest):
                 CourseModule.module_id == payload.module_id
             ).first()
             if db_mod:
-                if payload.chapter_index is not None or payload.section_name == "theory":
+                if selected_chapters or payload.section_name == "theory":
                     db_mod.theory_content = updated_module.theory.model_dump_json()
                 elif payload.section_name == "practical_application":
                     db_mod.practical_project = updated_module.practical_application.model_dump_json()
@@ -435,11 +456,11 @@ async def regenerate_single_module_section(payload: SectionRegenerateRequest):
                 elif payload.section_name == "mini_assessment":
                     db_mod.questions_json = updated_module.mini_assessment.model_dump_json()
                 _persist_supplemental_assets_for_db_module(db, db_mod, updated_module)
-                regen_summary = (
-                    f"AI regeneration (Ch {payload.chapter_index} {payload.section_name})"
-                    if payload.chapter_index is not None
-                    else f"AI regeneration ({payload.section_name})"
-                )
+                if selected_chapters:
+                    ch_list_str = ", ".join(str(c) for c in selected_chapters)
+                    regen_summary = f"AI regeneration (Ch {ch_list_str} {payload.section_name})"
+                else:
+                    regen_summary = f"AI regeneration ({payload.section_name})"
                 record_module_version_snapshot(db, db_mod, regen_summary, "Scholar.AI Regenerator")
                 db.commit()
                 persisted = True
@@ -450,7 +471,8 @@ async def regenerate_single_module_section(payload: SectionRegenerateRequest):
     return {
         "status": "success",
         "section_name": payload.section_name,
-        "chapter_index": payload.chapter_index,
+        "chapter_index": selected_chapters[0] if len(selected_chapters) == 1 else payload.chapter_index,
+        "chapter_indices": selected_chapters,
         "module": updated_module.model_dump(),
         "provider_used": pipeline.synthesizer_service.last_provider_used,
         "model_used": pipeline.synthesizer_service.last_model_used,

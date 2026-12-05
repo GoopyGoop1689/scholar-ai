@@ -7,7 +7,9 @@ or printable Adobe PDF (.pdf).
 import csv
 import io
 import json
+import os
 import re
+import uuid
 import zipfile
 from typing import Optional, List, Dict, Any, Tuple
 from pptx import Presentation
@@ -15,6 +17,12 @@ from pptx.util import Inches, Pt
 from pptx.dml.color import RGBColor
 from fpdf import FPDF
 from app.schemas.curriculum import CourseModuleSchema
+
+UPLOADED_TEMPLATES_DIR = os.path.abspath(
+    os.path.join(os.path.dirname(__file__), "..", "..", "uploaded_templates")
+)
+os.makedirs(UPLOADED_TEMPLATES_DIR, exist_ok=True)
+_TEMPLATE_ID_RE = re.compile(r"^[a-f0-9]{12,36}$")
 
 
 def _sanitize_pdf_text(text: Optional[str]) -> str:
@@ -70,7 +78,215 @@ class LessonResourceExporter:
     """
     Builds multi-chapter presentation slide sets (5 slides per chapter set) and exports
     accessible .pptx (PowerPoint) and .pdf (Adobe PDF) files for teachers and students.
+    Supports optional user-uploaded .pptx slide templates.
     """
+
+    @classmethod
+    def save_slide_template(cls, filename: str, content_bytes: bytes) -> Dict[str, Any]:
+        """Validates an uploaded .pptx slide template and stores it under uploaded_templates/."""
+        if not content_bytes or len(content_bytes) < 256:
+            raise ValueError("The uploaded file is empty or not a valid PowerPoint (.pptx) file.")
+        if len(content_bytes) > 15 * 1024 * 1024:
+            raise ValueError("Slide template exceeds the 15 MB upload limit.")
+        try:
+            prs = Presentation(io.BytesIO(content_bytes))
+            layout_count = len(prs.slide_layouts)
+            width_in = round(prs.slide_width / 914400, 2) if prs.slide_width else 13.33
+            height_in = round(prs.slide_height / 914400, 2) if prs.slide_height else 7.5
+        except Exception as exc:
+            raise ValueError(f"Could not read PowerPoint template (.pptx): {exc}")
+
+        if layout_count < 1:
+            raise ValueError("The uploaded PowerPoint template does not contain any slide layouts.")
+
+        os.makedirs(UPLOADED_TEMPLATES_DIR, exist_ok=True)
+        template_id = uuid.uuid4().hex
+        save_path = os.path.join(UPLOADED_TEMPLATES_DIR, f"{template_id}.pptx")
+        with open(save_path, "wb") as f:
+            f.write(content_bytes)
+
+        clean_name = os.path.basename(filename or "custom_template.pptx")
+        return {
+            "template_id": template_id,
+            "filename": clean_name,
+            "layout_count": layout_count,
+            "slide_width_in": width_in,
+            "slide_height_in": height_in
+        }
+
+    @classmethod
+    def resolve_template_path(cls, template_id: Optional[str]) -> Optional[str]:
+        if not template_id:
+            return None
+        tid = str(template_id).strip().lower()
+        if not _TEMPLATE_ID_RE.match(tid):
+            return None
+        path = os.path.join(UPLOADED_TEMPLATES_DIR, f"{tid}.pptx")
+        return path if os.path.isfile(path) else None
+
+    @classmethod
+    def _load_presentation(cls, template_id: Optional[str] = None) -> Tuple[Presentation, bool]:
+        """
+        Loads a user-uploaded .pptx template (clearing any sample slides while keeping master themes,
+        backgrounds, fonts, and layouts) or falls back to a clean 16:9 widescreen Presentation.
+        """
+        tpl_path = cls.resolve_template_path(template_id)
+        if tpl_path:
+            try:
+                prs = Presentation(tpl_path)
+                # Remove any pre-existing sample slides cleanly so only generated slides appear
+                xml_slides = prs.slides._sldIdLst
+                for sld_id in list(xml_slides):
+                    r_id = sld_id.rId
+                    xml_slides.remove(sld_id)
+                    try:
+                        prs.part.drop_rel(r_id)
+                    except Exception:
+                        pass
+                return prs, True
+            except Exception:
+                pass
+
+        prs = Presentation()
+        prs.slide_width = Inches(13.333)
+        prs.slide_height = Inches(7.5)
+        return prs, False
+
+    @staticmethod
+    def _pick_template_layouts(prs: Presentation) -> Tuple[Any, Any, Any]:
+        """Selects (title_layout, content_layout, blank_layout) safely from any .pptx template."""
+        layouts = list(prs.slide_layouts)
+        if not layouts:
+            raise ValueError("Presentation has no slide layouts.")
+        title_layout = layouts[0]
+        content_layout = layouts[1] if len(layouts) > 1 else layouts[0]
+        blank_layout = layouts[6] if len(layouts) > 6 else layouts[-1]
+
+        for lay in layouts:
+            lname = (lay.name or "").lower()
+            if "title and content" in lname or "content" in lname:
+                content_layout = lay
+                break
+        for lay in layouts:
+            lname = (lay.name or "").lower()
+            if lname == "title slide" or ("title" in lname and "content" not in lname and "only" not in lname):
+                title_layout = lay
+                break
+        for lay in layouts:
+            lname = (lay.name or "").lower()
+            if "blank" in lname:
+                blank_layout = lay
+                break
+
+        return title_layout, content_layout, blank_layout
+
+    @classmethod
+    def _add_templated_slide(
+        cls,
+        prs: Presentation,
+        is_templated: bool,
+        title_text: str,
+        subtitle_tag: str,
+        body_bullets: List[str],
+        speaker_notes: str = "",
+        is_cover: bool = False,
+        accent_rgb: Tuple[int, int, int] = (79, 70, 229),
+        title_rgb: Tuple[int, int, int] = (15, 23, 42)
+    ):
+        title_layout, content_layout, blank_layout = cls._pick_template_layouts(prs)
+
+        if is_templated:
+            layout = title_layout if is_cover else content_layout
+            slide = prs.slides.add_slide(layout)
+
+            # Populate Title placeholder if present
+            title_shape = getattr(slide.shapes, "title", None)
+            if title_shape is not None and title_shape.has_text_frame:
+                title_shape.text = title_text
+            else:
+                tb = slide.shapes.add_textbox(Inches(0.6), Inches(0.45), Inches(11.5), Inches(1.0))
+                tf = tb.text_frame
+                tf.word_wrap = True
+                p = tf.paragraphs[0]
+                p.text = title_text
+                p.font.size = Pt(24)
+                p.font.bold = True
+
+            # Find best body/subtitle placeholder (excluding title placeholder)
+            body_placeholder = None
+            for ph in slide.placeholders:
+                if title_shape is not None and ph.placeholder_format.idx == title_shape.placeholder_format.idx:
+                    continue
+                if ph.has_text_frame:
+                    body_placeholder = ph
+                    break
+
+            lines_to_render: List[str] = []
+            if subtitle_tag:
+                lines_to_render.append(subtitle_tag)
+            lines_to_render.extend(body_bullets or [])
+
+            if body_placeholder is not None:
+                tf_b = body_placeholder.text_frame
+                tf_b.clear()
+                tf_b.word_wrap = True
+                for idx, item in enumerate(lines_to_render):
+                    p = tf_b.paragraphs[0] if idx == 0 else tf_b.add_paragraph()
+                    p.text = item if (idx == 0 and subtitle_tag) else f"• {item}"
+                    if idx == 0 and subtitle_tag:
+                        p.font.bold = True
+                    p.space_after = Pt(8)
+            else:
+                # Fallback textbox inside template bounds
+                w_in = max(6.0, (prs.slide_width / 914400) - 1.4)
+                h_in = max(3.5, (prs.slide_height / 914400) - 2.2)
+                body_box = slide.shapes.add_textbox(Inches(0.7), Inches(1.8), Inches(w_in), Inches(h_in))
+                tf_b = body_box.text_frame
+                tf_b.word_wrap = True
+                for idx, item in enumerate(lines_to_render):
+                    p = tf_b.paragraphs[0] if idx == 0 else tf_b.add_paragraph()
+                    p.text = item if (idx == 0 and subtitle_tag) else f"• {item}"
+                    p.font.size = Pt(15)
+                    p.space_after = Pt(8)
+
+            if speaker_notes:
+                notes_slide = slide.notes_slide
+                notes_slide.notes_text_frame.text = speaker_notes
+            return slide
+
+        # Default clean Scholar.AI widescreen slide when no custom template is uploaded
+        slide = prs.slides.add_slide(blank_layout)
+        header_box = slide.shapes.add_textbox(Inches(0.6), Inches(0.4), Inches(12.1), Inches(1.25))
+        tf_h = header_box.text_frame
+        tf_h.word_wrap = True
+
+        p_tag = tf_h.paragraphs[0]
+        p_tag.text = (subtitle_tag or "").upper()
+        p_tag.font.size = Pt(11)
+        p_tag.font.bold = True
+        p_tag.font.color.rgb = RGBColor(*accent_rgb)
+
+        p_title = tf_h.add_paragraph()
+        p_title.text = title_text
+        p_title.font.size = Pt(22)
+        p_title.font.bold = True
+        p_title.font.color.rgb = RGBColor(*title_rgb)
+
+        body_box = slide.shapes.add_textbox(Inches(0.7), Inches(1.8), Inches(11.9), Inches(5.1))
+        tf_b = body_box.text_frame
+        tf_b.word_wrap = True
+
+        for idx, item in enumerate(body_bullets):
+            p = tf_b.paragraphs[0] if idx == 0 else tf_b.add_paragraph()
+            p.text = f"• {item}"
+            p.font.size = Pt(15)
+            p.font.color.rgb = RGBColor(30, 41, 59)
+            p.space_after = Pt(10)
+
+        if speaker_notes:
+            notes_slide = slide.notes_slide
+            notes_slide.notes_text_frame.text = speaker_notes
+        return slide
 
     @classmethod
     def build_chapter_slide_sets(
@@ -285,51 +501,35 @@ class LessonResourceExporter:
         module: CourseModuleSchema,
         target_chapters: int = 12,
         chapter_index: Optional[int] = None,
-        slides_per_chapter: int = 5
+        slides_per_chapter: int = 5,
+        template_id: Optional[str] = None
     ) -> bytes:
         """
-        Generates a widescreen (.pptx) PowerPoint presentation deck.
+        Generates a widescreen (.pptx) PowerPoint presentation deck, optionally applying
+        a user-uploaded PowerPoint slide template (`template_id`).
         - If chapter_index (1..N) is specified, generates the presentation set for that specific Chapter.
         - If chapter_index is None, generates the complete Master Multi-Chapter Presentation across all Chapter Sets.
         """
-        prs = Presentation()
-        prs.slide_width = Inches(13.333)
-        prs.slide_height = Inches(7.5)
-        blank_layout = prs.slide_layouts[6]
+        prs, is_templated = cls._load_presentation(template_id)
 
-        def add_styled_slide(title_text: str, subtitle_tag: str, body_bullets: list, speaker_notes: str = ""):
-            slide = prs.slides.add_slide(blank_layout)
-
-            header_box = slide.shapes.add_textbox(Inches(0.6), Inches(0.4), Inches(12.1), Inches(1.25))
-            tf_h = header_box.text_frame
-            tf_h.word_wrap = True
-
-            p_tag = tf_h.paragraphs[0]
-            p_tag.text = subtitle_tag.upper()
-            p_tag.font.size = Pt(11)
-            p_tag.font.bold = True
-            p_tag.font.color.rgb = RGBColor(79, 70, 229)
-
-            p_title = tf_h.add_paragraph()
-            p_title.text = title_text
-            p_title.font.size = Pt(22)
-            p_title.font.bold = True
-            p_title.font.color.rgb = RGBColor(15, 23, 42)
-
-            body_box = slide.shapes.add_textbox(Inches(0.7), Inches(1.8), Inches(11.9), Inches(5.1))
-            tf_b = body_box.text_frame
-            tf_b.word_wrap = True
-
-            for idx, item in enumerate(body_bullets):
-                p = tf_b.paragraphs[0] if idx == 0 else tf_b.add_paragraph()
-                p.text = f"• {item}"
-                p.font.size = Pt(15)
-                p.font.color.rgb = RGBColor(30, 41, 59)
-                p.space_after = Pt(10)
-
-            if speaker_notes:
-                notes_slide = slide.notes_slide
-                notes_slide.notes_text_frame.text = speaker_notes
+        def add_styled_slide(
+            title_text: str,
+            subtitle_tag: str,
+            body_bullets: list,
+            speaker_notes: str = "",
+            is_cover: bool = False
+        ):
+            cls._add_templated_slide(
+                prs=prs,
+                is_templated=is_templated,
+                title_text=title_text,
+                subtitle_tag=subtitle_tag,
+                body_bullets=body_bullets,
+                speaker_notes=speaker_notes,
+                is_cover=is_cover,
+                accent_rgb=(79, 70, 229),
+                title_rgb=(15, 23, 42)
+            )
 
         num_slides = max(1, min(int(slides_per_chapter or 5), 10))
         all_sets = cls.build_chapter_slide_sets(
@@ -345,15 +545,16 @@ class LessonResourceExporter:
         # Master Cover Slide
         add_styled_slide(
             title_text=module.module_title if not chapter_index else selected_sets[0]["chapter_title"],
-            subtitle_tag=f"Scholar.AI ACM/IEEE CS2023 Curriculum • {deck_subtitle}",
+            subtitle_tag=f"Scholar.AI Lesson Slides • {deck_subtitle}",
             body_bullets=[
                 f"Course Module: {module.module_title}",
                 f"Included Chapter Sets: {len(selected_sets)} Chapter(s) × {num_slides} Slides per Chapter = {len(selected_sets) * num_slides} Lecture Slides",
                 f"Hands-On Practical Project: {module.practical_application.project_title}",
                 f"Problem-Solving Challenge: {module.problem_solving_scenario.scenario_title}",
-                f"Verified Peer-Reviewed Citations: {len(module.citations)} Academic References Grounded",
+                f"Academic Citations: {len(module.citations)} Verified References Grounded",
             ],
-            speaker_notes=module.theory.detailed_explanation
+            speaker_notes=module.theory.detailed_explanation,
+            is_cover=True
         )
 
         # Render all slides for each selected Chapter Set
@@ -1099,68 +1300,61 @@ class LessonResourceExporter:
         target_complexity: str,
         creator_name: str,
         modules: List[CourseModuleSchema],
-        slides_per_chapter: int = 5
+        slides_per_chapter: int = 5,
+        template_id: Optional[str] = None
     ) -> bytes:
         """
         Builds a single combined Master Course PowerPoint (.pptx) spanning every module in sequence:
         Course Cover Slide -> Syllabus Roadmap -> For each module: Section Divider + Key Module Slides.
+        Supports optional user-uploaded .pptx slide templates (`template_id`).
         """
-        prs = Presentation()
-        prs.slide_width = Inches(13.333)
-        prs.slide_height = Inches(7.5)
+        prs, is_templated = cls._load_presentation(template_id)
         SAGE_DARK = RGBColor(0x2D, 0x4A, 0x3E)
         SAGE_ACCENT = RGBColor(0x5F, 0x85, 0x75)
-        TEXT_DARK = RGBColor(0x1E, 0x24, 0x21)
         MUTED = RGBColor(0x52, 0x5C, 0x53)
 
-        def _add_content_slide(title_text: str, subtitle_text: str, bullets: List[str]):
-            slide = prs.slides.add_slide(prs.slide_layouts[6])  # Blank layout
-            # Header bar
-            header_box = slide.shapes.add_textbox(Inches(0.75), Inches(0.5), Inches(11.8), Inches(1.1))
-            tf = header_box.text_frame
-            tf.word_wrap = True
-            p0 = tf.paragraphs[0]
-            p0.text = subtitle_text
-            p0.font.size = Pt(13)
-            p0.font.bold = True
-            p0.font.color.rgb = SAGE_ACCENT
-            p1 = tf.add_paragraph()
-            p1.text = title_text
-            p1.font.size = Pt(28)
-            p1.font.bold = True
-            p1.font.color.rgb = SAGE_DARK
-
-            body_box = slide.shapes.add_textbox(Inches(0.85), Inches(1.85), Inches(11.6), Inches(5.0))
-            btf = body_box.text_frame
-            btf.word_wrap = True
-            for i, b in enumerate(bullets[:8]):
-                p = btf.paragraphs[0] if i == 0 else btf.add_paragraph()
-                p.text = f"• {b}"
-                p.font.size = Pt(17)
-                p.font.color.rgb = TEXT_DARK
-                p.space_after = Pt(10)
+        def _add_content_slide(title_text: str, subtitle_text: str, bullets: List[str], is_cover: bool = False):
+            cls._add_templated_slide(
+                prs=prs,
+                is_templated=is_templated,
+                title_text=title_text,
+                subtitle_tag=subtitle_text,
+                body_bullets=bullets[:8],
+                is_cover=is_cover,
+                accent_rgb=(0x5F, 0x85, 0x75),
+                title_rgb=(0x2D, 0x4A, 0x3E)
+            )
 
         # Slide 1: Course Title Slide
-        cover = prs.slides.add_slide(prs.slide_layouts[6])
-        cbox = cover.shapes.add_textbox(Inches(0.9), Inches(1.8), Inches(11.5), Inches(4.0))
-        ctf = cbox.text_frame
-        ctf.word_wrap = True
-        cp0 = ctf.paragraphs[0]
-        cp0.text = f"SCHOLAR.AI MASTER COURSE DECK  |  {target_complexity.upper()} LEVEL"
-        cp0.font.size = Pt(14)
-        cp0.font.bold = True
-        cp0.font.color.rgb = SAGE_ACCENT
-        cp1 = ctf.add_paragraph()
-        cp1.text = course_title
-        cp1.font.size = Pt(38)
-        cp1.font.bold = True
-        cp1.font.color.rgb = SAGE_DARK
-        cp1.space_before = Pt(14)
-        cp2 = ctf.add_paragraph()
-        cp2.text = f"Educator: {creator_name}   •   {len(modules)} Sequential Learning Module(s)"
-        cp2.font.size = Pt(18)
-        cp2.font.color.rgb = MUTED
-        cp2.space_before = Pt(18)
+        if is_templated:
+            _add_content_slide(
+                course_title,
+                f"SCHOLAR.AI MASTER COURSE DECK  |  {target_complexity.upper()} LEVEL",
+                [f"Educator: {creator_name}", f"{len(modules)} Sequential Learning Topic(s)"],
+                is_cover=True
+            )
+        else:
+            _, _, blank_layout = cls._pick_template_layouts(prs)
+            cover = prs.slides.add_slide(blank_layout)
+            cbox = cover.shapes.add_textbox(Inches(0.9), Inches(1.8), Inches(11.5), Inches(4.0))
+            ctf = cbox.text_frame
+            ctf.word_wrap = True
+            cp0 = ctf.paragraphs[0]
+            cp0.text = f"SCHOLAR.AI MASTER COURSE DECK  |  {target_complexity.upper()} LEVEL"
+            cp0.font.size = Pt(14)
+            cp0.font.bold = True
+            cp0.font.color.rgb = SAGE_ACCENT
+            cp1 = ctf.add_paragraph()
+            cp1.text = course_title
+            cp1.font.size = Pt(38)
+            cp1.font.bold = True
+            cp1.font.color.rgb = SAGE_DARK
+            cp1.space_before = Pt(14)
+            cp2 = ctf.add_paragraph()
+            cp2.text = f"Educator: {creator_name}   •   {len(modules)} Sequential Learning Module(s)"
+            cp2.font.size = Pt(18)
+            cp2.font.color.rgb = MUTED
+            cp2.space_before = Pt(18)
 
         # Slide 2: Course Syllabus Roadmap
         roadmap_bullets = [
@@ -1172,26 +1366,35 @@ class LessonResourceExporter:
         # Per-Module Section Divider + Chapter Slides
         for m_idx, mod in enumerate(modules, start=1):
             # Module Divider Slide
-            div_slide = prs.slides.add_slide(prs.slide_layouts[6])
-            dbox = div_slide.shapes.add_textbox(Inches(0.9), Inches(2.2), Inches(11.5), Inches(3.2))
-            dtf = dbox.text_frame
-            dtf.word_wrap = True
-            dp0 = dtf.paragraphs[0]
-            dp0.text = f"MODULE {m_idx} OF {len(modules)}  —  {course_title}"
-            dp0.font.size = Pt(14)
-            dp0.font.bold = True
-            dp0.font.color.rgb = SAGE_ACCENT
-            dp1 = dtf.add_paragraph()
-            dp1.text = mod.module_title
-            dp1.font.size = Pt(32)
-            dp1.font.bold = True
-            dp1.font.color.rgb = SAGE_DARK
-            dp1.space_before = Pt(12)
-            dp2 = dtf.add_paragraph()
-            dp2.text = "Core Concepts: " + ", ".join((mod.theory.foundational_concepts or [])[:5])
-            dp2.font.size = Pt(16)
-            dp2.font.color.rgb = MUTED
-            dp2.space_before = Pt(14)
+            if is_templated:
+                _add_content_slide(
+                    mod.module_title,
+                    f"TOPIC {m_idx} OF {len(modules)}  —  {course_title}",
+                    ["Key Concepts: " + ", ".join((mod.theory.foundational_concepts or [])[:5])],
+                    is_cover=True
+                )
+            else:
+                _, _, blank_layout = cls._pick_template_layouts(prs)
+                div_slide = prs.slides.add_slide(blank_layout)
+                dbox = div_slide.shapes.add_textbox(Inches(0.9), Inches(2.2), Inches(11.5), Inches(3.2))
+                dtf = dbox.text_frame
+                dtf.word_wrap = True
+                dp0 = dtf.paragraphs[0]
+                dp0.text = f"MODULE {m_idx} OF {len(modules)}  —  {course_title}"
+                dp0.font.size = Pt(14)
+                dp0.font.bold = True
+                dp0.font.color.rgb = SAGE_ACCENT
+                dp1 = dtf.add_paragraph()
+                dp1.text = mod.module_title
+                dp1.font.size = Pt(32)
+                dp1.font.bold = True
+                dp1.font.color.rgb = SAGE_DARK
+                dp1.space_before = Pt(12)
+                dp2 = dtf.add_paragraph()
+                dp2.text = "Core Concepts: " + ", ".join((mod.theory.foundational_concepts or [])[:5])
+                dp2.font.size = Pt(16)
+                dp2.font.color.rgb = MUTED
+                dp2.space_before = Pt(14)
 
             ch_count = max(1, min(len(mod.theory.slide_breakdown_notes or []) or 5, 12))
             sets = cls.build_chapter_slide_sets(mod, target_chapters=ch_count, slides_per_chapter=min(slides_per_chapter, 5))
@@ -1309,7 +1512,8 @@ class LessonResourceExporter:
         target_complexity: str,
         creator_name: str,
         modules: List[CourseModuleSchema],
-        slides_per_chapter: int = 5
+        slides_per_chapter: int = 5,
+        template_id: Optional[str] = None
     ) -> bytes:
         """
         Packages an entire multi-module course into a single ready-to-teach .zip bundle:
@@ -1324,7 +1528,8 @@ class LessonResourceExporter:
             zf.writestr("00_Course_Handbook.pdf", handbook)
 
             master_pptx = cls.generate_course_master_pptx_bytes(
-                course_title, target_complexity, creator_name, modules, slides_per_chapter=slides_per_chapter
+                course_title, target_complexity, creator_name, modules,
+                slides_per_chapter=slides_per_chapter, template_id=template_id
             )
             zf.writestr("00_Master_Course_Slides.pptx", master_pptx)
 
@@ -1344,7 +1549,9 @@ class LessonResourceExporter:
 
                 zf.writestr(
                     f"{folder}/slides.pptx",
-                    cls.generate_pptx_bytes(mod, target_chapters=ch_count, slides_per_chapter=slides_per_chapter)
+                    cls.generate_pptx_bytes(
+                        mod, target_chapters=ch_count, slides_per_chapter=slides_per_chapter, template_id=template_id
+                    )
                 )
                 zf.writestr(
                     f"{folder}/student_quiz.pdf",

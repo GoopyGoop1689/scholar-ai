@@ -797,7 +797,8 @@ def _resolve_stem_domain_standard(topic: str) -> Dict[str, Any]:
         "neural", "nlp", "llm", "rag", "sql", "database", "normalization", "nosql", "postgres",
         "security", "cyber", "cryptography", "rsa", "encryption", "jwt", "owasp",
         "network", "http", "rest", "api", "tcp", "cloud", "distributed", "raft", "consensus",
-        "docker", "blockchain", "compiler", "operating system", "concurrency", "web"
+        "docker", "blockchain", "compiler", "operating system", "concurrency", "web",
+        "react", "frontend", "backend", "html", "css", "vue", "angular", "node", "git"
     ]):
         if any(k in t for k in ["ai", "machine learning", "neural", "deep learning", "rag", "llm", "nlp", "vision"]):
             ku_code = "CS2023-AI (Artificial Intelligence & Machine Learning)"

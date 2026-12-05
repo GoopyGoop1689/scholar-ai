@@ -73,7 +73,7 @@ def run_v08_frontend_tests():
             ("SQL Relational Databases & B-Tree Indexing", "CS2023-DM"),
             ("Cybersecurity Zero-Trust Authentication & TLS", "CS2023-SEC"),
             ("Distributed Systems & Cloud Microservices", "CS2023-NC"),
-            ("Autonomous Drone PID Flight Control", "CS2023-SPD"),
+            ("Autonomous Drone PID Flight Control", "STEM-EE"),
             ("React Frontend State Management", "CS2023-SDF"),
         ]:
             resource = get_curriculum_resource(custom_topic)
@@ -933,8 +933,6 @@ def run_v08_frontend_tests():
         print("  [PASS] v1.1.3 Single-Account First-Page Login/Register Gate & 5-Rule Password Strength Checklist verified")
 
         # 31. Verify v1.1.7 Syllabus-First & Domain-Matched STEM Standard Routing (Zero CS2023 Leakage)
-        from app.core.acm_ieee_resources import build_prompt_resource_block, get_curriculum_resource
-
         igcse_res = get_curriculum_resource("IGCSE Chemistry: Acids, Bases, and Salts")
         igcse_block = build_prompt_resource_block("IGCSE Chemistry: Acids, Bases, and Salts")
         assert "Cambridge IGCSE" in igcse_res["discipline_label"]
@@ -952,8 +950,136 @@ def run_v08_frontend_tests():
         assert "CS2023" in cs_res
         print("  [PASS] v1.1.7 Syllabus-First (Cambridge IGCSE Chemistry) & Domain-Matched STEM Standards (IUPAC/IOP/CS2023) verified")
 
+        # 32. Verify v2.0.0 Optional .pptx Slide Template Upload & Templated Export
+        from pptx import Presentation as _Presentation
+        tpl_prs = _Presentation()
+        tpl_slide = tpl_prs.slides.add_slide(tpl_prs.slide_layouts[0])
+        if tpl_slide.shapes.title:
+            tpl_slide.shapes.title.text = "SAMPLE PLACEHOLDER SLIDE TO REMOVE"
+        tpl_buf = _io.BytesIO()
+        tpl_prs.save(tpl_buf)
+        tpl_bytes = tpl_buf.getvalue()
+
+        up_res = client.post(
+            "/api/export/upload-template",
+            files={"file": ("my_university_theme.pptx", tpl_bytes, "application/vnd.openxmlformats-officedocument.presentationml.presentation")}
+        )
+        assert up_res.status_code == 200
+        tpl_info = up_res.json()
+        assert tpl_info["status"] == "ok" and tpl_info["template_id"] and tpl_info["layout_count"] >= 1
+
+        # Reject non-pptx files cleanly
+        bad_up = client.post(
+            "/api/export/upload-template",
+            files={"file": ("not_a_deck.txt", b"hello world", "text/plain")}
+        )
+        assert bad_up.status_code == 400
+
+        # Export slides using uploaded template and verify sample slide was replaced cleanly
+        tpl_dl = client.post(
+            "/api/export/download",
+            data={
+                "module_json": _json.dumps(sample_mod),
+                "format_type": "pptx",
+                "doc_type": "slides",
+                "target_chapters": "3",
+                "slides_per_chapter": "3",
+                "template_id": tpl_info["template_id"]
+            }
+        )
+        assert tpl_dl.status_code == 200 and tpl_dl.content.startswith(b"PK")
+        out_prs = _Presentation(_io.BytesIO(tpl_dl.content))
+        all_slide_text = " ".join(
+            sh.text for sl in out_prs.slides for sh in sl.shapes if sh.has_text_frame
+        )
+        assert "SAMPLE PLACEHOLDER SLIDE TO REMOVE" not in all_slide_text
+        assert len(out_prs.slides) >= 10
+        print(f"  [PASS] v2.0.0 Optional .pptx Slide Template Upload & Templated Export verified ({len(out_prs.slides)} slides generated)")
+
+        # 33. Verify v2.0.0 Strict Topic Validity Guard (Rejects Gibberish with HTTP 422 instead of Buzzwords/Fake Citations)
+        gib_res = client.post(
+            "/api/generate",
+            json={
+                "topic": "asdfghjkl zxqvbnm",
+                "target_complexity": "Foundational",
+                "additional_notes": ""
+            }
+        )
+        assert gib_res.status_code == 422
+        gib_detail = gib_res.json().get("detail")
+        assert isinstance(gib_detail, dict) and gib_detail.get("code") == "unidentifiable_topic"
+        print("  [PASS] v2.0.0 Strict Topic Validity & Grounding Guard verified (rejects gibberish with HTTP 422)")
+
+        # 34. Verify v2.0.0 Edit-Preserving Multi-Chapter Regeneration (chapter_indices=[1, 3]) & Prompt Directives
+        from app.services.synthesizer import SynthesizerService as _SynthSvc
+        depth_dir = _SynthSvc._build_regeneration_intent_directive("Make it more in depth with worked examples")
+        assert "STRICT DEPTH & LENGTH EXPANSION RULE" in depth_dir and "DO NOT shorten" in depth_dir
+        simp_dir = _SynthSvc._build_regeneration_intent_directive("Make it simpler for beginners")
+        assert "STRICT SIMPLIFICATION RULE" in simp_dir and "STRICT EDIT-PRESERVATION RULE" in simp_dir
+
+        mod_for_multi = _json.loads(_json.dumps(sample_mod))
+        mod_for_multi["theory"]["slide_breakdown_notes"] = [
+            "Chapter 1: Atoms and Bonding",
+            "Chapter 2: Stoichiometry",
+            "Chapter 3: Organic Hydrocarbons",
+            "Chapter 4: Acids and Bases"
+        ]
+        # Inject a manual edit in Chapter 1 so we verify it is preserved in mock/fallback too
+        mod_for_multi["theory"]["chapter_overrides"] = {
+            "Chapter 1: Atoms and Bonding": {
+                "slides": [
+                    {"slide_title": "Educator Custom Slide Title", "bullets": ["My manual classroom example"], "speaker_notes": "Keep this note"}
+                ]
+            }
+        }
+        from app.main import pipeline as _app_pipeline
+        orig_mock = _app_pipeline.synthesizer_service.use_mock
+        _app_pipeline.synthesizer_service.use_mock = True
+        try:
+            multi_res = client.post(
+                "/api/regenerate-section",
+                json={
+                    "module": mod_for_multi,
+                    "section_name": "theory",
+                    "chapter_indices": [1, 3],
+                    "educator_feedback": "Make it simpler",
+                    "slides_per_chapter": 3
+                }
+            )
+            assert multi_res.status_code == 200
+            multi_data = multi_res.json()
+            assert multi_data["chapter_indices"] == [1, 3]
+            ov = multi_data["module"]["theory"]["chapter_overrides"]
+            assert "Chapter 1: Atoms and Bonding" in ov and "Chapter 3: Organic Hydrocarbons" in ov
+            assert "Chapter 2: Stoichiometry" not in ov
+            assert ov["Chapter 1: Atoms and Bonding"]["slides"][0]["slide_title"] == "Educator Custom Slide Title"
+        finally:
+            _app_pipeline.synthesizer_service.use_mock = orig_mock
+        print("  [PASS] v2.0.0 Edit-Preserving Multi-Chapter Regeneration (chapter_indices=[1, 3]) verified")
+
+        # 35. Verify v2.0.0 Frontend UI & Bug-Fix Contracts (All Remaining Feedback Items)
+        assert "AI Verified Module" not in html_body
+        assert 'class="pipeline-details' not in html_body
+        assert "Manual Educator Override &amp; Live Pedagogical Validator" not in html_body
+        assert "Edit Lesson Overview" in html_body
+        assert 'id="slide-template-input"' in html_body
+        assert 'id="dl-template-id"' in html_body
+        assert 'class="lesson-tabs-strip"' in html_body
+        assert "Warning: Duplicate course detected" in html_body
+        assert "More details" in html_body
+        assert 'id="regen-chapters-checklist"' in html_body
+        assert 'id="regen-scope-chapters"' in html_body
+
+        js_body = client.get("/static/app.js").text
+        assert "window.history.pushState" in js_body and '"popstate"' in js_body and '"beforeunload"' in js_body
+        assert "state.isAppendingModule" in js_body and "state.isSavingCourse" in js_body
+        assert 'class="citation-item expandable-details chapter-draggable" draggable="true"' not in js_body
+        assert 'class="reorder-item" draggable="true"' not in js_body
+        assert "drop-above" in js_body and "drop-below" in js_body
+        print("  [PASS] v2.0.0 Frontend UI Overhaul & Behavioral Fixes (History API, No Double-Save, Append Mutex, Handle-Only Drag & Drop) verified")
+
     print("\n" + "=" * 78)
-    print("  ALL 31/31 v1.1.7 SYLLABUS-FIRST STEM STANDARDS & FULL PLATFORM TESTS PASSED!")
+    print("  ALL 35/35 v2.0.0 PROTOTYPE 2 POST-FEEDBACK OVERHAUL TESTS PASSED!")
     print("=" * 78)
 
 

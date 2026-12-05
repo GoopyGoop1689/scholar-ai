@@ -528,6 +528,25 @@
       "word_count": 1151,
       "rubric_score": 5.0,
       "design_decision_note": "Zero-shot schema pass (27.98s); cross-audited by openai/gpt-oss-120b."
+    },
+    {
+      "test_run_id": "TEST-LIVE-023",
+      "timestamp": "2026-12-05 10:43:02",
+      "topic": "Chemistry IGCSE organic chemistry",
+      "complexity": "Foundational",
+      "stage1_retrieval_sources": "ACM/IEEE CS2023 + OpenAlex Journals (3) + CrossRef DOIs (2) + NotebookLM-Style Literature AI (openai/gpt-oss-120b)",
+      "stage1_citations_count": 15,
+      "stage2_provider": "Google Gemini Free Tier",
+      "stage2_model": "gemini-3-flash-preview",
+      "json_repair_applied": false,
+      "stage3a_schema_passed": true,
+      "stage3b_auditor_model": "openai/gpt-oss-120b",
+      "stage3b_confidence": 5.0,
+      "retry_count": 0,
+      "total_latency_sec": 20.24,
+      "word_count": 1009,
+      "rubric_score": 5.0,
+      "design_decision_note": "Zero-shot schema pass (20.24s); cross-audited by openai/gpt-oss-120b."
     }
   ]
 }

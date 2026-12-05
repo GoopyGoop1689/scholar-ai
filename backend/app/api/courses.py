@@ -20,6 +20,7 @@ from app.schemas.curriculum import (
 from app.services.exporter import LessonResourceExporter
 from app.services.validator import PedagogicalValidator
 from app.services.pipeline import CourseGenerationPipeline
+from app.services.retrieval import UnidentifiableTopicError
 
 router = APIRouter(prefix="/api/courses", tags=["Courses & Modules"])
 
@@ -852,6 +853,8 @@ async def generate_and_add_topic_to_course(
     try:
         gen_pipeline = CourseGenerationPipeline()
         gen_result = await gen_pipeline.execute(gen_req)
+    except UnidentifiableTopicError as topic_err:
+        raise HTTPException(status_code=422, detail=str(topic_err))
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Failed to generate new topic for course: {exc}")
 
@@ -1075,6 +1078,7 @@ def export_full_course_package(
     course_id: int,
     format_type: str = Query("zip", description="'zip' (Complete Bundle), 'pptx' (Master Course Deck), or 'pdf' (Course Handbook)"),
     slides_per_chapter: int = Query(5, ge=3, le=10),
+    template_id: Optional[str] = Query(None, description="Optional uploaded .pptx slide template_id"),
     db: Session = Depends(get_db)
 ):
     """
@@ -1115,7 +1119,8 @@ def export_full_course_package(
             target_complexity=course.target_complexity or "Intermediate",
             creator_name=creator_name,
             modules=mod_schemas,
-            slides_per_chapter=slides_per_chapter
+            slides_per_chapter=slides_per_chapter,
+            template_id=template_id
         )
         return Response(
             content=content,
@@ -1142,7 +1147,8 @@ def export_full_course_package(
             target_complexity=course.target_complexity or "Intermediate",
             creator_name=creator_name,
             modules=mod_schemas,
-            slides_per_chapter=slides_per_chapter
+            slides_per_chapter=slides_per_chapter,
+            template_id=template_id
         )
         return Response(
             content=content,

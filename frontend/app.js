@@ -16,6 +16,12 @@ const state = {
   currentTelemetry: null,
   activeCourseId: null,
   activeModuleId: null,
+  activeView: "studio",
+  activeTier: "tier-1",
+  activeSlideTemplateId: "",
+  activeSlideTemplateName: "",
+  isSavingCourse: false,
+  isAppendingModule: false,
   evaluationSummary: null,
   revealAllQuizAnswers: false,
   acmPresets: [],
@@ -57,32 +63,99 @@ document.addEventListener("DOMContentLoaded", async () => {
 });
 
 // ============================================================================
-// 1. TOP-LEVEL WORKSPACE NAVIGATION
+// 1. TOP-LEVEL WORKSPACE NAVIGATION & BROWSER BACK HISTORY SUPPORT
 // ============================================================================
+function pushAppHistoryState(viewName, extra = {}) {
+  if (!state.currentUserId) return;
+  const nextState = {
+    view: viewName,
+    courseDetailId: extra.courseDetailId ?? null,
+    tier: extra.tier ?? state.activeTier ?? "tier-1"
+  };
+  const cur = window.history.state;
+  if (
+    cur &&
+    cur.view === nextState.view &&
+    (cur.courseDetailId ?? null) === nextState.courseDetailId &&
+    (cur.tier ?? "tier-1") === nextState.tier
+  ) {
+    return;
+  }
+  try {
+    const hash = nextState.courseDetailId
+      ? `#courses/${nextState.courseDetailId}`
+      : `#${nextState.view}`;
+    window.history.pushState(nextState, "", hash);
+  } catch (err) {
+    // Ignore history push restrictions in sandboxed environments
+  }
+}
+
+function activateLessonTierTab(targetTier, { pushHistory = false } = {}) {
+  state.activeTier = targetTier;
+  const tierButtons = document.querySelectorAll(".tier-tab");
+  tierButtons.forEach((b) => {
+    b.classList.toggle("active", b.dataset.tier === targetTier);
+  });
+  document.querySelectorAll(".tier-panel").forEach((panel) => {
+    panel.classList.toggle("hidden", panel.id !== targetTier);
+  });
+  if (pushHistory && state.activeView === "viewer") {
+    pushAppHistoryState("viewer", { tier: targetTier });
+  }
+}
+
 function bindNavigation() {
   const navButtons = document.querySelectorAll(".nav-btn");
   navButtons.forEach((btn) => {
     btn.addEventListener("click", () => {
       const targetView = btn.dataset.view;
-      switchWorkspaceView(targetView);
+      switchWorkspaceView(targetView, { pushHistory: true });
     });
   });
 
-  // 4-Tier Sub-navigation inside Studio
+  // 4-Section Sub-navigation inside Lesson Viewer
   const tierButtons = document.querySelectorAll(".tier-tab");
   tierButtons.forEach((btn) => {
     btn.addEventListener("click", () => {
-      tierButtons.forEach((b) => b.classList.remove("active"));
-      btn.classList.add("active");
-      const targetTier = btn.dataset.tier;
-      document.querySelectorAll(".tier-panel").forEach((panel) => {
-        panel.classList.toggle("hidden", panel.id !== targetTier);
-      });
+      activateLessonTierTab(btn.dataset.tier, { pushHistory: true });
     });
+  });
+
+  // Handle Browser Back / Forward ("Undo Page") smoothly inside the web app
+  window.addEventListener("popstate", async (e) => {
+    if (!state.currentUserId) return;
+    const st = e.state;
+    if (!st || !st.view) {
+      // Prevent accidental exit: keep user on studio and restore entry
+      switchWorkspaceView("studio", { pushHistory: false });
+      try {
+        window.history.pushState({ view: "studio", courseDetailId: null, tier: "tier-1" }, "", "#studio");
+      } catch (err) {}
+      return;
+    }
+    if (st.view === "courses" && st.courseDetailId) {
+      switchWorkspaceView("courses", { pushHistory: false, skipResetStage: true });
+      await window.inspectCourseDetail(st.courseDetailId, { pushHistory: false });
+    } else {
+      switchWorkspaceView(st.view, { pushHistory: false });
+      if (st.view === "viewer" && st.tier) {
+        activateLessonTierTab(st.tier, { pushHistory: false });
+      }
+    }
+  });
+
+  // Warn user before leaving or closing the tab while signed in
+  window.addEventListener("beforeunload", (e) => {
+    if (state.currentUserId) {
+      e.preventDefault();
+      e.returnValue = "";
+    }
   });
 }
 
-function switchWorkspaceView(viewName) {
+function switchWorkspaceView(viewName, { pushHistory = true, skipResetStage = false } = {}) {
+  state.activeView = viewName;
   document.querySelectorAll(".nav-btn").forEach((b) => {
     b.classList.toggle("active", b.dataset.view === viewName);
   });
@@ -97,11 +170,17 @@ function switchWorkspaceView(viewName) {
     }
   }
   if (viewName === "courses") {
-    showModulesListStage();
-    loadMyCourses();
+    if (!skipResetStage) {
+      showModulesListStage();
+      loadMyCourses();
+    }
   }
   if (viewName === "library") loadCommunityLibrary();
   if (viewName === "benchmarks") fetchAiTestingDecisionLogs();
+
+  if (pushHistory) {
+    pushAppHistoryState(viewName, { courseDetailId: null });
+  }
 }
 
 // ============================================================================
@@ -359,6 +438,24 @@ function bindStudioControls() {
     outlinePdfInput.addEventListener("change", handleCourseOutlinePdfUpload);
   }
 
+  // Optional Custom PowerPoint (.pptx) Slide Template Upload
+  const slideTplInput = document.getElementById("slide-template-input");
+  if (slideTplInput) {
+    slideTplInput.addEventListener("change", handleSlideTemplateUpload);
+  }
+  document.getElementById("btn-clear-slide-template")?.addEventListener("click", () => {
+    state.activeSlideTemplateId = "";
+    state.activeSlideTemplateName = "";
+    const inp = document.getElementById("slide-template-input");
+    if (inp) inp.value = "";
+    const statusEl = document.getElementById("slide-template-status");
+    if (statusEl) {
+      statusEl.textContent = "";
+      statusEl.classList.add("hidden");
+    }
+    document.getElementById("btn-clear-slide-template")?.classList.add("hidden");
+  });
+
   // Export PowerPoint (.pptx)
   const pptxBtn = document.getElementById("btn-export-pptx");
   if (pptxBtn) {
@@ -503,7 +600,9 @@ function applyMaterialSelectionVisibility() {
   }
   const tier1TabBtn = document.getElementById("tab-btn-tier-1");
   if (tier1TabBtn) {
-    tier1TabBtn.textContent = opts.slides ? "1. Theory & Slides" : "1. Theory";
+    tier1TabBtn.innerHTML = opts.slides
+      ? `<span class="tab-step-num">1</span> Theory &amp; Slides`
+      : `<span class="tab-step-num">1</span> Theory`;
   }
 }
 
@@ -591,24 +690,74 @@ async function checkTopicComplexityAlignment() {
     const fwEl = document.getElementById("alignment-framework-label");
     const alignBtn = document.getElementById("btn-align-canonical");
     const reframeBtn = document.getElementById("btn-apply-spiral-reframe");
+    const alignDetails = document.getElementById("alignment-alert-details");
 
-    titleEl.style.color = "#92400e";
-    titleEl.textContent =
-      rep.contradiction_type === "up_scaffolding"
-        ? `⚠️ Up-Scaffolding Contradiction (${rep.canonical_complexity} Topic → ${rep.selected_complexity} Tier)`
-        : `⚠️ Down-Scaffolding Contradiction (${rep.canonical_complexity} Topic → ${rep.selected_complexity} Tier)`;
-    msgEl.textContent = rep.warning_message;
-    fwEl.textContent = rep.framework_applied;
+    if (titleEl) {
+      titleEl.style.color = "#8c4f19";
+      titleEl.textContent = `Warning: Academic level mismatch (suggested: ${rep.canonical_complexity})`;
+    }
+    if (msgEl) msgEl.textContent = rep.warning_message;
+    if (fwEl) fwEl.textContent = rep.framework_applied;
+    if (alignDetails) alignDetails.open = false;
     if (actionBtns) actionBtns.classList.remove("hidden");
     if (alignBtn) {
       alignBtn.textContent = `Switch to ${rep.canonical_complexity}`;
     }
     if (reframeBtn) {
-      reframeBtn.textContent = `Keep ${rep.selected_complexity} & Reframe Outline`;
+      reframeBtn.textContent = `Keep ${rep.selected_complexity} & Adjust Outline`;
     }
     alertBox.classList.remove("hidden");
   } catch (err) {
     // Non-blocking alignment check
+  }
+}
+
+async function handleSlideTemplateUpload(e) {
+  const file = e.target.files?.[0];
+  if (!file) return;
+  const statusEl = document.getElementById("slide-template-status");
+  const clearBtn = document.getElementById("btn-clear-slide-template");
+  const errEl = document.getElementById("error-banner");
+  errEl?.classList.add("hidden");
+
+  if (!file.name.toLowerCase().endsWith(".pptx")) {
+    showError("Please upload a PowerPoint (.pptx) file for your slide template.");
+    e.target.value = "";
+    return;
+  }
+
+  if (statusEl) {
+    statusEl.textContent = `Uploading slide template "${file.name}"...`;
+    statusEl.style.color = "var(--muted)";
+    statusEl.classList.remove("hidden");
+  }
+
+  const formData = new FormData();
+  formData.append("file", file);
+
+  try {
+    const res = await fetch("/api/export/upload-template", {
+      method: "POST",
+      body: formData
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error(data.detail || "Could not upload slide template.");
+    }
+    state.activeSlideTemplateId = data.template_id;
+    state.activeSlideTemplateName = data.filename || file.name;
+    if (statusEl) {
+      statusEl.style.color = "var(--emerald)";
+      statusEl.textContent = `✓ Slide template active: "${state.activeSlideTemplateName}" (${data.layout_count} layouts ready for .pptx export)`;
+      statusEl.classList.remove("hidden");
+    }
+    clearBtn?.classList.remove("hidden");
+  } catch (err) {
+    state.activeSlideTemplateId = "";
+    state.activeSlideTemplateName = "";
+    if (statusEl) statusEl.classList.add("hidden");
+    clearBtn?.classList.add("hidden");
+    showError(err.message);
   }
 }
 
@@ -757,9 +906,40 @@ function bindChapterDragAndDrop(containerEl) {
   if (!containerEl) return;
   const items = Array.from(containerEl.querySelectorAll("details.chapter-draggable"));
   let draggedIdx = null;
+  let dropTargetIdx = null;
+  let dropPosition = "above";
 
+  const clearIndicators = () => {
+    items.forEach((el) => el.classList.remove("drag-over", "drop-above", "drop-below"));
+  };
+
+  // Enable dragging ONLY when pressing the ⋮⋮ handle so all text inside chapters remains selectable!
   items.forEach((item) => {
+    item.draggable = false;
+    const handle = item.querySelector(".chapter-drag-handle");
+    if (handle) {
+      const enableDrag = () => {
+        item.draggable = true;
+      };
+      const disableDrag = () => {
+        if (draggedIdx === null) item.draggable = false;
+      };
+      handle.addEventListener("pointerdown", enableDrag);
+      handle.addEventListener("mousedown", enableDrag);
+      handle.addEventListener("pointerup", disableDrag);
+      handle.addEventListener("mouseup", disableDrag);
+      // Prevent toggling <details> open/closed when clicking the drag handle
+      handle.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+      });
+    }
+
     item.addEventListener("dragstart", (e) => {
+      if (!item.draggable) {
+        e.preventDefault();
+        return;
+      }
       draggedIdx = parseInt(item.dataset.chapterIdx, 10);
       item.classList.add("dragging");
       if (e.dataTransfer) {
@@ -770,32 +950,77 @@ function bindChapterDragAndDrop(containerEl) {
 
     item.addEventListener("dragend", () => {
       item.classList.remove("dragging");
-      items.forEach((el) => el.classList.remove("drag-over"));
+      item.draggable = false;
+      clearIndicators();
       draggedIdx = null;
-    });
-
-    item.addEventListener("dragover", (e) => {
-      e.preventDefault();
-      if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
-      const targetIdx = parseInt(item.dataset.chapterIdx, 10);
-      if (draggedIdx !== null && draggedIdx !== targetIdx) {
-        item.classList.add("drag-over");
-      }
-    });
-
-    item.addEventListener("dragleave", () => {
-      item.classList.remove("drag-over");
-    });
-
-    item.addEventListener("drop", async (e) => {
-      e.preventDefault();
-      item.classList.remove("drag-over");
-      const targetIdx = parseInt(item.dataset.chapterIdx, 10);
-      if (draggedIdx !== null && !Number.isNaN(targetIdx) && draggedIdx !== targetIdx) {
-        await reorderChaptersInModule(draggedIdx, targetIdx);
-      }
+      dropTargetIdx = null;
     });
   });
+
+  // Container-level dragover/drop computes nearest midpoint so dropping BETWEEN chapters always snaps cleanly
+  const computeDropSlot = (clientY) => {
+    let bestEl = null;
+    let bestIdx = null;
+    let bestPos = "below";
+    let minDist = Infinity;
+
+    items.forEach((el) => {
+      const idx = parseInt(el.dataset.chapterIdx, 10);
+      const rect = el.getBoundingClientRect();
+      const midY = rect.top + rect.height / 2;
+      const dist = Math.abs(clientY - midY);
+      if (dist < minDist) {
+        minDist = dist;
+        bestEl = el;
+        bestIdx = idx;
+        bestPos = clientY < midY ? "above" : "below";
+      }
+    });
+
+    return { bestEl, bestIdx, bestPos };
+  };
+
+  containerEl.ondragover = (e) => {
+    if (draggedIdx === null) return;
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
+    const { bestEl, bestIdx, bestPos } = computeDropSlot(e.clientY);
+    clearIndicators();
+    if (bestEl !== null && bestIdx !== null && bestIdx !== draggedIdx) {
+      bestEl.classList.add(bestPos === "above" ? "drop-above" : "drop-below");
+      dropTargetIdx = bestIdx;
+      dropPosition = bestPos;
+    } else {
+      dropTargetIdx = null;
+    }
+  };
+
+  containerEl.ondragleave = (e) => {
+    if (!containerEl.contains(e.relatedTarget)) {
+      clearIndicators();
+    }
+  };
+
+  containerEl.ondrop = async (e) => {
+    if (draggedIdx === null) return;
+    e.preventDefault();
+    const { bestIdx, bestPos } = computeDropSlot(e.clientY);
+    clearIndicators();
+    const targetIdx = dropTargetIdx !== null ? dropTargetIdx : bestIdx;
+    const pos = dropTargetIdx !== null ? dropPosition : bestPos;
+    const fromIdx = draggedIdx;
+    draggedIdx = null;
+    dropTargetIdx = null;
+
+    if (targetIdx === null || Number.isNaN(targetIdx) || fromIdx === targetIdx) {
+      return;
+    }
+    let insertIdx = pos === "above" ? targetIdx : targetIdx + 1;
+    if (fromIdx < insertIdx) insertIdx -= 1;
+    if (insertIdx !== fromIdx) {
+      await reorderChaptersInModule(fromIdx, insertIdx);
+    }
+  };
 }
 
 function submitNativeDownloadForm(
@@ -819,9 +1044,11 @@ function submitNativeDownloadForm(
   const chCountEl = document.getElementById("dl-target-chapters");
   const chIdxEl = document.getElementById("dl-chapter-index");
   const spcEl = document.getElementById("dl-slides-per-chapter");
+  const tplEl = document.getElementById("dl-template-id");
   if (chCountEl) chCountEl.value = String(getSelectedChapterCount());
   if (chIdxEl) chIdxEl.value = chapterIndex ? String(chapterIndex) : "";
   if (spcEl) spcEl.value = String(getSelectedSlidesPerChapter());
+  if (tplEl) tplEl.value = state.activeSlideTemplateId || "";
   form.submit();
 }
 
@@ -985,23 +1212,25 @@ async function checkDuplicateCourseTopic() {
     const titleEl = document.getElementById("duplicate-alert-title");
     const msgEl = document.getElementById("duplicate-alert-msg");
     const openBtn = document.getElementById("btn-dup-open-existing");
+    const dupDetails = document.getElementById("duplicate-alert-details");
     const top = rep.matches?.[0];
 
     if (rep.duplicate_scope === "same_level_course") {
-      alertBox.style.background = "var(--amber-soft)";
-      alertBox.style.borderColor = "#e6cba8";
+      alertBox.classList.add("warning-amber");
+      alertBox.classList.remove("warning-sage");
       if (titleEl) {
         titleEl.style.color = "#8c4f19";
-        titleEl.textContent = `Duplicate Course Detected (${top?.target_complexity || complexity} Level)`;
+        titleEl.textContent = "Warning: Duplicate course detected";
       }
     } else {
-      alertBox.style.background = "#f0f5f2";
-      alertBox.style.borderColor = "#bfd2c6";
+      alertBox.classList.add("warning-sage");
+      alertBox.classList.remove("warning-amber");
       if (titleEl) {
         titleEl.style.color = "var(--primary-hover)";
-        titleEl.textContent = `Related Course Found (${top?.target_complexity || "Other"} Level Variant Allowed)`;
+        titleEl.textContent = "Notice: Similar course found at another level";
       }
     }
+    if (dupDetails) dupDetails.open = false;
     if (msgEl) msgEl.textContent = rep.warning_message || "";
     if (openBtn && top) {
       openBtn.textContent = `Open "${top.course_title.slice(0, 32)}${
@@ -1220,20 +1449,20 @@ function startGenerationLoadingScreen({ topic, model, targetLabel }) {
 
     const ratio = elapsed / totalEst;
     if (ratio < 0.25) {
-      if (stepEl) stepEl.textContent = "Stage 1: Discovering peer-reviewed literature and ACM/IEEE curriculum references...";
+      if (stepEl) stepEl.textContent = "Checking your topic and gathering reliable syllabus references...";
       s1?.classList.add("active");
       s1?.classList.remove("done");
       s2?.classList.remove("active", "done");
       s3?.classList.remove("active", "done");
     } else if (ratio < 0.72) {
-      if (stepEl) stepEl.textContent = "Stage 2: Synthesizing 4-tier theory, slides, hands-on practical lab, challenge, and quiz...";
+      if (stepEl) stepEl.textContent = "Drafting your slides, practical lab, problem challenge, and quiz...";
       s1?.classList.remove("active");
       s1?.classList.add("done");
       s2?.classList.add("active");
       s2?.classList.remove("done");
       s3?.classList.remove("active", "done");
     } else {
-      if (stepEl) stepEl.textContent = "Stage 3: Running cross-model peer AI pedagogical audit and saving to your module...";
+      if (stepEl) stepEl.textContent = "Reviewing lesson quality and saving to My Courses...";
       s1?.classList.remove("active");
       s1?.classList.add("done");
       s2?.classList.remove("active");
@@ -1442,16 +1671,21 @@ function renderModuleIntoStudio(module, telemetry = {}) {
   document.getElementById("mod-title-display").textContent =
     module.module_title;
 
-  // Always keep Version History button visible; update context badge to show saved vs draft status
+  // Always keep Version History button visible; update context badge & Save button label to prevent double-saving
   const ctxBadge = document.getElementById("mod-course-context-badge");
+  const saveBtn = document.getElementById("btn-save-course");
   if (ctxBadge) {
     if (state.activeCourseId && state.activeModuleId) {
       ctxBadge.className = "badge published";
-      ctxBadge.textContent = `Saved Lesson • Version History Active`;
+      ctxBadge.textContent = "Saved in My Courses";
     } else {
       ctxBadge.className = "badge draft";
-      ctxBadge.textContent = "Unsaved Draft — Click Save Course to track versions";
+      ctxBadge.textContent = "Unsaved Draft";
     }
+  }
+  if (saveBtn) {
+    saveBtn.textContent =
+      state.activeCourseId && state.activeModuleId ? "Save Changes" : "Save Course";
   }
 
   // Toggle Safe Cached Fallback banner if fallback was triggered
@@ -1461,57 +1695,50 @@ function renderModuleIntoStudio(module, telemetry = {}) {
     if (telemetry?.used_fallback_cache) {
       fbReason.textContent =
         telemetry.fallback_reason ||
-        "Live AI providers were temporarily rate-limited; served a verified cached module safely.";
+        "Live AI providers were temporarily busy; loaded a saved backup lesson.";
       fbBanner.classList.remove("hidden");
     } else {
       fbBanner.classList.add("hidden");
     }
   }
 
+  // Null-safe optional telemetry updates (removed from Lesson Viewer in v2.0.0)
   const s1SourceEl = document.getElementById("telemetry-stage1-source");
   const s1CountEl = document.getElementById("telemetry-stage1-count");
   if (s1SourceEl && s1CountEl) {
-    s1SourceEl.textContent =
-      telemetry.retrieval_source_used ||
-      "ACM/IEEE CS2023 + OpenAlex Journals + CrossRef DOIs + NotebookLM-Style AI";
-    const extCount =
-      telemetry.external_resources_found ?? (module.citations?.length || 4);
-    s1CountEl.textContent = `${extCount} Peer-Reviewed Study Papers & Authoritative Citations Grounded`;
+    s1SourceEl.textContent = telemetry.retrieval_source_used || "Academic Literature";
+    const extCount = telemetry.external_resources_found ?? (module.citations?.length || 4);
+    s1CountEl.textContent = `${extCount} Citations Grounded`;
   }
-
-  document.getElementById("telemetry-synth-model").textContent =
-    telemetry.model_used || "gemini-3-flash-preview";
-  document.getElementById("telemetry-synth-provider").textContent =
-    telemetry.provider_used || "ACM/IEEE Verified Synthesizer";
-  document.getElementById("telemetry-latency").textContent = `Latency: ${
-    telemetry.latency_seconds ?? "N/A"
-  }s (${telemetry.retry_count ?? 0} retries)`;
-
-  const auditorModel =
-    telemetry.validator_model_used ||
-    telemetry.peer_validation_report?.auditor_model ||
-    "Cross-Company Peer AI";
-  document.getElementById("telemetry-auditor-model").textContent = auditorModel;
-
+  const synthModelEl = document.getElementById("telemetry-synth-model");
+  if (synthModelEl) synthModelEl.textContent = telemetry.model_used || "";
+  const synthProvEl = document.getElementById("telemetry-synth-provider");
+  if (synthProvEl) synthProvEl.textContent = telemetry.provider_used || "";
+  const latencyEl = document.getElementById("telemetry-latency");
+  if (latencyEl) {
+    latencyEl.textContent = `Latency: ${telemetry.latency_seconds ?? "N/A"}s (${telemetry.retry_count ?? 0} retries)`;
+  }
+  const auditorModelEl = document.getElementById("telemetry-auditor-model");
+  if (auditorModelEl) {
+    auditorModelEl.textContent =
+      telemetry.validator_model_used ||
+      telemetry.peer_validation_report?.auditor_model ||
+      "";
+  }
   const rep = telemetry.peer_validation_report;
   const scoresEl = document.getElementById("telemetry-auditor-scores");
   const notesEl = document.getElementById("telemetry-auditor-notes");
-  if (rep) {
-    const p1 = rep.prerequisite_consistency_passed ? "PASS" : "FLAG";
-    const p2 = rep.factual_and_quiz_accuracy_passed ? "PASS" : "FLAG";
-    const p3 = rep.blooms_taxonomy_alignment_passed ? "PASS" : "FLAG";
-    scoresEl.textContent = `Prerequisites: ${p1} • Quiz Facts: ${p2} • Bloom's: ${p3} (${rep.confidence_score}/5.0)`;
-    notesEl.innerHTML = `<strong>Stage 3B Peer AI Auditor (${escapeHtml(
-      rep.auditor_model
-    )}) Notes:</strong> ${escapeHtml(
-      (rep.critique_notes || []).join(" | ") ||
-        "All prerequisite, factual, and cognitive progression checks passed."
-    )}`;
-    notesEl.classList.remove("hidden");
-  } else {
-    scoresEl.textContent =
-      "Prerequisites: PASS • Quiz Facts: PASS • Bloom's: PASS";
-    notesEl.classList.add("hidden");
+  if (scoresEl && notesEl) {
+    if (rep) {
+      const p1 = rep.prerequisite_consistency_passed ? "PASS" : "FLAG";
+      const p2 = rep.factual_and_quiz_accuracy_passed ? "PASS" : "FLAG";
+      const p3 = rep.blooms_taxonomy_alignment_passed ? "PASS" : "FLAG";
+      scoresEl.textContent = `Prerequisites: ${p1} • Quiz Facts: ${p2} • Bloom's: ${p3} (${rep.confidence_score}/5.0)`;
+      notesEl.textContent = (rep.critique_notes || []).join(" | ");
+      notesEl.classList.remove("hidden");
+    } else {
+      notesEl.classList.add("hidden");
+    }
   }
 
   // Tier 1: Theory
@@ -1835,7 +2062,7 @@ function renderChapterSlideSets(module) {
   container.innerHTML = sets
     .map(
       (ch, idx) => `
-      <details class="citation-item expandable-details chapter-draggable" draggable="true" data-chapter-idx="${idx}" style="margin-bottom:0.85rem;">
+      <details class="citation-item expandable-details chapter-draggable" data-chapter-idx="${idx}" style="margin-bottom:0.85rem;">
         <summary class="uniform-card-header expandable-summary">
           <div class="chapter-title-with-handle">
             <span class="chapter-drag-handle" title="Drag to rearrange chapter" aria-hidden="true">⋮⋮</span>
@@ -2005,7 +2232,7 @@ function renderChapterPracticalLabs(module) {
   container.innerHTML = labs
     .map(
       (lab, idx) => `
-      <details class="citation-item expandable-details chapter-draggable" draggable="true" data-chapter-idx="${idx}" style="margin-bottom:0.85rem;">
+      <details class="citation-item expandable-details chapter-draggable" data-chapter-idx="${idx}" style="margin-bottom:0.85rem;">
         <summary class="uniform-card-header expandable-summary">
           <div class="chapter-title-with-handle">
             <span class="chapter-drag-handle" title="Drag to rearrange chapter" aria-hidden="true">⋮⋮</span>
@@ -2168,7 +2395,7 @@ function renderChapterMiniChallenges(module) {
   container.innerHTML = challenges
     .map(
       (ch, idx) => `
-      <details class="citation-item expandable-details chapter-draggable" draggable="true" data-chapter-idx="${idx}" style="margin-bottom:0.85rem;">
+      <details class="citation-item expandable-details chapter-draggable" data-chapter-idx="${idx}" style="margin-bottom:0.85rem;">
         <summary class="uniform-card-header expandable-summary">
           <div class="chapter-title-with-handle">
             <span class="chapter-drag-handle" title="Drag to rearrange chapter" aria-hidden="true">⋮⋮</span>
@@ -2354,7 +2581,7 @@ function renderChapterMiniQuizzes(module) {
   container.innerHTML = quizzes
     .map(
       (ch, idx) => `
-      <details class="citation-item expandable-details chapter-draggable" draggable="true" data-chapter-idx="${idx}" style="margin-bottom:0.85rem;">
+      <details class="citation-item expandable-details chapter-draggable" data-chapter-idx="${idx}" style="margin-bottom:0.85rem;">
         <summary class="uniform-card-header expandable-summary">
           <div class="chapter-title-with-handle">
             <span class="chapter-drag-handle" title="Drag to rearrange chapter" aria-hidden="true">⋮⋮</span>
@@ -2954,7 +3181,10 @@ async function enterAuthenticatedWorkspace(userObj) {
     loadCommunityLibrary()
   ]);
 
-  switchWorkspaceView("studio");
+  try {
+    window.history.replaceState({ view: "studio", courseDetailId: null, tier: "tier-1" }, "", "#studio");
+  } catch (err) {}
+  switchWorkspaceView("studio", { pushHistory: false });
   checkDuplicateCourseTopic();
 }
 
@@ -3153,7 +3383,7 @@ function bindUserControls() {
   function updateJwtBanner() {
     const txtEl = document.getElementById("jwt-session-text");
     if (!txtEl) return;
-    txtEl.textContent = `JWT Session Active (HS256) — ${state.currentUserName} (${state.currentUserEmail})`;
+    txtEl.textContent = `Signed in as ${state.currentUserName} (${state.currentUserEmail})`;
   }
 
   function switchAuthModalTab(tabName) {
@@ -3340,6 +3570,7 @@ function bindCoursesAndLibraryControls() {
     ?.addEventListener("click", () => {
       showModulesListStage();
       loadMyCourses();
+      pushAppHistoryState("courses", { courseDetailId: null });
     });
 
   document
@@ -3377,8 +3608,55 @@ function showSelectedModuleTopicsStage() {
 }
 
 async function handleSaveCurrentCourse() {
-  if (!state.currentModule) return;
+  if (!state.currentModule || state.isSavingCourse) return;
+  const saveBtn = document.getElementById("btn-save-course");
+  state.isSavingCourse = true;
+  if (saveBtn) {
+    saveBtn.disabled = true;
+    saveBtn.textContent = "Saving...";
+  }
+
   try {
+    // If this lesson is already saved in My Courses (e.g. auto-saved after generation or opened from My Courses),
+    // update it IN-PLACE via PUT instead of creating a duplicate course!
+    if (state.activeCourseId && state.activeModuleId) {
+      const mod = state.currentModule;
+      const putRes = await fetch(
+        `/api/courses/${state.activeCourseId}/modules/${state.activeModuleId}`,
+        {
+          method: "PUT",
+          headers: getAuthHeaders({ "Content-Type": "application/json" }),
+          body: JSON.stringify({
+            module_title: mod.module_title,
+            theory: mod.theory,
+            practical_application: mod.practical_application,
+            problem_solving_scenario: mod.problem_solving_scenario,
+            mini_assessment: mod.mini_assessment,
+            citations: mod.citations,
+            change_summary: "Saved educator updates"
+          })
+        }
+      );
+      if (!putRes.ok) {
+        const err = await putRes.json().catch(() => ({}));
+        throw new Error(err.detail || "Failed to save changes.");
+      }
+      await loadMyCourses();
+      const ctxBadge = document.getElementById("mod-course-context-badge");
+      if (ctxBadge) {
+        ctxBadge.className = "badge published";
+        ctxBadge.textContent = "Saved in My Courses ✓";
+      }
+      if (saveBtn) {
+        saveBtn.textContent = "Saved ✓";
+        setTimeout(() => {
+          if (saveBtn) saveBtn.textContent = "Save Changes";
+        }, 1600);
+      }
+      return;
+    }
+
+    // Unsaved draft only -> create a new course once
     const payload = {
       user_id: state.currentUserId,
       course_title: state.currentModule.module_title,
@@ -3387,11 +3665,11 @@ async function handleSaveCurrentCourse() {
     };
     const res = await fetch("/api/courses/", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: getAuthHeaders({ "Content-Type": "application/json" }),
       body: JSON.stringify(payload)
     });
     if (!res.ok) {
-      const err = await res.json();
+      const err = await res.json().catch(() => ({}));
       throw new Error(err.detail || "Failed to save course.");
     }
     const saved = await res.json();
@@ -3403,39 +3681,63 @@ async function handleSaveCurrentCourse() {
     await inspectCourseDetail(saved.course_id);
   } catch (err) {
     showError(err.message);
+  } finally {
+    state.isSavingCourse = false;
+    if (saveBtn) {
+      saveBtn.disabled = false;
+      if (saveBtn.textContent === "Saving...") {
+        saveBtn.textContent =
+          state.activeCourseId && state.activeModuleId ? "Save Changes" : "Save Course";
+      }
+    }
   }
 }
 
 async function handleAppendCurrentModule() {
-  if (!state.currentModule) return;
+  if (!state.currentModule || state.isAppendingModule) return;
   const selectEl = document.getElementById("append-course-select");
+  const appendBtn = document.getElementById("btn-append-module");
   const targetCourseId = parseInt(selectEl?.value || "0", 10);
   if (!targetCourseId) {
     showError(
-      "Please select one of your existing courses in the dropdown first, or click 'Save as New Course'."
+      "Please select one of your existing courses in the dropdown first."
     );
     return;
+  }
+
+  state.isAppendingModule = true;
+  const origLabel = appendBtn ? appendBtn.textContent : "+ Add to Selected Course";
+  if (appendBtn) {
+    appendBtn.disabled = true;
+    appendBtn.textContent = "Adding...";
   }
 
   try {
     const res = await fetch(`/api/courses/${targetCourseId}/modules`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: getAuthHeaders({ "Content-Type": "application/json" }),
       body: JSON.stringify(state.currentModule)
     });
     const data = await res.json();
     if (!res.ok) {
-      throw new Error(data.detail || "Failed to append module to course.");
+      throw new Error(data.detail || "Failed to add lesson to course.");
     }
     state.activeCourseId = data.course_id;
     const latestMod = data.modules?.[data.modules.length - 1];
     state.activeModuleId = latestMod?.module_id || null;
+    window.closeAllChapterMenus();
     await fetchUsers();
     await loadMyCourses();
-    switchWorkspaceView("courses");
-    await window.inspectCourseDetail(data.course_id);
+    switchWorkspaceView("courses", { pushHistory: false, skipResetStage: true });
+    await window.inspectCourseDetail(data.course_id, { pushHistory: true });
   } catch (err) {
     showError(err.message);
+  } finally {
+    state.isAppendingModule = false;
+    if (appendBtn) {
+      appendBtn.disabled = false;
+      appendBtn.textContent = origLabel;
+    }
   }
 }
 
@@ -3583,7 +3885,7 @@ window.deleteModuleById = async function (courseId, moduleId) {
   }
 };
 
-window.inspectCourseDetail = async function (courseId) {
+window.inspectCourseDetail = async function (courseId, { pushHistory = true } = {}) {
   const res = await fetch(`/api/courses/${courseId}`);
   if (!res.ok) return;
   const course = await res.json();
@@ -3591,6 +3893,9 @@ window.inspectCourseDetail = async function (courseId) {
   state.selectedCourseDetail = course;
 
   showSelectedModuleTopicsStage();
+  if (pushHistory) {
+    pushAppHistoryState("courses", { courseDetailId: course.course_id });
+  }
 
   const srcBadge = document.getElementById("selected-module-source-badge");
   if (srcBadge) {
@@ -3629,7 +3934,7 @@ window.inspectCourseDetail = async function (courseId) {
   modContainer.innerHTML = sortedMods
     .map(
       (m, idx) => `
-    <div class="reorder-item" draggable="true" data-module-id="${m.module_id}">
+    <div class="reorder-item" data-module-id="${m.module_id}">
       <div class="reorder-left">
         <span class="drag-handle" title="Drag to reorder topic" aria-hidden="true">⋮⋮</span>
         <div>
@@ -3676,11 +3981,32 @@ window.inspectCourseDetail = async function (courseId) {
 function bindDragAndDropModules(courseId) {
   const container = document.getElementById("selected-course-modules");
   if (!container) return;
-  const items = Array.from(container.querySelectorAll(".reorder-item[draggable='true']"));
+  const items = Array.from(container.querySelectorAll(".reorder-item"));
   let draggedEl = null;
+  let dropTargetEl = null;
+  let dropPos = "below";
+
+  const clearIndicators = () => {
+    items.forEach((el) => el.classList.remove("drag-over", "drop-above", "drop-below"));
+  };
 
   items.forEach((item) => {
+    item.draggable = false;
+    const handle = item.querySelector(".drag-handle");
+    if (handle) {
+      const enable = () => { item.draggable = true; };
+      const disable = () => { if (!draggedEl) item.draggable = false; };
+      handle.addEventListener("pointerdown", enable);
+      handle.addEventListener("mousedown", enable);
+      handle.addEventListener("pointerup", disable);
+      handle.addEventListener("mouseup", disable);
+    }
+
     item.addEventListener("dragstart", (e) => {
+      if (!item.draggable) {
+        e.preventDefault();
+        return;
+      }
       draggedEl = item;
       item.classList.add("dragging");
       if (e.dataTransfer) {
@@ -3691,70 +4017,125 @@ function bindDragAndDropModules(courseId) {
 
     item.addEventListener("dragend", () => {
       item.classList.remove("dragging");
-      items.forEach((el) => el.classList.remove("drag-over"));
+      item.draggable = false;
+      clearIndicators();
       draggedEl = null;
-    });
-
-    item.addEventListener("dragover", (e) => {
-      e.preventDefault();
-      if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
-      if (draggedEl && draggedEl !== item) {
-        item.classList.add("drag-over");
-      }
-    });
-
-    item.addEventListener("dragleave", () => {
-      item.classList.remove("drag-over");
-    });
-
-    item.addEventListener("drop", async (e) => {
-      e.preventDefault();
-      item.classList.remove("drag-over");
-      if (!draggedEl || draggedEl === item) return;
-
-      const allCurrent = Array.from(container.querySelectorAll(".reorder-item[draggable='true']"));
-      const draggedIdx = allCurrent.indexOf(draggedEl);
-      const targetIdx = allCurrent.indexOf(item);
-      if (draggedIdx < 0 || targetIdx < 0) return;
-
-      if (draggedIdx < targetIdx) {
-        container.insertBefore(draggedEl, item.nextSibling);
-      } else {
-        container.insertBefore(draggedEl, item);
-      }
-
-      const reorderedEls = Array.from(container.querySelectorAll(".reorder-item[draggable='true']"));
-      const reorder_list = reorderedEls.map((el, idx) => ({
-        module_id: parseInt(el.dataset.moduleId, 10),
-        new_sequence_order: idx + 1
-      }));
-
-      try {
-        const res = await fetch(`/api/courses/${courseId}/reorder`, {
-          method: "PUT",
-          headers: getAuthHeaders({ "Content-Type": "application/json" }),
-          body: JSON.stringify({ reorder_list })
-        });
-        if (res.ok) {
-          const statusEl = document.getElementById("reorder-status-msg");
-          if (statusEl) {
-            statusEl.textContent = "Module sequence order saved via drag-and-drop.";
-            statusEl.classList.remove("hidden");
-            setTimeout(() => statusEl.classList.add("hidden"), 2800);
-          }
-          await window.inspectCourseDetail(courseId);
-        }
-      } catch (err) {
-        console.error("Failed to save drag-and-drop reorder:", err);
-      }
+      dropTargetEl = null;
     });
   });
+
+  const computeSlot = (clientY) => {
+    let bestEl = null;
+    let bestPos = "below";
+    let minDist = Infinity;
+    items.forEach((el) => {
+      const rect = el.getBoundingClientRect();
+      const midY = rect.top + rect.height / 2;
+      const dist = Math.abs(clientY - midY);
+      if (dist < minDist) {
+        minDist = dist;
+        bestEl = el;
+        bestPos = clientY < midY ? "above" : "below";
+      }
+    });
+    return { bestEl, bestPos };
+  };
+
+  container.ondragover = (e) => {
+    if (!draggedEl) return;
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
+    const { bestEl, bestPos } = computeSlot(e.clientY);
+    clearIndicators();
+    if (bestEl && bestEl !== draggedEl) {
+      bestEl.classList.add(bestPos === "above" ? "drop-above" : "drop-below");
+      dropTargetEl = bestEl;
+      dropPos = bestPos;
+    } else {
+      dropTargetEl = null;
+    }
+  };
+
+  container.ondragleave = (e) => {
+    if (!container.contains(e.relatedTarget)) clearIndicators();
+  };
+
+  container.ondrop = async (e) => {
+    if (!draggedEl) return;
+    e.preventDefault();
+    const { bestEl, bestPos } = computeSlot(e.clientY);
+    clearIndicators();
+    const target = dropTargetEl || bestEl;
+    const pos = dropTargetEl ? dropPos : bestPos;
+    const moving = draggedEl;
+    draggedEl = null;
+    dropTargetEl = null;
+    if (!target || target === moving) return;
+
+    if (pos === "above") {
+      container.insertBefore(moving, target);
+    } else {
+      container.insertBefore(moving, target.nextSibling);
+    }
+
+    const reorderedEls = Array.from(container.querySelectorAll(".reorder-item"));
+    const reorder_list = reorderedEls.map((el, idx) => ({
+      module_id: parseInt(el.dataset.moduleId, 10),
+      new_sequence_order: idx + 1
+    }));
+
+    try {
+      const res = await fetch(`/api/courses/${courseId}/reorder`, {
+        method: "PUT",
+        headers: getAuthHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify({ reorder_list })
+      });
+      if (res.ok) {
+        const statusEl = document.getElementById("reorder-status-msg");
+        if (statusEl) {
+          statusEl.textContent = "Topic order saved.";
+          statusEl.classList.remove("hidden");
+          setTimeout(() => statusEl.classList.add("hidden"), 2800);
+        }
+        await window.inspectCourseDetail(courseId, { pushHistory: false });
+      }
+    } catch (err) {
+      console.error("Failed to save drag-and-drop reorder:", err);
+    }
+  };
 }
 
 function bindRegenSectionModal() {
   const modal = document.getElementById("regen-section-modal");
   const form = document.getElementById("regen-section-form");
   if (!modal || !form) return;
+
+  const radioEntire = document.getElementById("regen-scope-entire");
+  const radioChapters = document.getElementById("regen-scope-chapters");
+  const pickerWrap = document.getElementById("regen-chapters-picker");
+
+  const syncRegenScopeUI = () => {
+    const isChapters = Boolean(radioChapters?.checked);
+    pickerWrap?.classList.toggle("hidden", !isChapters);
+    updateRegenSelectedCountLabel();
+  };
+
+  radioEntire?.addEventListener("change", syncRegenScopeUI);
+  radioChapters?.addEventListener("change", syncRegenScopeUI);
+
+  document.getElementById("btn-regen-select-all")?.addEventListener("click", () => {
+    document
+      .querySelectorAll("#regen-chapters-checklist input[type='checkbox']")
+      .forEach((cb) => { cb.checked = true; });
+    updateRegenSelectedCountLabel();
+  });
+
+  document.getElementById("btn-regen-clear-all")?.addEventListener("click", () => {
+    document
+      .querySelectorAll("#regen-chapters-checklist input[type='checkbox']")
+      .forEach((cb) => { cb.checked = false; });
+    updateRegenSelectedCountLabel();
+  });
 
   document.getElementById("btn-close-regen")?.addEventListener("click", () => modal.close());
   document.getElementById("btn-cancel-regen")?.addEventListener("click", () => modal.close());
@@ -3774,12 +4155,31 @@ function bindRegenSectionModal() {
     if (!state.currentModule || !state.activeRegenSection) return;
 
     const feedback = document.getElementById("regen-feedback-input")?.value.trim() || "";
-    const chapterRaw = document.getElementById("regen-chapter-select")?.value || "";
-    const chapterIdxNum = chapterRaw ? parseInt(chapterRaw, 10) : null;
+    const isSpecificChapters = Boolean(document.getElementById("regen-scope-chapters")?.checked);
+    let chapterIndices = [];
+    if (isSpecificChapters) {
+      chapterIndices = Array.from(
+        document.querySelectorAll("#regen-chapters-checklist input[type='checkbox']:checked")
+      )
+        .map((cb) => parseInt(cb.value, 10))
+        .filter((n) => !Number.isNaN(n) && n >= 1)
+        .sort((a, b) => a - b);
+
+      if (chapterIndices.length === 0) {
+        const alertEl = document.getElementById("regen-alert");
+        if (alertEl) {
+          alertEl.textContent = "Please tick at least one chapter to regenerate, or choose 'Entire Section'.";
+          alertEl.classList.remove("hidden");
+        }
+        return;
+      }
+    }
+
     const notes = state.currentModule?.theory?.slide_breakdown_notes || [];
+    const singleChIdx = chapterIndices.length === 1 ? chapterIndices[0] : null;
     const chapterKey =
-      chapterIdxNum && chapterIdxNum >= 1 && chapterIdxNum <= notes.length
-        ? notes[chapterIdxNum - 1]
+      singleChIdx && singleChIdx >= 1 && singleChIdx <= notes.length
+        ? notes[singleChIdx - 1]
         : null;
     const [provider, model] = (
       document.getElementById("regen-model-select")?.value || "groq|openai/gpt-oss-120b"
@@ -3801,7 +4201,8 @@ function bindRegenSectionModal() {
           module: state.currentModule,
           section_name: state.activeRegenSection,
           educator_feedback: feedback,
-          chapter_index: chapterIdxNum,
+          chapter_index: singleChIdx,
+          chapter_indices: chapterIndices.length > 0 ? chapterIndices : null,
           chapter_key: chapterKey,
           slides_per_chapter: getSelectedSlidesPerChapter(),
           provider,
@@ -3824,13 +4225,13 @@ function bindRegenSectionModal() {
       renderModuleIntoStudio(data.module, {
         ...state.currentTelemetry,
         provider_used: `${data.provider_used} (${
-          chapterIdxNum ? `Chapter ${chapterIdxNum}` : "Section"
-        } Regenerated)`,
+          chapterIndices.length ? `Ch ${chapterIndices.join(", ")}` : "Section"
+        } Updated)`,
         model_used: data.model_used,
         latency_seconds: data.latency_seconds
       });
       if (data.persisted_to_db && state.activeCourseId) {
-        await window.inspectCourseDetail(state.activeCourseId);
+        await loadMyCourses();
       }
     } catch (err) {
       if (alertEl) {
@@ -3844,6 +4245,30 @@ function bindRegenSectionModal() {
   });
 }
 
+function updateRegenSelectedCountLabel() {
+  const labelEl = document.getElementById("regen-chapters-count-label");
+  const submitBtn = document.getElementById("btn-submit-regen");
+  const isChapters = Boolean(document.getElementById("regen-scope-chapters")?.checked);
+  const checked = Array.from(
+    document.querySelectorAll("#regen-chapters-checklist input[type='checkbox']:checked")
+  ).map((cb) => cb.value);
+
+  if (labelEl) {
+    labelEl.textContent = checked.length
+      ? `Selected: Chapter ${checked.join(", ")} (${checked.length} selected)`
+      : "Tick one or more chapters to update:";
+  }
+  if (submitBtn) {
+    if (!isChapters) {
+      submitBtn.textContent = "Update Entire Section";
+    } else if (checked.length > 0) {
+      submitBtn.textContent = `Update Chapter${checked.length > 1 ? "s" : ""} ${checked.join(", ")}`;
+    } else {
+      submitBtn.textContent = "Update Selected Chapters";
+    }
+  }
+}
+
 window.openRegenSectionModal = function (sectionName, chapterNumber = "") {
   if (!state.currentModule) {
     showError("No course module loaded to regenerate.");
@@ -3855,50 +4280,75 @@ window.openRegenSectionModal = function (sectionName, chapterNumber = "") {
 
   ensureModuleChaptersInitialized(state.currentModule);
   const notes = state.currentModule.theory?.slide_breakdown_notes || [];
+  const preselectNum = chapterNumber ? parseInt(chapterNumber, 10) : null;
+
+  // Populate multi-chapter checkbox grid
+  const checklistEl = document.getElementById("regen-chapters-checklist");
+  if (checklistEl) {
+    checklistEl.innerHTML = notes
+      .map((n, i) => {
+        const chNum = i + 1;
+        const clean = n
+          .replace(/^(Slide|Unit|Chapter|Week)\s*\d+\s*[:\-—]\s*/i, "")
+          .trim()
+          .slice(0, 44);
+        const isChecked = preselectNum === chNum ? "checked" : "";
+        return `
+          <label class="regen-chapter-check-item">
+            <input type="checkbox" value="${chNum}" ${isChecked} />
+            <span><strong>Ch ${chNum}:</strong> ${escapeHtml(clean)}</span>
+          </label>`;
+      })
+      .join("");
+    checklistEl.querySelectorAll("input[type='checkbox']").forEach((cb) => {
+      cb.addEventListener("change", updateRegenSelectedCountLabel);
+    });
+  }
+
+  // Keep hidden compatibility select synced
   const scopeSel = document.getElementById("regen-chapter-select");
   if (scopeSel) {
     scopeSel.innerHTML =
       `<option value="">Entire Section (All ${notes.length} Chapters)</option>` +
       notes
-        .map((n, i) => {
-          const clean = n
-            .replace(/^(Slide|Unit|Chapter|Week)\s*\d+\s*[:\-—]\s*/i, "")
-            .trim()
-            .slice(0, 62);
-          return `<option value="${i + 1}">Chapter ${i + 1}: ${escapeHtml(clean)}</option>`;
-        })
+        .map((n, i) => `<option value="${i + 1}">Chapter ${i + 1}</option>`)
         .join("");
     scopeSel.value = chapterNumber ? String(chapterNumber) : "";
   }
 
+  const radioEntire = document.getElementById("regen-scope-entire");
+  const radioChapters = document.getElementById("regen-scope-chapters");
+  const pickerWrap = document.getElementById("regen-chapters-picker");
+  if (preselectNum) {
+    if (radioChapters) radioChapters.checked = true;
+    if (radioEntire) radioEntire.checked = false;
+    pickerWrap?.classList.remove("hidden");
+  } else {
+    if (radioEntire) radioEntire.checked = true;
+    if (radioChapters) radioChapters.checked = false;
+    pickerWrap?.classList.add("hidden");
+  }
+
   const sectionLabels = {
-    theory: "Theory & Presentation Slides",
-    practical_application: "Practical Implementation Lab",
-    problem_solving_scenario: "Problem-Solving Challenge",
-    mini_assessment: "Module Quiz & Mini Quizzes"
+    theory: "Theory & Slides",
+    practical_application: "Practical Lab",
+    problem_solving_scenario: "Problem Challenge",
+    mini_assessment: "Quiz"
   };
 
   const headingEl = document.getElementById("regen-section-heading");
   const descEl = document.getElementById("regen-section-desc");
-  const submitBtn = document.getElementById("btn-submit-regen");
   const label = sectionLabels[sectionName] || sectionName;
 
   if (headingEl) {
-    headingEl.textContent = chapterNumber
-      ? `Regenerate Chapter ${chapterNumber} (${label})`
-      : `Regenerate ${label} with AI`;
+    headingEl.textContent = `Improve ${label} with AI`;
   }
   if (descEl) {
-    descEl.textContent = chapterNumber
-      ? `Only Chapter ${chapterNumber}'s content will be regenerated; every other chapter and section stays untouched.`
-      : `Choose the entire section or pick any specific chapter below to regenerate with AI.`;
-  }
-  if (submitBtn) {
-    submitBtn.textContent = chapterNumber
-      ? `Regenerate Chapter ${chapterNumber} Only`
-      : "Regenerate Selected Scope";
+    descEl.textContent =
+      "Choose whether to update the whole section or tick specific chapters (e.g. Ch 1, 3, 7). Your manual edits will be preserved.";
   }
 
+  updateRegenSelectedCountLabel();
   const ta = document.getElementById("regen-feedback-input");
   if (ta) ta.value = "";
   document.getElementById("regen-alert")?.classList.add("hidden");
@@ -4740,9 +5190,12 @@ window.exportFullCourse = function (formatType = "zip") {
   const courseId = state.selectedCourseDetail?.course_id || state.activeCourseId;
   if (!courseId) return;
   const slidesPerCh = typeof getSelectedSlidesPerChapter === "function" ? getSelectedSlidesPerChapter() : 5;
+  const tplParam = state.activeSlideTemplateId
+    ? `&template_id=${encodeURIComponent(state.activeSlideTemplateId)}`
+    : "";
   const url = `/api/courses/${courseId}/export?format_type=${encodeURIComponent(
     formatType
-  )}&slides_per_chapter=${slidesPerCh}`;
+  )}&slides_per_chapter=${slidesPerCh}${tplParam}`;
   const a = document.createElement("a");
   a.href = url;
   a.download = "";

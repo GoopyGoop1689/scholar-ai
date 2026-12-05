@@ -883,5 +883,41 @@
       "Created annotated Git tag prototype-1-v1.1.6 pointing directly to commit 78102a7.",
       "Added SNAPSHOT_MANIFEST.md documenting exact baseline features for Capstone change comparison."
     ]
+  },
+  {
+    "version": "v2.0.0",
+    "folder": "version_backlog/v2.0.0_prototype2_educator_feedback_overhaul",
+    "timestamp": "2026-12-05 12:26:35",
+    "summary": "Prototype 2 post-feedback overhaul implementing all 12 Round 1 educator usability, grounding, regeneration, template upload, and drag-and-drop improvements (35/35 tests passing).",
+    "changed_files": [
+      "backend/app/services/exporter.py",
+      "backend/app/api/exports.py",
+      "backend/app/api/courses.py",
+      "backend/app/services/retrieval.py",
+      "backend/app/services/pipeline.py",
+      "backend/app/services/synthesizer.py",
+      "backend/app/main.py",
+      "backend/app/core/acm_ieee_resources.py",
+      "frontend/index.html",
+      "frontend/styles.css",
+      "frontend/app.js",
+      "backend/test_frontend_dashboard.py",
+      ".gitignore",
+      "CHANGELOG.md"
+    ],
+    "details": [
+      "Optional .pptx slide template upload & templated export",
+      "Removed AI Verified & Stage 1-3B clutter from Lesson Viewer",
+      "Prominent 4-section lesson tab strip & collapsible overview",
+      "Concise 1-line Create Course warnings with More details toggle",
+      "Edit-preserving & intent-accurate regeneration (max_tokens=8192)",
+      "Multi-chapter checkbox regeneration (chapter_indices)",
+      "Strict topic validity & source grounding guard (HTTP 422)",
+      "Plain-English UI copy across modals and headers",
+      "Fixed double-saving duplicate modules (in-place PUT)",
+      "Fixed browser Back with History API + beforeunload guard",
+      "Fixed append-module freeze with in-flight mutex",
+      "Handle-only drag-and-drop with midpoint drop-between sorting and selectable chapter text"
+    ]
   }
 ]

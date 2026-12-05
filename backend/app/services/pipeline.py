@@ -4,7 +4,7 @@ from typing import Optional
 from app.schemas.curriculum import (
     GenerationRequest, GenerationResult, CourseModuleSchema, PeerValidationReport
 )
-from app.services.retrieval import RetrievalService
+from app.services.retrieval import RetrievalService, UnidentifiableTopicError
 from app.services.synthesizer import SynthesizerService
 from app.services.validator import PedagogicalValidator
 from app.services.ai_test_logger import AITestDecisionLogger
@@ -32,7 +32,7 @@ class CourseGenerationPipeline:
     async def execute(self, request: GenerationRequest) -> GenerationResult:
         start_time = time.time()
 
-        # Stage 1: Ingestion & Retrieval
+        # Stage 1: Ingestion & Retrieval (propagates UnidentifiableTopicError cleanly as HTTP 422)
         combined_notes = request.additional_notes or ""
         if request.uploaded_text:
             combined_notes += f"\n[Uploaded Material Context]:\n{request.uploaded_text}"

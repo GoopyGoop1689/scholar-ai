@@ -1746,3 +1746,261 @@ textarea:focus {
 .dropdown-action-btn.danger-action:hover {
   background: var(--danger-soft);
 }
+
+/* =========================================================================
+   v2.0.0 POST-FEEDBACK UI OVERHAUL STYLES
+   ========================================================================= */
+
+/* Concise 1-Line Warning Banners with "More details" toggle */
+.concise-warning-bar {
+  border-radius: 8px;
+  margin-bottom: 0.8rem;
+  font-size: 0.84rem;
+  border: 1px solid var(--border);
+  overflow: hidden;
+}
+
+.concise-warning-bar.warning-amber {
+  background: var(--amber-soft);
+  border-color: #e6cba8;
+  color: #7c4314;
+}
+
+.concise-warning-bar.warning-sage {
+  background: #f0f5f2;
+  border-color: #bdd1c5;
+  color: var(--primary-hover);
+}
+
+.concise-warning-summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.58rem 0.85rem;
+  cursor: pointer;
+  user-select: none;
+}
+
+.concise-warning-summary::-webkit-details-marker {
+  display: none;
+}
+
+.concise-warning-text {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+
+.concise-more-link {
+  font-size: 0.78rem;
+  font-weight: 600;
+  text-decoration: underline;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.concise-warning-body {
+  padding: 0.65rem 0.85rem 0.85rem;
+  border-top: 1px solid rgba(44, 53, 45, 0.12);
+  background: rgba(255, 255, 255, 0.62);
+}
+
+/* Optional Slide Template Upload Row */
+.slide-template-row {
+  margin-top: 0.85rem;
+  padding-top: 0.75rem;
+  border-top: 1px dashed var(--border);
+}
+
+/* Prominent 4-Section Lesson Navigation Strip */
+.lesson-tabs-strip {
+  background: var(--surface);
+  border: 1.5px solid #c5d5cb;
+  border-radius: var(--radius);
+  padding: 0.85rem 1rem 0.95rem;
+  margin-bottom: 1.1rem;
+  box-shadow: var(--shadow);
+}
+
+.lesson-tabs-strip-label {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.6rem;
+}
+
+.lesson-tabs-strip-label > span:first-child {
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.55px;
+  color: var(--primary-hover);
+}
+
+.lesson-tabs-strip .tier-tabs {
+  margin-bottom: 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(145px, 1fr)) auto auto;
+  gap: 0.5rem;
+  align-items: stretch;
+}
+
+@media (max-width: 980px) {
+  .lesson-tabs-strip .tier-tabs {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+.tier-tab.core-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  background: var(--surface-alt);
+  border: 1.5px solid var(--border);
+  color: var(--text);
+  font-weight: 600;
+  padding: 0.68rem 0.85rem;
+  transition: all 0.15s ease;
+}
+
+.tier-tab.core-tab:hover {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  color: var(--primary-hover);
+}
+
+.tier-tab.core-tab.active {
+  background: var(--primary);
+  border-color: var(--primary-hover);
+  color: #fff;
+  box-shadow: 0 3px 10px rgba(85, 122, 102, 0.28);
+}
+
+.tab-step-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: rgba(85, 122, 102, 0.16);
+  color: var(--primary-hover);
+  font-size: 0.76rem;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.tier-tab.core-tab.active .tab-step-num {
+  background: rgba(255, 255, 255, 0.25);
+  color: #fff;
+}
+
+.tier-tab.secondary-tab {
+  background: #fff;
+  border: 1px dashed var(--border);
+  font-size: 0.8rem;
+  padding: 0.6rem 0.78rem;
+}
+
+.tier-tab.secondary-tab.active {
+  border-style: solid;
+}
+
+/* Collapsible Lesson Overview Box inside Theory Tab */
+.lesson-overview-collapse {
+  margin-top: 1.15rem;
+  padding: 0.8rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface-alt);
+}
+
+/* Multi-Chapter Checkbox Picker inside Regeneration Modal */
+.regen-scope-toggle {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.55rem;
+  margin-bottom: 0.65rem;
+}
+
+.regen-chapters-picker {
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.7rem 0.85rem;
+}
+
+.regen-chapters-checklist {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+  gap: 0.45rem;
+  max-height: 195px;
+  overflow-y: auto;
+  padding-right: 0.2rem;
+}
+
+.regen-chapter-check-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.45rem;
+  padding: 0.42rem 0.55rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: 0.78rem;
+  cursor: pointer;
+  user-select: none;
+}
+
+.regen-chapter-check-item:hover {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+}
+
+.regen-chapter-check-item input[type="checkbox"] {
+  width: 15px;
+  height: 15px;
+  margin-top: 0.1rem;
+  accent-color: var(--primary);
+  flex-shrink: 0;
+}
+
+/* Improved Chapter & Topic Drag-and-Drop (Handle-only drag + Drop-between indicator lines) */
+.chapter-draggable,
+.chapter-draggable summary,
+.chapter-draggable .slide-card,
+.chapter-draggable .prose-box,
+.chapter-draggable .code-block,
+.reorder-item {
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.chapter-drag-handle,
+.drag-handle {
+  cursor: grab;
+  user-select: none !important;
+  -webkit-user-select: none !important;
+}
+
+.chapter-drag-handle:active,
+.drag-handle:active {
+  cursor: grabbing;
+}
+
+.chapter-draggable.drop-above,
+.reorder-item.drop-above {
+  box-shadow: 0 -3px 0 0 var(--primary);
+  border-top-color: var(--primary);
+}
+
+.chapter-draggable.drop-below,
+.reorder-item.drop-below {
+  box-shadow: 0 3px 0 0 var(--primary);
+  border-bottom-color: var(--primary);
+}

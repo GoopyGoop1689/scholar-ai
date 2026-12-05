@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Lexend:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/styles.css?v=1.1.5" />
+  <link rel="stylesheet" href="/static/styles.css?v=2.0.0" />
 </head>
 <body>
   <!-- =========================================================================
@@ -19,7 +19,7 @@
         <div class="brand-badge">S.AI</div>
         <div>
           <h1 style="font-size:1.35rem; margin:0; color:var(--text);">Scholar.AI</h1>
-          <p class="muted small" style="margin:0;">Deterministic STEM Curriculum Studio</p>
+          <p class="muted small" style="margin:0;">AI Lesson &amp; Course Builder for Educators</p>
         </div>
       </div>
 
@@ -148,7 +148,7 @@
           <div class="profile-dropdown-info">
             <strong id="dropdown-user-name">Educator</strong>
             <span class="muted small" id="dropdown-user-email">educator@scholar.ai</span>
-            <span class="badge published" style="margin-top:0.25rem; display:inline-block; font-size:0.68rem;">Signed In (HS256 JWT)</span>
+            <span class="badge published" style="margin-top:0.25rem; display:inline-block; font-size:0.68rem;">Signed In</span>
           </div>
         </div>
 
@@ -179,9 +179,9 @@
             <div class="spinner large-spinner"></div>
           </div>
           <span class="badge accent" id="loading-target-badge">Saving to Module</span>
-          <h2 id="loading-title" style="margin:0.5rem 0 0.25rem;">Generating &amp; Validating Your Topic...</h2>
+          <h2 id="loading-title" style="margin:0.5rem 0 0.25rem;">Building Your Lesson...</h2>
           <p class="muted" id="loading-step" style="max-width:560px; margin:0 auto 1.15rem;">
-            Retrieving peer-reviewed literature, synthesizing 4-tier lesson &amp; multi-chapter slide sets, and cross-validating accuracy...
+            Checking reliable sources, drafting your slides, practical lab, challenge, and quiz, then saving to your courses...
           </p>
 
           <div class="countdown-box">
@@ -194,9 +194,9 @@
           </div>
 
           <div class="loading-stages-list">
-            <div class="loading-stage-pill active" id="loading-stage-1">1. Academic Literature Retrieval</div>
-            <div class="loading-stage-pill" id="loading-stage-2">2. 4-Tier Lesson &amp; Slides Synthesis</div>
-            <div class="loading-stage-pill" id="loading-stage-3">3. Cross-Model Peer Audit &amp; Auto-Save</div>
+            <div class="loading-stage-pill active" id="loading-stage-1">1. Checking Topic &amp; Sources</div>
+            <div class="loading-stage-pill" id="loading-stage-2">2. Building 4 Lesson Sections</div>
+            <div class="loading-stage-pill" id="loading-stage-3">3. Reviewing &amp; Saving</div>
           </div>
         </div>
 
@@ -243,52 +243,64 @@
               </div>
             </div>
 
-            <!-- Universal Semantic AI Contradiction & Depth Ceiling Banner -->
-            <div id="alignment-alert-box" class="challenge-callout hidden" style="margin-bottom:0.95rem; padding:0.85rem; font-size:0.82rem;">
-              <div style="margin-bottom:0.35rem;">
-                <span class="badge accent" id="alignment-discipline-badge">Discipline</span>
-                <div style="font-weight:700; color:#8c4f19; margin-top:0.2rem;" id="alignment-alert-title">
-                  ⚠️ Level Contradiction Detected
-                </div>
-              </div>
-              <p id="alignment-alert-msg" style="color:#693b12; margin-bottom:0.35rem;"></p>
-              <p class="small" style="color:#525c53; margin-bottom:0.5rem;">
-                <strong>Framework:</strong> <span id="alignment-framework-label"></span>
-              </p>
-              <details class="expandable-details" style="margin-bottom:0.65rem;">
-                <summary class="expandable-summary">
-                  <span>How In-Depth This Topic Can Get (Year 1 → Year 3 Depth Ceiling)</span>
-                  <span class="chevron-badge">▾ Show / Hide</span>
+            <!-- Concise Academic Level Warning Banner with Expandable "More details" -->
+            <div id="alignment-alert-box" class="concise-warning-bar warning-amber hidden">
+              <details class="concise-warning-details" id="alignment-alert-details">
+                <summary class="concise-warning-summary" title="Click 'More details' to see why this level mismatch was flagged and quick fixes">
+                  <span class="concise-warning-text">
+                    <strong id="alignment-alert-title">Warning: Academic level mismatch</strong>
+                    <span class="badge accent" id="alignment-discipline-badge" style="margin:0 0 0 0.45rem; font-size:0.68rem;">Subject</span>
+                  </span>
+                  <span class="concise-more-link">More details ▾</span>
                 </summary>
-                <ul class="rule-list" id="alignment-depth-map" style="margin-top:0.5rem; font-size:0.78rem;"></ul>
+                <div class="concise-warning-body">
+                  <p id="alignment-alert-msg" style="color:#693b12; margin-bottom:0.4rem;"></p>
+                  <p class="small" style="color:#525c53; margin-bottom:0.55rem;">
+                    <strong>Suggested Syllabus:</strong> <span id="alignment-framework-label"></span>
+                  </p>
+                  <details class="expandable-details" style="margin-bottom:0.65rem; padding:0.45rem 0.65rem; border-radius:6px; border:1px solid #e6cba8;">
+                    <summary class="expandable-summary" style="font-size:0.78rem;">
+                      <span>View Topic Depth by Year (Year 1 → Year 3)</span>
+                      <span class="chevron-badge">▾ Show</span>
+                    </summary>
+                    <ul class="rule-list" id="alignment-depth-map" style="margin-top:0.5rem; font-size:0.78rem;"></ul>
+                  </details>
+                  <div class="action-buttons" id="alignment-action-buttons">
+                    <button type="button" class="btn secondary small-btn" id="btn-align-canonical">
+                      Switch to Recommended Level
+                    </button>
+                    <button type="button" class="btn primary small-btn" id="btn-apply-spiral-reframe">
+                      Keep Level &amp; Adjust Outline
+                    </button>
+                  </div>
+                </div>
               </details>
-              <div class="action-buttons" id="alignment-action-buttons">
-                <button type="button" class="btn secondary small-btn" id="btn-align-canonical">
-                  Switch to Recommended Level
-                </button>
-                <button type="button" class="btn primary small-btn" id="btn-apply-spiral-reframe">
-                  Keep Level &amp; Reframe Outline
-                </button>
-              </div>
             </div>
 
-            <!-- Duplicate Course / Double-Generation Soft Warning Banner -->
-            <div id="duplicate-course-alert" class="challenge-callout hidden" style="margin-bottom:0.95rem; padding:0.85rem; font-size:0.82rem; background:#f4f7f5; border-color:#bfd2c6;">
-              <div style="font-weight:700; color:var(--primary-hover); margin-bottom:0.25rem;" id="duplicate-alert-title">
-                Duplicate Topic Detected in Your Courses
-              </div>
-              <p id="duplicate-alert-msg" style="color:var(--text); margin-bottom:0.55rem;"></p>
-              <div class="action-buttons" id="duplicate-action-buttons">
-                <button type="button" class="btn primary small-btn" id="btn-dup-open-existing">
-                  Open Existing Course
-                </button>
-                <button type="button" class="btn outline small-btn" id="btn-dup-add-to-course">
-                  + Add as New Topic to Existing Course
-                </button>
-                <button type="button" class="btn secondary small-btn" id="btn-dup-create-anyway">
-                  Create Separate Version Anyway
-                </button>
-              </div>
+            <!-- Concise Duplicate Course Warning Banner with Expandable "More details" -->
+            <div id="duplicate-course-alert" class="concise-warning-bar warning-sage hidden">
+              <details class="concise-warning-details" id="duplicate-alert-details">
+                <summary class="concise-warning-summary" title="Click 'More details' to open your existing course or create a separate version">
+                  <span class="concise-warning-text">
+                    <strong id="duplicate-alert-title">Warning: Duplicate course detected</strong>
+                  </span>
+                  <span class="concise-more-link">More details ▾</span>
+                </summary>
+                <div class="concise-warning-body">
+                  <p id="duplicate-alert-msg" style="color:var(--text); margin-bottom:0.55rem;"></p>
+                  <div class="action-buttons" id="duplicate-action-buttons">
+                    <button type="button" class="btn primary small-btn" id="btn-dup-open-existing">
+                      Open Existing Course
+                    </button>
+                    <button type="button" class="btn outline small-btn" id="btn-dup-add-to-course">
+                      + Add Topic to Existing Course
+                    </button>
+                    <button type="button" class="btn secondary small-btn" id="btn-dup-create-anyway">
+                      Create Separate Version Anyway
+                    </button>
+                  </div>
+                </div>
+              </details>
             </div>
 
             <!-- Course Outline + Direct PDF Upload -->
@@ -348,6 +360,26 @@
                   <span>8 (Detailed)</span>
                   <span>10 (In-Depth)</span>
                 </div>
+
+                <!-- Optional Custom PowerPoint Slide Template Upload -->
+                <div class="slide-template-row" id="slide-template-upload-group">
+                  <div class="flex-between" style="gap:0.6rem; flex-wrap:wrap;">
+                    <div>
+                      <span style="font-size:0.82rem; font-weight:600; color:var(--text);">Slide Template <span class="muted small">(Optional)</span></span>
+                      <p class="muted small" style="margin:0.1rem 0 0;">Upload your own PowerPoint (<code>.pptx</code>) template to style exported slides with your theme and layouts.</p>
+                    </div>
+                    <div style="display:inline-flex; align-items:center; gap:0.45rem;">
+                      <label for="slide-template-input" class="chip-btn" style="cursor:pointer; margin-bottom:0; font-size:0.78rem; padding:0.32rem 0.72rem;">
+                        Upload Slides Template (.pptx)
+                      </label>
+                      <button type="button" class="btn secondary small-btn hidden" id="btn-clear-slide-template" style="padding:0.28rem 0.55rem; font-size:0.74rem;">
+                        Remove
+                      </button>
+                      <input type="file" id="slide-template-input" accept=".pptx" class="hidden" />
+                    </div>
+                  </div>
+                  <div id="slide-template-status" class="muted small hidden" style="margin-top:0.4rem; color:var(--emerald); font-weight:600;"></div>
+                </div>
               </div>
             </div>
 
@@ -384,7 +416,7 @@
         <!-- Populated Module Workspace -->
         <div id="module-workspace" class="hidden">
 
-          <!-- Uniform Module Header, Uniform Action Toolbar & Collapsible AI Telemetry -->
+          <!-- Clean Module Header & Action Toolbar (No AI Pipeline Jargon) -->
           <div class="telemetry-card card">
             <div class="module-header-block">
               <div style="display:flex; align-items:center; gap:0.5rem; flex-wrap:wrap; margin-bottom:0.25rem;">
@@ -394,14 +426,14 @@
               <h2 id="mod-title-display">Lesson Title</h2>
             </div>
 
-            <!-- Safe Cached Fallback Indicator (Shown only when all live AI APIs exhausted backoff retries) -->
+            <!-- Safe Cached Fallback Indicator (Shown only when live AI was unavailable) -->
             <div id="fallback-cache-banner" class="challenge-callout hidden" style="margin-bottom:0.85rem; padding:0.7rem 0.9rem; font-size:0.82rem;">
-              <strong style="color:#8c4f19;">Safe Cached Fallback Mode Active</strong>
+              <strong style="color:#8c4f19;">Loaded from Saved Backup</strong>
               <p id="fallback-cache-reason" style="margin-top:0.2rem; color:#693b12;"></p>
             </div>
 
-            <!-- Uniform Action & Download Toolbar (Never jumps or wraps unevenly) -->
-            <div class="uniform-action-toolbar">
+            <!-- Uniform Action & Download Toolbar -->
+            <div class="uniform-action-toolbar" style="margin-bottom:0;">
               <div class="toolbar-group">
                 <button type="button" class="btn secondary small-btn" id="btn-back-to-create">
                   ← Create New Course
@@ -418,87 +450,61 @@
               </div>
               <div class="toolbar-group">
                 <button type="button" class="btn outline small-btn" id="btn-export-pptx">
-                  Download All Slides (.pptx)
+                  Download Slides (.pptx)
                 </button>
                 <button type="button" class="btn outline small-btn" id="btn-export-pdf">
                   Download Lesson (.pdf)
                 </button>
-              </div>
-            </div>
-
-            <!-- Collapsible AI Verification & Advanced Course Actions with Explicit Dropdown Chevron -->
-            <details class="pipeline-details expandable-details">
-              <summary class="expandable-summary">
-                <span>
-                  <span class="pass-text">✓ AI Verified Module</span>
-                  <span class="muted small"> — Click to view AI validation details, add to an existing course, or download JSON</span>
-                </span>
-                <span class="chevron-badge">▾ Show / Hide Details</span>
-              </summary>
-
-              <div style="margin-top:0.85rem;">
-                <div class="flex-between" style="margin-bottom:0.75rem; padding-bottom:0.65rem; border-bottom:1px solid var(--border);">
-                  <div style="display:inline-flex; gap:0.4rem; align-items:center;">
-                    <label for="append-course-select" class="small muted" style="font-weight:600;">Add to Existing Course:</label>
-                    <select id="append-course-select" style="width:auto; min-width:180px; padding:0.3rem 0.5rem; font-size:0.8rem;">
-                      <option value="">Select Course...</option>
-                    </select>
-                    <button type="button" class="btn secondary small-btn" id="btn-append-module">
-                      + Append Module
+                <div class="chapter-menu-wrap" onclick="event.stopPropagation();">
+                  <button type="button" class="btn secondary small-btn" id="btn-lesson-more-menu" onclick="toggleChapterActionMenu(this)">
+                    More ▾
+                  </button>
+                  <div class="chapter-menu-dropdown hidden" style="min-width:255px; padding:0.6rem;">
+                    <span class="chapter-menu-group-label" style="padding:0 0.25rem 0.3rem;">Add to Existing Course</span>
+                    <div style="display:flex; flex-direction:column; gap:0.4rem; padding:0 0.25rem 0.45rem;">
+                      <select id="append-course-select" style="width:100%; padding:0.35rem 0.5rem; font-size:0.8rem;">
+                        <option value="">Select Course...</option>
+                      </select>
+                      <button type="button" class="btn primary small-btn full-width" id="btn-append-module">
+                        + Add to Selected Course
+                      </button>
+                    </div>
+                    <div class="chapter-menu-divider"></div>
+                    <button type="button" class="chapter-menu-item" id="btn-export-json">
+                      Download Lesson Data (.json)
                     </button>
                   </div>
-                  <button type="button" class="btn secondary small-btn" id="btn-export-json">
-                    Download Raw JSON
-                  </button>
                 </div>
-
-                <div class="audit-grid">
-                  <div class="audit-pill">
-                    <span class="audit-label">Stage 1 Academic Literature AI</span>
-                    <strong id="telemetry-stage1-source">OpenAlex + CrossRef + NotebookLM AI</strong>
-                    <span class="pass-text small" id="telemetry-stage1-count">Peer-Reviewed Study Papers Grounded</span>
-                  </div>
-                  <div class="audit-pill">
-                    <span class="audit-label">Stage 2 Synthesizer AI</span>
-                    <strong id="telemetry-synth-model">openai/gpt-oss-120b</strong>
-                    <span class="muted small" id="telemetry-synth-provider">Groq Cloud Free Tier</span>
-                  </div>
-                  <div class="audit-pill">
-                    <span class="audit-label">Stage 3A Schema &amp; Rules</span>
-                    <strong class="pass-text" id="telemetry-stage3a">100% Pydantic Pass</strong>
-                    <span class="muted small" id="telemetry-latency">Latency: 15.4s (0 retries)</span>
-                  </div>
-                  <div class="audit-pill highlight-audit">
-                    <span class="audit-label">Stage 3B Cross-Company Peer Auditor</span>
-                    <strong id="telemetry-auditor-model">gemini-3.1-flash-lite-preview</strong>
-                    <span class="pass-text small" id="telemetry-auditor-scores">Prerequisites: PASS • Quiz: PASS • Bloom's: PASS</span>
-                  </div>
-                </div>
-                <div class="auditor-notes-box" id="telemetry-auditor-notes"></div>
               </div>
-            </details>
+            </div>
           </div>
 
-          <!-- Simplified Lesson Navigation Tabs -->
-          <div class="tier-tabs" role="tablist">
-            <button type="button" class="tier-tab active" data-tier="tier-1" id="tab-btn-tier-1">
-              1. Theory &amp; Slides
-            </button>
-            <button type="button" class="tier-tab" data-tier="tier-2">
-              2. Practical Lab
-            </button>
-            <button type="button" class="tier-tab" data-tier="tier-3">
-              3. Problem Challenge
-            </button>
-            <button type="button" class="tier-tab" data-tier="tier-4">
-              4. Quiz
-            </button>
-            <button type="button" class="tier-tab" data-tier="tier-citations">
-              5. Citations (<span id="citation-count-badge">0</span>)
-            </button>
-            <button type="button" class="tier-tab" data-tier="tier-assets">
-              6. Lesson Downloads (<span id="assets-count-badge">3</span>)
-            </button>
+          <!-- Prominent 4-Section Lesson Navigation Bar -->
+          <div class="lesson-tabs-strip">
+            <div class="lesson-tabs-strip-label">
+              <span>Lesson Sections</span>
+              <span class="muted small">Switch between all 4 generated lesson parts, citations, and downloads:</span>
+            </div>
+            <div class="tier-tabs" role="tablist">
+              <button type="button" class="tier-tab core-tab active" data-tier="tier-1" id="tab-btn-tier-1">
+                <span class="tab-step-num">1</span> Theory &amp; Slides
+              </button>
+              <button type="button" class="tier-tab core-tab" data-tier="tier-2" id="tab-btn-tier-2">
+                <span class="tab-step-num">2</span> Practical Lab
+              </button>
+              <button type="button" class="tier-tab core-tab" data-tier="tier-3" id="tab-btn-tier-3">
+                <span class="tab-step-num">3</span> Problem Challenge
+              </button>
+              <button type="button" class="tier-tab core-tab" data-tier="tier-4" id="tab-btn-tier-4">
+                <span class="tab-step-num">4</span> Quiz
+              </button>
+              <button type="button" class="tier-tab secondary-tab" data-tier="tier-citations">
+                Citations (<span id="citation-count-badge">0</span>)
+              </button>
+              <button type="button" class="tier-tab secondary-tab" data-tier="tier-assets">
+                Downloads (<span id="assets-count-badge">3</span>)
+              </button>
+            </div>
           </div>
 
           <!-- THEORY & SLIDES SECTION -->
@@ -524,47 +530,59 @@
               </div>
             </div>
 
-            <!-- Presentation Slide Sets (Prominent at top of Lesson Viewer) -->
+            <!-- Presentation Slide Sets (Clean primary focus at top of Theory & Slides) -->
             <div class="section-block" id="chapter-slides-section">
               <div class="uniform-card-header" style="margin-bottom:0.85rem;">
                 <div>
                   <h4 style="margin-bottom:0.15rem;" id="chapter-sets-heading">Presentation Slide Sets</h4>
-                  <p class="muted small" id="chapter-sets-subtitle">12 Chapter Sets • 60 Presentation Slides Total — Click any chapter below to expand its slides or download PowerPoint (.pptx) / PDF (.pdf).</p>
+                  <p class="muted small" id="chapter-sets-subtitle">Click any chapter to view slides, drag the ⋮⋮ handle to reorder, or download slides.</p>
                 </div>
                 <div class="uniform-right-actions">
                   <label for="chapter-count-select" class="small muted" style="font-weight:600;">Chapters:</label>
                   <select id="chapter-count-select" style="width:auto; padding:0.35rem 0.6rem; font-size:0.82rem;">
-                    <option value="12" selected>12 Chapters (12 Sets / 60 Slides)</option>
-                    <option value="10">10 Chapters (10 Sets / 50 Slides)</option>
-                    <option value="8">8 Chapters (8 Sets / 40 Slides)</option>
-                    <option value="5">5 Chapters (5 Sets / 25 Slides)</option>
+                    <option value="12" selected>12 Chapters</option>
+                    <option value="10">10 Chapters</option>
+                    <option value="8">8 Chapters</option>
+                    <option value="5">5 Chapters</option>
                   </select>
                   <button type="button" class="btn secondary small-btn" id="btn-toggle-all-slides">
                     Expand All
                   </button>
                   <button type="button" class="btn primary small-btn" onclick="exportCurrentModulePptx()">
-                    Download All Chapters (.pptx)
+                    Download Slides (.pptx)
                   </button>
                 </div>
               </div>
               <div id="theory-slides"></div>
             </div>
 
-            <div class="two-col-meta">
-              <div>
-                <h4>Foundational Concepts</h4>
-                <div class="concept-chips" id="theory-concepts"></div>
-              </div>
-              <div>
-                <h4>Core Syntax &amp; Formal Rules</h4>
-                <ul class="rule-list" id="theory-rules"></ul>
-              </div>
-            </div>
+            <!-- Collapsible Lesson Summary & Detailed Notes (reduces initial visual overload) -->
+            <details class="expandable-details lesson-overview-collapse">
+              <summary class="expandable-summary">
+                <span>
+                  <strong>Lesson Overview: Key Concepts, Rules &amp; Reading Notes</strong>
+                  <span class="muted small"> — Click to expand full concept list and reading notes</span>
+                </span>
+                <span class="chevron-badge">▾ Show Notes</span>
+              </summary>
+              <div style="margin-top:0.95rem;">
+                <div class="two-col-meta">
+                  <div>
+                    <h4>Key Concepts</h4>
+                    <div class="concept-chips" id="theory-concepts"></div>
+                  </div>
+                  <div>
+                    <h4>Key Rules &amp; Principles</h4>
+                    <ul class="rule-list" id="theory-rules"></ul>
+                  </div>
+                </div>
 
-            <div class="section-block">
-              <h4>Detailed Academic Explanation</h4>
-              <div class="prose-box" id="theory-explanation"></div>
-            </div>
+                <div class="section-block" style="margin-bottom:0;">
+                  <h4>Detailed Lesson Notes</h4>
+                  <div class="prose-box" id="theory-explanation"></div>
+                </div>
+              </div>
+            </details>
           </article>
 
             <!-- PRACTICAL APPLICATION -->
@@ -585,17 +603,17 @@
               </div>
 
               <div class="section-block">
-                <h4>Prerequisites Covered</h4>
+                <h4>Concepts Used in This Lab</h4>
                 <div class="concept-chips" id="practical-prereqs"></div>
               </div>
 
               <div class="section-block">
-                <h4>Step-by-Step Implementation Lab</h4>
+                <h4>Step-by-Step Practical Guide</h4>
                 <div class="steps-container" id="practical-steps"></div>
               </div>
 
               <div class="section-block">
-                <h4>Complete Reference Solution Code</h4>
+                <h4>Reference Solution</h4>
                 <pre class="code-block"><code id="practical-solution"></code></pre>
               </div>
 
@@ -621,7 +639,7 @@
               <div class="tier-header uniform-card-header">
                 <div>
                   <h3 id="scenario-title">Scenario Title</h3>
-                  <p class="muted small">Full Module Capstone Challenge (Summative)</p>
+                  <p class="muted small">Main Lesson Problem Challenge</p>
                 </div>
                 <div class="uniform-right-actions">
                   <button type="button" class="btn secondary small-btn" onclick="openRegenSectionModal('problem_solving_scenario')">
@@ -634,22 +652,22 @@
               </div>
 
               <div class="section-block">
-                <h4>Real-World Context</h4>
+                <h4>Scenario Background</h4>
                 <div class="prose-box" id="scenario-context"></div>
               </div>
 
               <div class="section-block challenge-callout">
-                <h4>Unguided Critical-Thinking Challenge</h4>
+                <h4>Student Problem Challenge</h4>
                 <p id="scenario-challenge"></p>
               </div>
 
               <div class="two-col-meta">
                 <div>
-                  <h4>Scaffolded Hints</h4>
+                  <h4>Helpful Hints</h4>
                   <ul class="rule-list" id="scenario-hints"></ul>
                 </div>
                 <div>
-                  <h4>Evaluation Criteria Rubric</h4>
+                  <h4>Grading Checklist</h4>
                   <ul class="rule-list" id="scenario-criteria"></ul>
                 </div>
               </div>
@@ -953,14 +971,14 @@
   </main>
 
   <!-- =======================================================================
-       MODAL DIALOG: MANUAL EDUCATOR OVERRIDE EDITOR (Proposal Page 15)
+       MODAL DIALOG: EDIT LESSON OVERVIEW (PLAIN-ENGLISH)
        ======================================================================= -->
   <dialog id="override-modal" class="override-dialog">
     <form method="dialog" id="override-form">
       <div class="dialog-header">
         <div>
-          <h3>Manual Educator Override &amp; Live Pedagogical Validator</h3>
-          <p class="muted small">Edit any section below. Stage 3A Pedagogical Validator automatically verifies that Practical prerequisites remain grounded in Theory foundational concepts before saving.</p>
+          <h3>Edit Lesson Overview</h3>
+          <p class="muted small">Edit your lesson title, key concepts, reading notes, solution code, or challenge below. Changes are checked automatically before saving.</p>
         </div>
         <button type="button" class="btn-close" id="btn-close-override" aria-label="Close modal">&times;</button>
       </div>
@@ -969,23 +987,23 @@
 
       <div class="dialog-body">
         <div class="form-group">
-          <label for="edit-module-title">Module Title</label>
+          <label for="edit-module-title">Lesson Title</label>
           <input type="text" id="edit-module-title" required />
         </div>
 
         <div class="two-col-meta">
           <div class="form-group">
-            <label for="edit-theory-concepts">Foundational Concepts (One per line)</label>
+            <label for="edit-theory-concepts">Key Concepts (One per line)</label>
             <textarea id="edit-theory-concepts" rows="4" required></textarea>
           </div>
           <div class="form-group">
-            <label for="edit-practical-prereqs">Practical Prerequisites Covered (Must match Foundational Concepts)</label>
+            <label for="edit-practical-prereqs">Concepts Used in Lab (Match Key Concepts)</label>
             <textarea id="edit-practical-prereqs" rows="4" required></textarea>
           </div>
         </div>
 
         <div class="form-group">
-          <label for="edit-theory-explanation">Detailed Theory Explanation</label>
+          <label for="edit-theory-explanation">Lesson Reading Notes</label>
           <textarea id="edit-theory-explanation" rows="6" required></textarea>
         </div>
 
@@ -995,7 +1013,7 @@
         </div>
 
         <div class="form-group">
-          <label for="edit-scenario-challenge">Unguided Problem-Solving Challenge</label>
+          <label for="edit-scenario-challenge">Student Problem Challenge</label>
           <textarea id="edit-scenario-challenge" rows="3" required></textarea>
         </div>
       </div>
@@ -1003,7 +1021,7 @@
       <div class="dialog-footer">
         <button type="button" class="btn secondary" id="btn-cancel-override">Cancel</button>
         <button type="submit" class="btn primary" id="btn-apply-override">
-          Verify Pedagogical Consistency &amp; Apply Override
+          Save Changes
         </button>
       </div>
     </form>
@@ -1016,7 +1034,7 @@
     <div class="dialog-header">
       <div>
         <h3>Account Security</h3>
-        <p class="muted small">Manage your active educator session and update your password securely (PBKDF2-HMAC-SHA256 &amp; HS256 JWT).</p>
+        <p class="muted small">Manage your educator account and update your password.</p>
       </div>
       <button type="button" class="btn-close" id="btn-close-user-modal" aria-label="Close modal">&times;</button>
     </div>
@@ -1027,7 +1045,7 @@
 
       <div class="dialog-body">
         <div class="jwt-status-pill" id="jwt-session-banner">
-          <span id="jwt-session-text">JWT Session Active (HS256)</span>
+          <span id="jwt-session-text">Signed In</span>
           <button type="button" class="btn secondary small-btn" id="btn-jwt-signout">Sign Out</button>
         </div>
 
@@ -1172,15 +1190,15 @@
   </dialog>
 
   <!-- =======================================================================
-       MODAL DIALOG: SINGLE-SECTION AI REGENERATION (PROPOSAL PAGES 15 & 22)
+       MODAL DIALOG: EDIT-PRESERVING SECTION & MULTI-CHAPTER AI REGENERATION
        ======================================================================= -->
-  <dialog id="regen-section-modal" class="override-dialog" style="max-width:620px;">
+  <dialog id="regen-section-modal" class="override-dialog" style="max-width:650px;">
     <form method="dialog" id="regen-section-form">
       <div class="dialog-header">
         <div>
-          <h3 id="regen-section-heading">Regenerate Section with AI</h3>
+          <h3 id="regen-section-heading">Improve Section with AI</h3>
           <p class="muted small" id="regen-section-desc">
-            Only this section will be regenerated; the other sections of your lesson remain untouched and prerequisite alignment is verified automatically.
+            Choose to refine the whole section or tick specific chapters below. Your manual edits are preserved and only your requested changes are applied.
           </p>
         </div>
         <button type="button" class="btn-close" id="btn-close-regen" aria-label="Close modal">&times;</button>
@@ -1190,32 +1208,54 @@
       <div id="regen-loading" class="loading-banner hidden" style="margin:0.85rem 1.35rem 0;">
         <div class="spinner"></div>
         <div>
-          <strong>Regenerating Selected Section...</strong>
-          <p class="muted small">Applying your feedback while keeping all other sections and prerequisites intact.</p>
+          <strong>Updating Selected Content...</strong>
+          <p class="muted small">Preserving your manual edits while applying your instructions.</p>
         </div>
       </div>
 
       <div class="dialog-body">
         <div class="form-group">
-          <label for="regen-chapter-select">Target Scope (Entire Section or Specific Chapter)</label>
-          <select id="regen-chapter-select">
+          <label>What Would You Like to Regenerate?</label>
+          <div class="regen-scope-toggle">
+            <label class="checkbox-label" for="regen-scope-entire">
+              <input type="radio" name="regen_scope" id="regen-scope-entire" value="entire" checked />
+              <span>Entire Section</span>
+            </label>
+            <label class="checkbox-label" for="regen-scope-chapters">
+              <input type="radio" name="regen_scope" id="regen-scope-chapters" value="chapters" />
+              <span>Select Specific Chapters (e.g., Ch 1, 3, 7)</span>
+            </label>
+          </div>
+          <!-- Hidden compatibility select -->
+          <select id="regen-chapter-select" class="hidden">
             <option value="">Entire Section (All Chapters)</option>
           </select>
-        </div>
 
-        <div class="form-group">
-          <label>Quick Feedback Presets</label>
-          <div class="preset-buttons" id="regen-quick-chips">
-            <button type="button" class="chip-btn secondary-chip" data-feedback="Simplify the explanation and examples for Year 1 beginners with clearer step-by-step scaffolding.">Simplify for Beginners</button>
-            <button type="button" class="chip-btn secondary-chip" data-feedback="Replace the current example with a fresh, practical real-world industry scenario.">New Real-World Example</button>
-            <button type="button" class="chip-btn secondary-chip" data-feedback="Add deeper technical rigor, clearer edge cases, and more detailed verification steps.">More Technical Depth</button>
-            <button type="button" class="chip-btn secondary-chip" data-feedback="Make the questions more challenging with code-tracing and misconception distractors.">Harder Questions</button>
+          <div id="regen-chapters-picker" class="regen-chapters-picker hidden">
+            <div class="flex-between" style="margin-bottom:0.45rem;">
+              <span class="small muted" id="regen-chapters-count-label">Tick one or more chapters to update:</span>
+              <div style="display:inline-flex; gap:0.35rem;">
+                <button type="button" class="chip-btn secondary-chip" id="btn-regen-select-all" style="font-size:0.72rem; padding:0.2rem 0.55rem;">Select All</button>
+                <button type="button" class="chip-btn secondary-chip" id="btn-regen-clear-all" style="font-size:0.72rem; padding:0.2rem 0.55rem;">Clear</button>
+              </div>
+            </div>
+            <div class="regen-chapters-checklist" id="regen-chapters-checklist"></div>
           </div>
         </div>
 
         <div class="form-group">
-          <label for="regen-feedback-input">Educator Feedback / Regeneration Instructions</label>
-          <textarea id="regen-feedback-input" rows="3" placeholder="Tell the AI what to improve or change in this section (optional — leave blank for a fresh alternative)..."></textarea>
+          <label>Quick Suggestions</label>
+          <div class="preset-buttons" id="regen-quick-chips">
+            <button type="button" class="chip-btn secondary-chip" data-feedback="Make it simpler and easier to follow while keeping my existing points and manual edits.">Make It Simpler</button>
+            <button type="button" class="chip-btn secondary-chip" data-feedback="Make it more in depth with richer explanations, worked examples, and key details without shortening existing content.">Make It More In-Depth</button>
+            <button type="button" class="chip-btn secondary-chip" data-feedback="Add a clearer real-world example while keeping my existing concepts and edits.">Add Real-World Example</button>
+            <button type="button" class="chip-btn secondary-chip" data-feedback="Make the questions more challenging while keeping the same chapter topics.">Make Questions Harder</button>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="regen-feedback-input">Instructions for AI</label>
+          <textarea id="regen-feedback-input" rows="3" placeholder="Tell the AI exactly what to change (e.g., 'make it simpler' or 'make it more in depth'). Your manual edits will be kept intact."></textarea>
         </div>
 
         <div class="form-group">
@@ -1232,7 +1272,7 @@
       <div class="dialog-footer">
         <button type="button" class="btn secondary" id="btn-cancel-regen">Cancel</button>
         <button type="submit" class="btn primary" id="btn-submit-regen">
-          Regenerate This Section Only
+          Apply AI Update
         </button>
       </div>
     </form>
@@ -1354,8 +1394,9 @@
     <input type="hidden" name="target_chapters" id="dl-target-chapters" value="12" />
     <input type="hidden" name="chapter_index" id="dl-chapter-index" value="" />
     <input type="hidden" name="slides_per_chapter" id="dl-slides-per-chapter" value="5" />
+    <input type="hidden" name="template_id" id="dl-template-id" value="" />
   </form>
 
-  <script src="/static/app.js?v=1.1.5"></script>
+  <script src="/static/app.js?v=2.0.0"></script>
 </body>
 </html>

@@ -21,6 +21,9 @@ env/
 .pytest_cache/
 .mypy_cache/
 
+# Uploaded slide templates (runtime user files)
+backend/uploaded_templates/
+
 # OS & Editor files
 .DS_Store
 Thumbs.db
