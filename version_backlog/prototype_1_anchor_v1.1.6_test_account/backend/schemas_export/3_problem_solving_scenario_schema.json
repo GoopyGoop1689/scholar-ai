@@ -1,0 +1,43 @@
+{
+  "properties": {
+    "scenario_title": {
+      "description": "Realistic challenge title",
+      "title": "Scenario Title",
+      "type": "string"
+    },
+    "background_context": {
+      "description": "Real-world engineering context or industry issue",
+      "title": "Background Context",
+      "type": "string"
+    },
+    "unguided_challenge": {
+      "description": "The unguided objective that tests independent critical thinking",
+      "title": "Unguided Challenge",
+      "type": "string"
+    },
+    "hints": {
+      "description": "Scaffolded hints if learner gets stuck",
+      "items": {
+        "type": "string"
+      },
+      "title": "Hints",
+      "type": "array"
+    },
+    "evaluation_criteria": {
+      "description": "Criteria for success",
+      "items": {
+        "type": "string"
+      },
+      "title": "Evaluation Criteria",
+      "type": "array"
+    }
+  },
+  "required": [
+    "scenario_title",
+    "background_context",
+    "unguided_challenge",
+    "evaluation_criteria"
+  ],
+  "title": "ProblemSolvingScenario",
+  "type": "object"
+}

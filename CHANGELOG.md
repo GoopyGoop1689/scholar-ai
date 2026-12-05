@@ -4,6 +4,7 @@ This document tracks **every code or structural change** across the **Scholar.AI
 
 - **Machine-Readable Version History**: [`version_backlog/version_log.json`](file:///C:/Users/goowe/.gemini/antigravity/scratch/scholar-ai/version_backlog/version_log.json)
 - **Automated Snapshot Tool**: [`version_manager.py`](file:///C:/Users/goowe/.gemini/antigravity/scratch/scholar-ai/version_manager.py)
+- **First Prototype Anchor Point (`prototype-1-v1.1.6` / Commit `78102a7`)**: Complete full-project baseline archived at [`version_backlog/prototype_1_anchor_v1.1.6_test_account/`](file:///C:/Users/goowe/.gemini/antigravity/scratch/scholar-ai/version_backlog/prototype_1_anchor_v1.1.6_test_account) ([`SNAPSHOT_MANIFEST.md`](file:///C:/Users/goowe/.gemini/antigravity/scratch/scholar-ai/version_backlog/prototype_1_anchor_v1.1.6_test_account/SNAPSHOT_MANIFEST.md)) — captures the exact live version at test account creation (`tester@scholar.ai`) for Phase 5B user feedback comparison (`git diff prototype-1-v1.1.6..HEAD`).
 
 ---
 

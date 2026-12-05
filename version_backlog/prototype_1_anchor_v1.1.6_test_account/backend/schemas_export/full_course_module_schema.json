@@ -1,0 +1,363 @@
+{
+  "$defs": {
+    "AssessmentQuestion": {
+      "properties": {
+        "question_id": {
+          "description": "Question index (1-3)",
+          "title": "Question Id",
+          "type": "integer"
+        },
+        "question_type": {
+          "default": "multiple_choice",
+          "description": "'multiple_choice' or 'fill_in_the_blank'",
+          "title": "Question Type",
+          "type": "string"
+        },
+        "prompt": {
+          "description": "Question text or code prompt",
+          "title": "Prompt",
+          "type": "string"
+        },
+        "options": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/QuizOption"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Choices for multiple-choice questions",
+          "title": "Options"
+        },
+        "correct_answer": {
+          "description": "Key of the correct option or expected blank word",
+          "title": "Correct Answer",
+          "type": "string"
+        },
+        "explanation": {
+          "description": "Pedagogical rationale explaining why the answer is correct",
+          "title": "Explanation",
+          "type": "string"
+        }
+      },
+      "required": [
+        "question_id",
+        "prompt",
+        "correct_answer",
+        "explanation"
+      ],
+      "title": "AssessmentQuestion",
+      "type": "object"
+    },
+    "Citation": {
+      "properties": {
+        "title": {
+          "description": "Title of the cited reference or paper",
+          "title": "Title",
+          "type": "string"
+        },
+        "url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Direct URL if available",
+          "title": "Url"
+        },
+        "snippet": {
+          "description": "Key excerpt or contextual fact from source",
+          "title": "Snippet",
+          "type": "string"
+        }
+      },
+      "required": [
+        "title",
+        "snippet"
+      ],
+      "title": "Citation",
+      "type": "object"
+    },
+    "MiniAssessment": {
+      "properties": {
+        "assessment_title": {
+          "description": "Title of the 3-question evaluation",
+          "title": "Assessment Title",
+          "type": "string"
+        },
+        "questions": {
+          "description": "Target 3-question quiz",
+          "items": {
+            "$ref": "#/$defs/AssessmentQuestion"
+          },
+          "maxItems": 5,
+          "minItems": 3,
+          "title": "Questions",
+          "type": "array"
+        }
+      },
+      "required": [
+        "assessment_title",
+        "questions"
+      ],
+      "title": "MiniAssessment",
+      "type": "object"
+    },
+    "PracticalApplication": {
+      "properties": {
+        "project_title": {
+          "description": "Hands-on mini-project or lab title",
+          "title": "Project Title",
+          "type": "string"
+        },
+        "prerequisites_covered": {
+          "description": "List of concepts from Theory that this project utilizes",
+          "items": {
+            "type": "string"
+          },
+          "title": "Prerequisites Covered",
+          "type": "array"
+        },
+        "steps": {
+          "description": "Step-by-step implementation instructions",
+          "items": {
+            "$ref": "#/$defs/PracticalStep"
+          },
+          "minItems": 1,
+          "title": "Steps",
+          "type": "array"
+        },
+        "complete_solution_code": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Reference code implementation",
+          "title": "Complete Solution Code"
+        }
+      },
+      "required": [
+        "project_title",
+        "prerequisites_covered",
+        "steps"
+      ],
+      "title": "PracticalApplication",
+      "type": "object"
+    },
+    "PracticalStep": {
+      "properties": {
+        "step_number": {
+          "description": "Sequential step index",
+          "title": "Step Number",
+          "type": "integer"
+        },
+        "instruction": {
+          "description": "Actionable technical instruction",
+          "title": "Instruction",
+          "type": "string"
+        },
+        "code_or_command": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Code snippet or shell command to execute",
+          "title": "Code Or Command"
+        },
+        "expected_outcome": {
+          "description": "Expected observable output or verification check",
+          "title": "Expected Outcome",
+          "type": "string"
+        }
+      },
+      "required": [
+        "step_number",
+        "instruction",
+        "expected_outcome"
+      ],
+      "title": "PracticalStep",
+      "type": "object"
+    },
+    "ProblemSolvingScenario": {
+      "properties": {
+        "scenario_title": {
+          "description": "Realistic challenge title",
+          "title": "Scenario Title",
+          "type": "string"
+        },
+        "background_context": {
+          "description": "Real-world engineering context or industry issue",
+          "title": "Background Context",
+          "type": "string"
+        },
+        "unguided_challenge": {
+          "description": "The unguided objective that tests independent critical thinking",
+          "title": "Unguided Challenge",
+          "type": "string"
+        },
+        "hints": {
+          "description": "Scaffolded hints if learner gets stuck",
+          "items": {
+            "type": "string"
+          },
+          "title": "Hints",
+          "type": "array"
+        },
+        "evaluation_criteria": {
+          "description": "Criteria for success",
+          "items": {
+            "type": "string"
+          },
+          "title": "Evaluation Criteria",
+          "type": "array"
+        }
+      },
+      "required": [
+        "scenario_title",
+        "background_context",
+        "unguided_challenge",
+        "evaluation_criteria"
+      ],
+      "title": "ProblemSolvingScenario",
+      "type": "object"
+    },
+    "QuizOption": {
+      "properties": {
+        "key": {
+          "description": "Option identifier e.g., 'A', 'B', 'C', 'D'",
+          "title": "Key",
+          "type": "string"
+        },
+        "text": {
+          "description": "Option content",
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "key",
+        "text"
+      ],
+      "title": "QuizOption",
+      "type": "object"
+    },
+    "TheorySection": {
+      "properties": {
+        "title": {
+          "description": "Clear title for the theoretical concept",
+          "title": "Title",
+          "type": "string"
+        },
+        "foundational_concepts": {
+          "description": "List of primary concepts and principles introduced",
+          "items": {
+            "type": "string"
+          },
+          "title": "Foundational Concepts",
+          "type": "array"
+        },
+        "core_syntax_or_rules": {
+          "description": "Core mathematical formulas, rules, or syntax definitions",
+          "items": {
+            "type": "string"
+          },
+          "title": "Core Syntax Or Rules",
+          "type": "array"
+        },
+        "detailed_explanation": {
+          "description": "In-depth conceptual explanation in markdown",
+          "title": "Detailed Explanation",
+          "type": "string"
+        },
+        "slide_breakdown_notes": {
+          "description": "Slide bullet points or outline for presentation mode",
+          "items": {
+            "type": "string"
+          },
+          "title": "Slide Breakdown Notes",
+          "type": "array"
+        }
+      },
+      "required": [
+        "title",
+        "foundational_concepts",
+        "core_syntax_or_rules",
+        "detailed_explanation"
+      ],
+      "title": "TheorySection",
+      "type": "object"
+    }
+  },
+  "description": "Mandated 4-tier pedagogical curriculum module in Scholar.AI",
+  "properties": {
+    "module_title": {
+      "description": "Title of the pedagogical module",
+      "title": "Module Title",
+      "type": "string"
+    },
+    "sequence_order": {
+      "description": "Positional index in the curriculum pathway",
+      "title": "Sequence Order",
+      "type": "integer"
+    },
+    "target_complexity": {
+      "default": "Intermediate",
+      "description": "'Foundational', 'Intermediate', or 'Advanced'",
+      "title": "Target Complexity",
+      "type": "string"
+    },
+    "theory": {
+      "$ref": "#/$defs/TheorySection",
+      "description": "Tier 1: Foundational theory & slide notes"
+    },
+    "practical_application": {
+      "$ref": "#/$defs/PracticalApplication",
+      "description": "Tier 2: Guided hands-on project implementing Theory"
+    },
+    "problem_solving_scenario": {
+      "$ref": "#/$defs/ProblemSolvingScenario",
+      "description": "Tier 3: Realistic unguided technical challenge"
+    },
+    "mini_assessment": {
+      "$ref": "#/$defs/MiniAssessment",
+      "description": "Tier 4: Dynamic 3-question assessment with rationale"
+    },
+    "citations": {
+      "description": "Traceable external citations from retrieval",
+      "items": {
+        "$ref": "#/$defs/Citation"
+      },
+      "title": "Citations",
+      "type": "array"
+    }
+  },
+  "required": [
+    "module_title",
+    "sequence_order",
+    "theory",
+    "practical_application",
+    "problem_solving_scenario",
+    "mini_assessment"
+  ],
+  "title": "CourseModuleSchema",
+  "type": "object"
+}

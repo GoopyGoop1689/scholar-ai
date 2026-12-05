@@ -1,0 +1,32 @@
+# Render Blueprint — One-Click Free HTTPS Cloud Deployment for Scholar.AI
+# Docs: https://render.com/docs/blueprint-spec
+services:
+  - type: web
+    name: scholar-ai
+    runtime: python
+    plan: free
+    rootDir: .
+    buildCommand: pip install --upgrade pip && pip install -r backend/requirements.txt
+    startCommand: cd backend && uvicorn app.main:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips='*'
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.9
+      - key: ENVIRONMENT
+        value: production
+      - key: USE_MOCK_AI
+        value: "false"
+      - key: CORS_ORIGINS
+        value: "*"
+      - key: JWT_SECRET_KEY
+        generateValue: true
+      - key: VAULT_MASTER_KEY
+        generateValue: true
+      - key: DATABASE_URL
+        value: sqlite:///./scholar_ai.db
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: OPENROUTER_API_KEY
+        sync: false

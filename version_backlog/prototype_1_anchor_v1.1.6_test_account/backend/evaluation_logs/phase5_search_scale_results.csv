@@ -1,0 +1,51 @@
+query_num,search_term,rows_scanned,matches_returned,latency_ms,under_1000ms_target
+1,Python,1200,75,39.82,True
+2,Data Structures,1200,75,40.74,True
+3,Thermodynamics,1200,75,88.61,True
+4,Linear Algebra,1200,75,40.44,True
+5,Genetics,1200,75,47.36,True
+6,Digital Logic,1200,75,48.92,True
+7,Cryptography,1200,75,49.55,True
+8,Distributed,1200,75,48.09,True
+9,Organic Chemistry,1200,75,39.75,True
+10,Quantum,1200,75,39.44,True
+11,Machine Learning,1200,75,37.32,True
+12,Database,1200,75,39.66,True
+13,Control Systems,1200,75,42.57,True
+14,Microcontrollers,1200,75,46.34,True
+15,Statics,1200,75,40.8,True
+16,Bioinformatics,1200,75,42.43,True
+17,Foundational,1200,400,194.11,True
+18,Intermediate,1200,400,192.31,True
+19,Advanced,1200,400,171.25,True
+20,STEM-0500,1200,1,4.79,True
+21,STEM-1199,1200,1,4.5,True
+22,Track #10,1200,1200,536.89,True
+23,Track #25,1200,1200,587.03,True
+24,NonExistentTopicXYZ,1200,0,4.3,True
+25,Algorithm,1200,0,4.44,True
+26,Python,1200,75,39.26,True
+27,Data Structures,1200,75,37.84,True
+28,Thermodynamics,1200,75,37.84,True
+29,Linear Algebra,1200,75,41.14,True
+30,Genetics,1200,75,37.34,True
+31,Digital Logic,1200,75,38.43,True
+32,Cryptography,1200,75,40.09,True
+33,Distributed,1200,75,39.67,True
+34,Organic Chemistry,1200,75,37.78,True
+35,Quantum,1200,75,39.89,True
+36,Machine Learning,1200,75,40.21,True
+37,Database,1200,75,42.93,True
+38,Control Systems,1200,75,46.46,True
+39,Microcontrollers,1200,75,42.59,True
+40,Statics,1200,75,40.15,True
+41,Bioinformatics,1200,75,36.82,True
+42,Foundational,1200,400,185.21,True
+43,Intermediate,1200,400,181.92,True
+44,Advanced,1200,400,183.59,True
+45,STEM-0500,1200,1,7.35,True
+46,STEM-1199,1200,1,5.28,True
+47,Track #10,1200,1200,551.63,True
+48,Track #25,1200,1200,559.9,True
+49,NonExistentTopicXYZ,1200,0,3.96,True
+50,Algorithm,1200,0,3.63,True

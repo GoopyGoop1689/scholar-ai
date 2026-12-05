@@ -1,0 +1,102 @@
+# Scholar.AI — First Prototype Anchor Snapshot (`prototype-1-v1.1.6`)
+
+- **Anchor Label:** First Prototype (Baseline for Phase 5B Educator Feedback & Post-Feedback Change Log)
+- **Version:** `v1.1.6` (Test Account Creation Milestone)
+- **Git Commit:** `78102a7b084d7ea47a4fcd294e175cf9b2e63de7` (`78102a7`)
+- **Commit Timestamp:** `2026-12-01 19:18:26 +0800`
+- **Commit Message:** Seed dedicated Guest Educator test account (tester@scholar.ai) for Phase 5B user feedback (v1.1.6)
+- **Git Tag:** `prototype-1-v1.1.6` (Run `git diff prototype-1-v1.1.6..HEAD` to view all subsequent changes)
+- **Total Snapshot Files:** `82` complete project files
+
+## Baseline Capabilities Included in First Prototype (`v1.1.6`)
+- Single-account first-page Login / Register gate with live 5-rule password strength checklist (`PBKDF2-HMAC-SHA256`, `HS256 JWT`, 401/403 ownership guards)
+- Seeded Guest Educator evaluation account (`tester@scholar.ai` / `ScholarAI!2026`)
+- Clean blank-canvas Create Course flow (Quick Presets removed, Module Destination popup, live countdown loading screen, customizable materials & slides-per-topic slider)
+- 4-Tier Pedagogical Lesson Viewer with per-chapter Slides, Practical Labs, Mini Challenges, Mini Quizzes, decluttered `Actions ▾` menus, zero-AI Manual Content Editor, Specific-Chapter AI Regeneration, Chapter Drag-and-Drop & Delete
+- Non-destructive Module Version History (`v1`, `v2`, `v3`… + Restore) and Teacher Exports (`.pptx`, Student & Answer Key `.pdf`, Google Forms `.gs`, `.csv`, and Multi-Module `.zip`/`.pptx`/`.pdf` bundles)
+- Single-column `My Courses` drill-down (`Self-Made Modules` vs. `Saved Modules from Community Library`) and Community Library with inline Topic Previews
+- Live 24/7 Cloud HTTPS Deployment on Render + Neon PostgreSQL + Phase 5A Empirical Stress Test & 1,200-Course `< 1.0s` Search Benchmark reports
+
+## Archived Files
+- `.dockerignore`
+- `.github/workflows/ci.yml`
+- `.gitignore`
+- `CHANGELOG.md`
+- `DEPLOYMENT.md`
+- `Dockerfile`
+- `Procfile`
+- `README.md`
+- `backend/.env.example`
+- `backend/ai_testing_logs/AI_TESTING_AND_DESIGN_DECISIONS.md`
+- `backend/ai_testing_logs/ai_design_decision_records.json`
+- `backend/ai_testing_logs/live_ai_test_telemetry.csv`
+- `backend/app/__init__.py`
+- `backend/app/api/__init__.py`
+- `backend/app/api/courses.py`
+- `backend/app/api/exports.py`
+- `backend/app/api/ingestion.py`
+- `backend/app/api/users.py`
+- `backend/app/core/__init__.py`
+- `backend/app/core/acm_ieee_resources.py`
+- `backend/app/core/config.py`
+- `backend/app/core/database.py`
+- `backend/app/core/security.py`
+- `backend/app/main.py`
+- `backend/app/models/__init__.py`
+- `backend/app/models/entities.py`
+- `backend/app/schemas/__init__.py`
+- `backend/app/schemas/curriculum.py`
+- `backend/app/schemas/database.py`
+- `backend/app/services/__init__.py`
+- `backend/app/services/ai_test_logger.py`
+- `backend/app/services/cache_fallback.py`
+- `backend/app/services/evaluator.py`
+- `backend/app/services/exporter.py`
+- `backend/app/services/ingestion.py`
+- `backend/app/services/pipeline.py`
+- `backend/app/services/retrieval.py`
+- `backend/app/services/synthesizer.py`
+- `backend/app/services/validator.py`
+- `backend/benchmark_models.py`
+- `backend/course_module_schema.json`
+- `backend/evaluate_prompt_evolution_and_models.py`
+- `backend/evaluation_logs/PHASE5_STRESS_TEST_AND_BENCHMARK_REPORT.md`
+- `backend/evaluation_logs/SUPERVISOR_EVALUATION_REPORT.md`
+- `backend/evaluation_logs/original_output_model_1_gemini_3_flash.json`
+- `backend/evaluation_logs/original_output_model_2_gemini_3_1_flash_lite.json`
+- `backend/evaluation_logs/original_output_model_2_openai_gpt_oss_120b.json`
+- `backend/evaluation_logs/original_output_model_3_gemma_4_26b_moe.json`
+- `backend/evaluation_logs/original_output_model_3_nvidia_nemotron_550b.json`
+- `backend/evaluation_logs/original_output_model_4_alibaba_qwen_3_8_27b.json`
+- `backend/evaluation_logs/original_output_model_5_gemini_3_1_flash_lite.json`
+- `backend/evaluation_logs/original_output_model_6_gemma_4_26b_moe.json`
+- `backend/evaluation_logs/phase5_search_scale_results.csv`
+- `backend/evaluation_logs/phase5_stem_compliance_results.csv`
+- `backend/evaluation_logs/prompt_v0.0_naive_unstructured.json`
+- `backend/evaluation_logs/prompt_v0.1_schema_only.json`
+- `backend/evaluation_logs/prompt_v0.2_acm_ieee_resourced.json`
+- `backend/openai_playground_schema.json`
+- `backend/requirements.txt`
+- `backend/run_phase5_stress_benchmark.py`
+- `backend/schemas_export/1_theory_schema.json`
+- `backend/schemas_export/2_practical_application_schema.json`
+- `backend/schemas_export/3_problem_solving_scenario_schema.json`
+- `backend/schemas_export/4_mini_assessment_schema.json`
+- `backend/schemas_export/MULTI_MODEL_BENCHMARK.md`
+- `backend/schemas_export/full_course_module_schema.json`
+- `backend/schemas_export/multi_model_benchmark_results.json`
+- `backend/schemas_export/sample_generated_output.json`
+- `backend/test_cross_model_validation.py`
+- `backend/test_database_persistence.py`
+- `backend/test_frontend_dashboard.py`
+- `backend/test_ingestion.py`
+- `backend/test_pipeline.py`
+- `backend/test_schema_validation.py`
+- `frontend/README.md`
+- `frontend/app.js`
+- `frontend/index.html`
+- `frontend/styles.css`
+- `frontend/types/curriculum.ts`
+- `railway.json`
+- `render.yaml`
+- `version_manager.py`
