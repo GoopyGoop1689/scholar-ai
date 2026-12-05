@@ -919,5 +919,27 @@
       "Fixed append-module freeze with in-flight mutex",
       "Handle-only drag-and-drop with midpoint drop-between sorting and selectable chapter text"
     ]
+  },
+  {
+    "version": "v2.0.1",
+    "folder": "version_backlog/v2.0.1_fullscreen_editor_rich_prose_and_regen_compare",
+    "timestamp": "2026-12-05 13:19:49",
+    "summary": "Full-screen manual slide editor, grammar/syntax polish, rich prose bold rendering without raw Markdown symbols, and side-by-side Old vs New regeneration comparison prompt before commit (36/36 tests passing).",
+    "changed_files": [
+      "backend/app/services/synthesizer.py",
+      "backend/app/services/exporter.py",
+      "backend/app/main.py",
+      "frontend/index.html",
+      "frontend/styles.css",
+      "frontend/app.js",
+      "backend/test_frontend_dashboard.py",
+      "CHANGELOG.md"
+    ],
+    "details": [
+      "Full-screen maximized manual slide/chapter editor (96vw x 94vh, 2-column grid, rows=7 textareas)",
+      "Strict grammar, code syntax, and punctuation polish in SynthesizerService and Exporter",
+      "Clean HTML rendering of **bold**, *italic*, headings & lists in Detailed Lesson Notes and slides",
+      "Side-by-side Old vs New regeneration comparison modal (preview_only=true) with Keep Original / Keep New"
+    ]
   }
 ]

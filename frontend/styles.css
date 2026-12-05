@@ -2004,3 +2004,203 @@ textarea:focus {
   box-shadow: 0 3px 0 0 var(--primary);
   border-bottom-color: var(--primary);
 }
+
+/* =========================================================================
+   v2.0.1 FULL-SCREEN SLIDE EDITOR, RICH PROSE & OLD-VS-NEW COMPARE MODAL
+   ========================================================================= */
+
+.fullscreen-editor-dialog {
+  width: 96vw;
+  max-width: 1580px;
+  height: 94vh;
+  max-height: 94vh;
+  margin: auto;
+  border-radius: 12px;
+  padding: 0;
+  overflow: hidden;
+}
+
+.fullscreen-editor-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.fullscreen-editor-form {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.fullscreen-editor-body {
+  flex: 1;
+  min-height: 0;
+  max-height: none !important;
+  overflow-y: auto;
+  padding: 1.35rem 1.75rem;
+}
+
+.slide-editor-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(460px, 1fr));
+  gap: 1.15rem;
+}
+
+@media (max-width: 640px) {
+  .slide-editor-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.fullscreen-editor-body .edit-subcard {
+  padding: 1.1rem 1.25rem;
+  border-radius: 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  margin-bottom: 0;
+}
+
+.fullscreen-editor-body textarea {
+  font-size: 0.94rem;
+  line-height: 1.6;
+  min-height: 155px;
+  padding: 0.75rem 0.9rem;
+  resize: vertical;
+}
+
+.fullscreen-editor-body input[type="text"] {
+  font-size: 0.95rem;
+  padding: 0.65rem 0.85rem;
+}
+
+/* Rich Prose Formatting (clean rendered bold/headings/lists without raw ** symbols) */
+.prose-box.rich-prose {
+  white-space: normal;
+  line-height: 1.72;
+}
+
+.prose-box.rich-prose p {
+  margin: 0 0 0.78rem;
+}
+
+.prose-box.rich-prose p:last-child,
+.prose-box.rich-prose ul:last-child {
+  margin-bottom: 0;
+}
+
+.prose-box.rich-prose h5 {
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: var(--primary-hover);
+  margin: 0.95rem 0 0.35rem;
+}
+
+.prose-box.rich-prose h5:first-child {
+  margin-top: 0;
+}
+
+.prose-box.rich-prose ul {
+  padding-left: 1.3rem;
+  margin: 0.35rem 0 0.8rem;
+}
+
+.prose-box.rich-prose li {
+  margin-bottom: 0.3rem;
+}
+
+.prose-box.rich-prose strong {
+  color: var(--text);
+  font-weight: 700;
+}
+
+.prose-box.rich-prose code {
+  background: rgba(85, 122, 102, 0.12);
+  color: var(--primary-hover);
+  padding: 0.1rem 0.35rem;
+  border-radius: 4px;
+  font-size: 0.86em;
+}
+
+/* Side-by-Side Old vs New Regeneration Comparison Modal */
+.compare-dialog-body {
+  flex: 1;
+  min-height: 0;
+  max-height: none !important;
+  overflow: hidden;
+  padding: 1rem 1.4rem;
+  display: flex;
+  flex-direction: column;
+}
+
+.compare-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1.1rem;
+  flex: 1;
+  min-height: 0;
+}
+
+@media (max-width: 860px) {
+  .compare-grid {
+    grid-template-columns: 1fr;
+    overflow-y: auto;
+  }
+}
+
+.compare-col {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-radius: 10px;
+  border: 1.5px solid var(--border);
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.compare-col-old {
+  border-color: #dec9ac;
+  background: #fcfaf5;
+}
+
+.compare-col-new {
+  border-color: #9ec0ac;
+  background: #f6faf7;
+}
+
+.compare-col-header {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.7rem 0.95rem;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-alt);
+  font-size: 0.88rem;
+}
+
+.compare-col-new .compare-col-header {
+  background: var(--primary-soft);
+  color: var(--primary-hover);
+}
+
+.compare-col-content {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 1rem 1.1rem;
+  font-size: 0.87rem;
+  line-height: 1.62;
+}
+
+.compare-section-card {
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.8rem 0.95rem;
+  margin-bottom: 0.75rem;
+}
+
+.compare-section-card h5 {
+  font-size: 0.86rem;
+  color: var(--primary-hover);
+  margin: 0 0 0.4rem;
+}

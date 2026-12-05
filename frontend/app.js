@@ -47,6 +47,74 @@ function escapeHtml(str) {
     .replace(/'/g, "&#039;");
 }
 
+// Utility: Safe inline Markdown formatting (**bold**, *italic*, `code`) with zero XSS and no stray raw ** symbols
+function formatInlineRichHtml(str) {
+  if (str === null || str === undefined) return "";
+  let s = escapeHtml(str);
+  // Clean accidental doubled periods & spacing before punctuation
+  s = s.replace(/[ \t]+([,.;:?!])/g, "$1");
+  s = s.replace(/(?<!\.)\.\.(?!\.)/g, ".");
+  s = s.replace(/([?!])\./g, "$1");
+  // Convert **bold**, __bold__, `code`, and *italic*
+  s = s.replace(/\*\*([^*\n]+?)\*\*/g, "<strong>$1</strong>");
+  s = s.replace(/__([^_\n]+?)__/g, "<strong>$1</strong>");
+  s = s.replace(/`([^`\n]+?)`/g, "<code>$1</code>");
+  s = s.replace(/(^|[^*])\*([^*\s][^*\n]*?[^*\s]|[^*\s])\*(?!\*)/g, "$1<em>$2</em>");
+  // Strip any leftover orphan ** markers
+  s = s.replace(/\*\*/g, "");
+  return s;
+}
+
+// Utility: Safe multi-paragraph rich prose renderer for Detailed Lesson Notes & Scenarios
+function formatRichProseHtml(str) {
+  if (str === null || str === undefined) return "";
+  const lines = String(str).replace(/\r\n/g, "\n").split("\n");
+  const blocks = [];
+  let paraBuf = [];
+  let listBuf = [];
+
+  const flushPara = () => {
+    if (paraBuf.length) {
+      blocks.push(`<p>${formatInlineRichHtml(paraBuf.join(" "))}</p>`);
+      paraBuf = [];
+    }
+  };
+  const flushList = () => {
+    if (listBuf.length) {
+      blocks.push(`<ul>${listBuf.map((item) => `<li>${formatInlineRichHtml(item)}</li>`).join("")}</ul>`);
+      listBuf = [];
+    }
+  };
+
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line) {
+      flushPara();
+      flushList();
+      continue;
+    }
+    const headingMatch = line.match(/^#{1,6}\s+(.+)$/);
+    if (headingMatch) {
+      flushPara();
+      flushList();
+      blocks.push(`<h5>${formatInlineRichHtml(headingMatch[1])}</h5>`);
+      continue;
+    }
+    const bulletMatch = line.match(/^[-*•]\s+(.+)$/);
+    if (bulletMatch) {
+      flushPara();
+      listBuf.push(bulletMatch[1]);
+      continue;
+    }
+    flushList();
+    paraBuf.push(line);
+  }
+  flushPara();
+  flushList();
+
+  return blocks.join("") || `<p>${formatInlineRichHtml(str)}</p>`;
+}
+
 // Initialize Dashboard on DOM Load (First Page = Single-Account Sign In / Register Gate)
 document.addEventListener("DOMContentLoaded", async () => {
   bindAuthGateScreen();
@@ -1747,15 +1815,18 @@ function renderModuleIntoStudio(module, telemetry = {}) {
   document.getElementById("theory-concepts").innerHTML = (
     t.foundational_concepts || []
   )
-    .map((c) => `<span class="concept-chip">${escapeHtml(c)}</span>`)
+    .map((c) => `<span class="concept-chip">${formatInlineRichHtml(c)}</span>`)
     .join("");
   document.getElementById("theory-rules").innerHTML = (
     t.core_syntax_or_rules || []
   )
-    .map((r) => `<li><code>${escapeHtml(r)}</code></li>`)
+    .map((r) => `<li>${formatInlineRichHtml(r)}</li>`)
     .join("");
-  document.getElementById("theory-explanation").textContent =
-    t.detailed_explanation;
+  const theoryExpEl = document.getElementById("theory-explanation");
+  if (theoryExpEl) {
+    theoryExpEl.classList.add("rich-prose");
+    theoryExpEl.innerHTML = formatRichProseHtml(t.detailed_explanation);
+  }
   ensureModuleChaptersInitialized(module);
   renderChapterSlideSets(module);
 
@@ -1765,13 +1836,13 @@ function renderModuleIntoStudio(module, telemetry = {}) {
   document.getElementById("practical-prereqs").innerHTML = (
     p.prerequisites_covered || []
   )
-    .map((c) => `<span class="concept-chip">✓ ${escapeHtml(c)}</span>`)
+    .map((c) => `<span class="concept-chip">✓ ${formatInlineRichHtml(c)}</span>`)
     .join("");
   document.getElementById("practical-steps").innerHTML = (p.steps || [])
     .map(
       (st) => `
       <div class="step-item">
-        <div class="step-title">Step ${st.step_number}: ${escapeHtml(
+        <div class="step-title">Step ${st.step_number}: ${formatInlineRichHtml(
           st.instruction
         )}</div>
         ${
@@ -1781,7 +1852,7 @@ function renderModuleIntoStudio(module, telemetry = {}) {
               )}</code></pre>`
             : ""
         }
-        <div class="expected-box"><strong>Expected Verification Outcome:</strong> ${escapeHtml(
+        <div class="expected-box"><strong>Expected Verification Outcome:</strong> ${formatInlineRichHtml(
           st.expected_outcome
         )}</div>
       </div>`
@@ -1794,17 +1865,22 @@ function renderModuleIntoStudio(module, telemetry = {}) {
   // Tier 3: Problem-Solving Scenario
   const sc = module.problem_solving_scenario;
   document.getElementById("scenario-title").textContent = sc.scenario_title;
-  document.getElementById("scenario-context").textContent =
-    sc.background_context;
-  document.getElementById("scenario-challenge").textContent =
-    sc.unguided_challenge;
+  const scCtxEl = document.getElementById("scenario-context");
+  if (scCtxEl) {
+    scCtxEl.classList.add("rich-prose");
+    scCtxEl.innerHTML = formatRichProseHtml(sc.background_context);
+  }
+  const scChalEl = document.getElementById("scenario-challenge");
+  if (scChalEl) {
+    scChalEl.innerHTML = formatInlineRichHtml(sc.unguided_challenge);
+  }
   document.getElementById("scenario-hints").innerHTML = (sc.hints || [])
-    .map((h) => `<li>${escapeHtml(h)}</li>`)
+    .map((h) => `<li>${formatInlineRichHtml(h)}</li>`)
     .join("");
   document.getElementById("scenario-criteria").innerHTML = (
     sc.evaluation_criteria || []
   )
-    .map((c) => `<li>${escapeHtml(c)}</li>`)
+    .map((c) => `<li>${formatInlineRichHtml(c)}</li>`)
     .join("");
   renderChapterMiniChallenges(module);
 
@@ -2104,7 +2180,7 @@ function renderChapterSlideSets(module) {
               )}</div>
               <ul class="rule-list" style="margin-top:0.35rem; font-size:0.8rem;">
                 ${sl.bullets
-                  .map((b) => `<li>${escapeHtml(b)}</li>`)
+                  .map((b) => `<li>${formatInlineRichHtml(b)}</li>`)
                   .join("")}
               </ul>
             </div>`
@@ -2823,7 +2899,7 @@ function renderQuizSection(assessment) {
 
     const promptEl = document.createElement("div");
     promptEl.className = "quiz-prompt";
-    promptEl.textContent = `Q${q.question_id}. ${q.prompt}`;
+    promptEl.innerHTML = `Q${q.question_id}. ${formatInlineRichHtml(q.prompt)}`;
     card.appendChild(promptEl);
 
     const rationaleEl = document.createElement("div");
@@ -2832,7 +2908,7 @@ function renderQuizSection(assessment) {
       : "quiz-rationale hidden";
     rationaleEl.innerHTML = `<strong>Correct Answer (${escapeHtml(
       q.correct_answer
-    )}):</strong> ${escapeHtml(q.explanation)}`;
+    )}):</strong> ${formatInlineRichHtml(q.explanation)}`;
 
     if (q.options && q.options.length > 0) {
       const optsWrap = document.createElement("div");
@@ -4208,7 +4284,8 @@ function bindRegenSectionModal() {
           provider,
           model,
           course_id: state.activeCourseId || null,
-          module_id: state.activeModuleId || null
+          module_id: state.activeModuleId || null,
+          preview_only: true
         })
       });
       const data = await res.json();
@@ -4222,17 +4299,16 @@ function bindRegenSectionModal() {
 
       modal.close();
       data.module._chaptersInitialized = true;
-      renderModuleIntoStudio(data.module, {
-        ...state.currentTelemetry,
-        provider_used: `${data.provider_used} (${
-          chapterIndices.length ? `Ch ${chapterIndices.join(", ")}` : "Section"
-        } Updated)`,
-        model_used: data.model_used,
-        latency_seconds: data.latency_seconds
+      // Show side-by-side comparison prompt (Old vs New) before committing changes!
+      openRegenCompareModal({
+        oldModule: JSON.parse(JSON.stringify(state.currentModule)),
+        newModule: data.module,
+        sectionName: state.activeRegenSection,
+        chapterIndices,
+        providerUsed: data.provider_used,
+        modelUsed: data.model_used,
+        latencySeconds: data.latency_seconds
       });
-      if (data.persisted_to_db && state.activeCourseId) {
-        await loadMyCourses();
-      }
     } catch (err) {
       if (alertEl) {
         alertEl.textContent = err.message;
@@ -4243,6 +4319,238 @@ function bindRegenSectionModal() {
       if (submitBtn) submitBtn.disabled = false;
     }
   });
+
+  bindRegenCompareModal();
+}
+
+function renderRegenComparisonSnapshot(mod, sectionName, chapterIndices = []) {
+  if (!mod) return `<p class="muted">No content available.</p>`;
+  const numChapters = Math.max(
+    (mod.theory?.slide_breakdown_notes || []).length,
+    getSelectedChapterCount()
+  );
+
+  // Specific chapter(s) comparison
+  if (Array.isArray(chapterIndices) && chapterIndices.length > 0) {
+    if (sectionName === "theory") {
+      const sets = buildChapterSlideSetsClientSide(mod, numChapters, getSelectedSlidesPerChapter());
+      return chapterIndices
+        .map((chNum) => {
+          const ch = sets[chNum - 1];
+          if (!ch) return "";
+          return `
+            <div class="compare-section-card">
+              <h5>${escapeHtml(ch.chapter_title)}</h5>
+              ${ch.slides
+                .map(
+                  (sl) => `
+                  <div style="margin-bottom:0.6rem;">
+                    <strong>Slide ${escapeHtml(sl.slide_code)}: ${formatInlineRichHtml(sl.slide_title)}</strong>
+                    <ul class="rule-list" style="margin-top:0.2rem; font-size:0.82rem;">
+                      ${(sl.bullets || []).map((b) => `<li>${formatInlineRichHtml(b)}</li>`).join("")}
+                    </ul>
+                  </div>`
+                )
+                .join("")}
+            </div>`;
+        })
+        .join("");
+    }
+    if (sectionName === "practical_application") {
+      const labs = buildChapterPracticalLabsClientSide(mod, numChapters);
+      return chapterIndices
+        .map((chNum) => {
+          const lab = labs[chNum - 1];
+          if (!lab) return "";
+          return `
+            <div class="compare-section-card">
+              <h5>${escapeHtml(lab.chapter_title)} — ${formatInlineRichHtml(lab.lab_title)}</h5>
+              ${(lab.steps || [])
+                .map(
+                  (st) => `<p style="margin-bottom:0.45rem;"><strong>Step ${st.step_number}:</strong> ${formatInlineRichHtml(st.instruction)}<br/><span class="muted small">Expected: ${formatInlineRichHtml(st.expected_outcome)}</span></p>`
+                )
+                .join("")}
+            </div>`;
+        })
+        .join("");
+    }
+    if (sectionName === "problem_solving_scenario") {
+      const chals = buildChapterMiniChallengesClientSide(mod, numChapters);
+      return chapterIndices
+        .map((chNum) => {
+          const ch = chals[chNum - 1];
+          if (!ch) return "";
+          return `
+            <div class="compare-section-card">
+              <h5>${escapeHtml(ch.chapter_title)}</h5>
+              <p style="margin-bottom:0.4rem;">${formatInlineRichHtml(ch.mini_scenario)}</p>
+              <p><strong>Prompt:</strong> ${formatInlineRichHtml(ch.prompt)}</p>
+            </div>`;
+        })
+        .join("");
+    }
+    const quizzes = buildChapterMiniQuizzesClientSide(mod, numChapters);
+    return chapterIndices
+      .map((chNum) => {
+        const ch = quizzes[chNum - 1];
+        if (!ch) return "";
+        return `
+          <div class="compare-section-card">
+            <h5>${escapeHtml(ch.chapter_title)}</h5>
+            ${(ch.questions || [])
+              .map(
+                (q, qi) => `<p style="margin-bottom:0.45rem;"><strong>Q${qi + 1}.</strong> ${formatInlineRichHtml(q.prompt)}<br/><span class="muted small">Answer: ${escapeHtml(q.correct_answer)}</span></p>`
+              )
+              .join("")}
+          </div>`;
+      })
+      .join("");
+  }
+
+  // Entire section comparison
+  if (sectionName === "theory") {
+    const t = mod.theory || {};
+    return `
+      <div class="compare-section-card">
+        <h5>${formatInlineRichHtml(t.title || "Theory")}</h5>
+        <div class="prose-box rich-prose" style="padding:0.75rem; margin-bottom:0.65rem;">${formatRichProseHtml(t.detailed_explanation || "")}</div>
+        <strong>Key Concepts:</strong>
+        <p class="small" style="margin:0.2rem 0 0.55rem;">${(t.foundational_concepts || []).map((c) => escapeHtml(c)).join(" • ")}</p>
+        <strong>Key Rules &amp; Principles:</strong>
+        <ul class="rule-list" style="margin-top:0.25rem; font-size:0.82rem;">
+          ${(t.core_syntax_or_rules || []).map((r) => `<li>${formatInlineRichHtml(r)}</li>`).join("")}
+        </ul>
+      </div>`;
+  }
+  if (sectionName === "practical_application") {
+    const p = mod.practical_application || {};
+    return `
+      <div class="compare-section-card">
+        <h5>${formatInlineRichHtml(p.project_title || "Practical Lab")}</h5>
+        ${(p.steps || [])
+          .map(
+            (st) => `
+            <div style="margin-bottom:0.65rem;">
+              <strong>Step ${st.step_number}: ${formatInlineRichHtml(st.instruction)}</strong>
+              ${st.code_or_command ? `<pre class="code-block" style="padding:0.6rem; font-size:0.76rem;"><code>${escapeHtml(st.code_or_command)}</code></pre>` : ""}
+              <div class="muted small">Expected: ${formatInlineRichHtml(st.expected_outcome)}</div>
+            </div>`
+          )
+          .join("")}
+      </div>`;
+  }
+  if (sectionName === "problem_solving_scenario") {
+    const sc = mod.problem_solving_scenario || {};
+    return `
+      <div class="compare-section-card">
+        <h5>${formatInlineRichHtml(sc.scenario_title || "Problem Challenge")}</h5>
+        <div class="prose-box rich-prose" style="padding:0.75rem; margin-bottom:0.6rem;">${formatRichProseHtml(sc.background_context || "")}</div>
+        <p style="margin-bottom:0.55rem;"><strong>Challenge:</strong> ${formatInlineRichHtml(sc.unguided_challenge || "")}</p>
+        <strong>Hints:</strong>
+        <ul class="rule-list" style="margin-top:0.2rem; font-size:0.82rem;">
+          ${(sc.hints || []).map((h) => `<li>${formatInlineRichHtml(h)}</li>`).join("")}
+        </ul>
+      </div>`;
+  }
+  const qz = mod.mini_assessment || {};
+  return `
+    <div class="compare-section-card">
+      <h5>${formatInlineRichHtml(qz.assessment_title || "Quiz")}</h5>
+      ${(qz.questions || [])
+        .map(
+          (q, qi) => `
+          <div style="margin-bottom:0.65rem; padding-bottom:0.5rem; border-bottom:1px solid var(--border);">
+            <strong>Q${qi + 1}. ${formatInlineRichHtml(q.prompt)}</strong>
+            ${(q.options || []).length ? `<ul class="rule-list" style="margin:0.25rem 0; font-size:0.8rem;">${q.options.map((o) => `<li>${escapeHtml(o.key)}. ${formatInlineRichHtml(o.text)}</li>`).join("")}</ul>` : ""}
+            <div class="small" style="color:var(--emerald);"><strong>Answer:</strong> ${escapeHtml(q.correct_answer)} — ${formatInlineRichHtml(q.explanation)}</div>
+          </div>`
+        )
+        .join("")}
+    </div>`;
+}
+
+function bindRegenCompareModal() {
+  const modal = document.getElementById("regen-compare-modal");
+  if (!modal || modal.dataset.bound === "true") return;
+  modal.dataset.bound = "true";
+
+  const discardAndClose = () => {
+    state.pendingRegenComparison = null;
+    modal.close();
+  };
+
+  document.getElementById("btn-close-regen-compare")?.addEventListener("click", discardAndClose);
+  document.getElementById("btn-regen-keep-old")?.addEventListener("click", discardAndClose);
+
+  document.getElementById("btn-regen-keep-new")?.addEventListener("click", async () => {
+    const pending = state.pendingRegenComparison;
+    if (!pending || !pending.newModule) {
+      modal.close();
+      return;
+    }
+    const applyBtn = document.getElementById("btn-regen-keep-new");
+    if (applyBtn) {
+      applyBtn.disabled = true;
+      applyBtn.textContent = "Applying & Saving...";
+    }
+    try {
+      pending.newModule._chaptersInitialized = true;
+      renderModuleIntoStudio(pending.newModule, {
+        ...state.currentTelemetry,
+        provider_used: `${pending.providerUsed || "AI"} (${
+          pending.chapterIndices?.length ? `Ch ${pending.chapterIndices.join(", ")}` : "Section"
+        } Updated)`,
+        model_used: pending.modelUsed,
+        latency_seconds: pending.latencySeconds
+      });
+      const scopeDesc = pending.chapterIndices?.length
+        ? `Ch ${pending.chapterIndices.join(", ")} ${pending.sectionName}`
+        : pending.sectionName;
+      await persistCurrentModuleIfSaved(`AI update accepted (${scopeDesc})`);
+      if (state.activeCourseId) {
+        await loadMyCourses();
+      }
+      state.pendingRegenComparison = null;
+      modal.close();
+    } finally {
+      if (applyBtn) {
+        applyBtn.disabled = false;
+        applyBtn.textContent = "Keep New AI Version (Apply & Save)";
+      }
+    }
+  });
+}
+
+function openRegenCompareModal(payload) {
+  const modal = document.getElementById("regen-compare-modal");
+  const oldEl = document.getElementById("regen-compare-old-content");
+  const newEl = document.getElementById("regen-compare-new-content");
+  const headingEl = document.getElementById("regen-compare-heading");
+  const metaEl = document.getElementById("regen-compare-meta");
+  if (!modal || !oldEl || !newEl) {
+    // Fallback if modal element is absent
+    renderModuleIntoStudio(payload.newModule, state.currentTelemetry || {});
+    return;
+  }
+
+  state.pendingRegenComparison = payload;
+  const sectionLabels = {
+    theory: "Theory & Slides",
+    practical_application: "Practical Lab",
+    problem_solving_scenario: "Problem Challenge",
+    mini_assessment: "Quiz"
+  };
+  const label = sectionLabels[payload.sectionName] || payload.sectionName;
+  const scopeText = payload.chapterIndices?.length
+    ? `Chapter${payload.chapterIndices.length > 1 ? "s" : ""} ${payload.chapterIndices.join(", ")} (${label})`
+    : `Entire ${label} Section`;
+
+  if (headingEl) headingEl.textContent = `Compare Changes: ${scopeText}`;
+  if (metaEl) metaEl.textContent = `Generated in ${payload.latencySeconds ?? "—"}s. Nothing is saved until you click "Keep New AI Version".`;
+
+  oldEl.innerHTML = renderRegenComparisonSnapshot(payload.oldModule, payload.sectionName, payload.chapterIndices);
+  newEl.innerHTML = renderRegenComparisonSnapshot(payload.newModule, payload.sectionName, payload.chapterIndices);
+  modal.showModal();
 }
 
 function updateRegenSelectedCountLabel() {
@@ -4921,12 +5229,13 @@ window.openChapterManualEditor = function (mode, zeroIdx) {
     const sets = buildChapterSlideSetsClientSide(mod, numChapters, getSelectedSlidesPerChapter());
     const ch = sets[zeroIdx];
     if (!ch) return;
-    if (headingEl) headingEl.textContent = `Edit Chapter ${chNum} Slides Manually`;
+    if (headingEl) headingEl.textContent = `Edit Chapter ${chNum} Slides (Full Screen)`;
     fieldsEl.innerHTML = `
-      <div class="form-group">
+      <div class="form-group" style="margin-bottom:1.15rem;">
         <label for="ce-chapter-title">Chapter ${chNum} Title (updates across all tabs)</label>
         <input type="text" id="ce-chapter-title" value="${escapeHtml(cleanTitle)}" required />
       </div>
+      <div class="slide-editor-grid">
       ${ch.slides
         .map(
           (sl, sIdx) => `
@@ -4938,11 +5247,12 @@ window.openChapterManualEditor = function (mode, zeroIdx) {
           </div>
           <div class="form-group" style="margin-bottom:0;">
             <label>Bullet Points (One bullet per line)</label>
-            <textarea class="ce-slide-bullets" rows="4" required>${escapeHtml((sl.bullets || []).join("\n"))}</textarea>
+            <textarea class="ce-slide-bullets" rows="7" required>${escapeHtml((sl.bullets || []).join("\n"))}</textarea>
           </div>
         </div>`
         )
-        .join("")}`;
+        .join("")}
+      </div>`;
   } else if (mode === "lab") {
     const labs = buildChapterPracticalLabsClientSide(mod, numChapters);
     const lab = labs[zeroIdx];

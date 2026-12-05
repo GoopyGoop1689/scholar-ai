@@ -392,6 +392,10 @@ class SectionRegenerateRequest(BaseModel):
     model: Optional[str] = Field(default=None)
     course_id: Optional[int] = Field(default=None)
     module_id: Optional[int] = Field(default=None)
+    preview_only: bool = Field(
+        default=False,
+        description="When True, returns the regenerated section for side-by-side educator review without overwriting the database yet."
+    )
 
 
 @app.post("/api/regenerate-section")
@@ -439,7 +443,7 @@ async def regenerate_single_module_section(payload: SectionRegenerateRequest):
         )
 
     persisted = False
-    if payload.course_id and payload.module_id:
+    if not payload.preview_only and payload.course_id and payload.module_id:
         db = SessionLocal()
         try:
             db_mod = db.query(CourseModule).filter(
@@ -469,7 +473,8 @@ async def regenerate_single_module_section(payload: SectionRegenerateRequest):
 
     elapsed = round(time.time() - t0, 2)
     return {
-        "status": "success",
+        "status": "preview" if payload.preview_only else "success",
+        "preview_only": payload.preview_only,
         "section_name": payload.section_name,
         "chapter_index": selected_chapters[0] if len(selected_chapters) == 1 else payload.chapter_index,
         "chapter_indices": selected_chapters,

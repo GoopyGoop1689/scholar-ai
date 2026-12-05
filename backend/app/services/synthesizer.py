@@ -356,6 +356,106 @@ class SynthesizerService:
 
         return json.loads(candidate), True
 
+    @staticmethod
+    def _clean_prose_text(text: Optional[str], strip_markdown: bool = False) -> str:
+        """
+        Polishes generated educational prose to eliminate common AI punctuation/grammar glitches
+        (doubled periods, awkward spacing before punctuation, stray unmatched markdown tokens).
+        """
+        if not text:
+            return ""
+        s = str(text)
+        # Normalize Windows line endings and stray non-breaking spaces
+        s = s.replace("\r\n", "\n").replace("\u00a0", " ")
+        if strip_markdown:
+            # Convert **bold**, __bold__, *italic*, ### heading into clean plain text
+            s = re.sub(r"^\s{0,3}#{1,6}\s+", "", s, flags=re.MULTILINE)
+            s = re.sub(r"\*\*([^\*\n]+?)\*\*", r"\1", s)
+            s = re.sub(r"__([^_\n]+?)__", r"\1", s)
+            s = re.sub(r"(?<!\*)\*([^\*\n]+?)\*(?!\*)", r"\1", s)
+            s = s.replace("**", "")
+        # Fix space before punctuation (e.g. "word ." -> "word.")
+        s = re.sub(r"[ \t]+([,.;:?!])", r"\1", s)
+        # Fix accidental double periods (preserve ellipsis '...')
+        s = re.sub(r"(?<!\.)\.\.(?!\.)", ".", s)
+        # Fix awkward ".,", "?.", "!." combinations
+        s = re.sub(r"([?!])\.", r"\1", s)
+        # Collapse excessive inline spaces while keeping paragraph breaks
+        s = re.sub(r"[ \t]{2,}", " ", s)
+        s = re.sub(r"\n{3,}", "\n\n", s)
+        return s.strip()
+
+    @classmethod
+    def _polish_module_text(cls, module: CourseModuleSchema) -> CourseModuleSchema:
+        """
+        Post-processes a validated CourseModuleSchema to remove raw markdown clutter from
+        plain-text fields and fix common punctuation/spacing glitches across all 4 tiers.
+        """
+        module.module_title = cls._clean_prose_text(module.module_title, strip_markdown=True)
+        if module.theory:
+            module.theory.title = cls._clean_prose_text(module.theory.title, strip_markdown=True)
+            module.theory.detailed_explanation = cls._clean_prose_text(
+                module.theory.detailed_explanation, strip_markdown=False
+            )
+            module.theory.foundational_concepts = [
+                cls._clean_prose_text(c, strip_markdown=True)
+                for c in (module.theory.foundational_concepts or [])
+                if cls._clean_prose_text(c, strip_markdown=True)
+            ]
+            module.theory.core_syntax_or_rules = [
+                cls._clean_prose_text(r, strip_markdown=True)
+                for r in (module.theory.core_syntax_or_rules or [])
+                if cls._clean_prose_text(r, strip_markdown=True)
+            ]
+            module.theory.slide_breakdown_notes = [
+                cls._clean_prose_text(n, strip_markdown=True)
+                for n in (module.theory.slide_breakdown_notes or [])
+                if cls._clean_prose_text(n, strip_markdown=True)
+            ]
+        if module.practical_application:
+            module.practical_application.project_title = cls._clean_prose_text(
+                module.practical_application.project_title, strip_markdown=True
+            )
+            module.practical_application.prerequisites_covered = [
+                cls._clean_prose_text(p, strip_markdown=True)
+                for p in (module.practical_application.prerequisites_covered or [])
+                if cls._clean_prose_text(p, strip_markdown=True)
+            ]
+            for st in (module.practical_application.steps or []):
+                st.instruction = cls._clean_prose_text(st.instruction, strip_markdown=True)
+                st.expected_outcome = cls._clean_prose_text(st.expected_outcome, strip_markdown=True)
+        if module.problem_solving_scenario:
+            module.problem_solving_scenario.scenario_title = cls._clean_prose_text(
+                module.problem_solving_scenario.scenario_title, strip_markdown=True
+            )
+            module.problem_solving_scenario.background_context = cls._clean_prose_text(
+                module.problem_solving_scenario.background_context, strip_markdown=False
+            )
+            module.problem_solving_scenario.unguided_challenge = cls._clean_prose_text(
+                module.problem_solving_scenario.unguided_challenge, strip_markdown=False
+            )
+            module.problem_solving_scenario.hints = [
+                cls._clean_prose_text(h, strip_markdown=True)
+                for h in (module.problem_solving_scenario.hints or [])
+                if cls._clean_prose_text(h, strip_markdown=True)
+            ]
+            module.problem_solving_scenario.evaluation_criteria = [
+                cls._clean_prose_text(c, strip_markdown=True)
+                for c in (module.problem_solving_scenario.evaluation_criteria or [])
+                if cls._clean_prose_text(c, strip_markdown=True)
+            ]
+        if module.mini_assessment:
+            module.mini_assessment.assessment_title = cls._clean_prose_text(
+                module.mini_assessment.assessment_title, strip_markdown=True
+            )
+            for q in (module.mini_assessment.questions or []):
+                q.prompt = cls._clean_prose_text(q.prompt, strip_markdown=True)
+                q.explanation = cls._clean_prose_text(q.explanation, strip_markdown=True)
+                if q.options:
+                    for opt in q.options:
+                        opt.text = cls._clean_prose_text(opt.text, strip_markdown=True)
+        return module
+
     async def generate_course_module(
         self,
         topic: str,
@@ -420,7 +520,11 @@ class SynthesizerService:
             "  - Tier 4 (Mini-Assessment): 3 to 5 diagnostic questions (multiple_choice or fill_in_the_blank) with answer keys and detailed pedagogical rationales.\n\n"
             "CRITICAL PEDAGOGICAL RULE: The Practical project must NEVER introduce complex concepts untaught in the Theory section. "
             "Every string in practical_application.prerequisites_covered MUST exactly match one of the strings in theory.foundational_concepts.\n"
-            "CRITICAL RESOURCE RULE: You MUST incorporate and cite the provided peer-reviewed and authoritative references in the module's citations list.\n"
+            "CRITICAL WRITING, GRAMMAR & SYNTAX RULE: Write every title, explanation, bullet, hint, and quiz item in fluent, grammatically correct, "
+            "publication-ready English with accurate spelling, subject-verb agreement, and clean punctuation (no fragmented sentences, typos, or doubled punctuation). "
+            "Write `detailed_explanation` in clean, well-spaced paragraphs WITHOUT raw Markdown clutter like `**`, `__`, or `###` symbols. "
+            "Verify that every code snippet in `code_or_command` and `complete_solution_code` has 100% valid, runnable syntax for its programming language with matching brackets, quotes, and indentation.\n"
+            "CRITICAL RESOURCE RULE: You MUST incorporate and cite the provided peer-reviewed and authoritative references in the module's citations list. NEVER fabricate fake DOIs or citations.\n"
             "CRITICAL JSON SYNTAX & LENGTH RULE: Keep the total JSON response concise and well-structured (under 14,000 characters total) so it never truncates at token limits. "
             "Properly escape all double quotes (\\\") and newlines (\\n) inside JSON string values, and ensure every field is separated by a valid comma delimiter.\n"
             "CRITICAL JSON SCHEMA RULE: Your output must be a single valid JSON object conforming strictly to this JSON Schema "
@@ -510,7 +614,7 @@ class SynthesizerService:
                     self.last_raw_response = raw_json
                     parsed, had_fluff = self._repair_and_parse_json(raw_json)
                     self.last_had_markdown_fluff = had_fluff
-                    module = CourseModuleSchema.model_validate(parsed)
+                    module = self._polish_module_text(CourseModuleSchema.model_validate(parsed))
 
                     # Ensure authoritative ACM/IEEE citations are preserved alongside model citations
                     existing_titles = {c.title.lower() for c in module.citations}
@@ -563,6 +667,7 @@ class SynthesizerService:
             "- DO NOT replace the section with completely new, unrelated topics or discard the educator's manual edits.\n"
             "- Retain the same core structure, chapter topics, and educator-written details, applying ONLY the requested changes.\n"
             "- NEVER invent fake citations, DOIs, or filler buzzwords.\n"
+            "- Write in fluent, grammatically spotless English with valid code syntax and NO raw Markdown symbols (`**`, `__`, `###`) in plain-text fields.\n"
         )
 
         depth_keywords = (
@@ -783,6 +888,7 @@ class SynthesizerService:
                         new_section.slide_breakdown_notes = existing_slide_notes
 
                 setattr(updated_module, section_name, new_section)
+                updated_module = self._polish_module_text(updated_module)
                 self.last_provider_used = cand_provider if idx == 0 else f"{cand_provider} (Auto-Failover #{idx})"
                 self.last_model_used = cand_model
                 return updated_module

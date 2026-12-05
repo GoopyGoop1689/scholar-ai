@@ -1078,8 +1078,40 @@ def run_v08_frontend_tests():
         assert "drop-above" in js_body and "drop-below" in js_body
         print("  [PASS] v2.0.0 Frontend UI Overhaul & Behavioral Fixes (History API, No Double-Save, Append Mutex, Handle-Only Drag & Drop) verified")
 
+        # 36. Verify v2.0.1 Full-Screen Slide Editor, Rich Prose Rendering, Grammar/Markdown Polish & Side-by-Side Regeneration Compare
+        assert 'id="chapter-edit-modal" class="override-dialog fullscreen-editor-dialog"' in html_body
+        assert 'id="regen-compare-modal"' in html_body
+        assert 'id="btn-regen-keep-old"' in html_body and 'id="btn-regen-keep-new"' in html_body
+        assert "formatRichProseHtml" in js_body and "openRegenCompareModal" in js_body and "preview_only: true" in js_body
+
+        # Backend text polish strips raw ** and fixes doubled periods cleanly
+        cleaned_text = _SynthSvc._clean_prose_text("**Hydrocarbons**  are organic compounds ..  They burn cleanly ?.", strip_markdown=True)
+        assert "**" not in cleaned_text and ".." not in cleaned_text and "?." not in cleaned_text
+        assert cleaned_text == "Hydrocarbons are organic compounds. They burn cleanly?"
+
+        # preview_only=True returns status='preview' and persisted_to_db=False (never overwrites DB before user chooses)
+        _app_pipeline.synthesizer_service.use_mock = True
+        try:
+            prev_res = client.post(
+                "/api/regenerate-section",
+                json={
+                    "module": mod_for_multi,
+                    "section_name": "theory",
+                    "educator_feedback": "Make it clearer",
+                    "preview_only": True,
+                    "course_id": 999999,
+                    "module_id": 999999
+                }
+            )
+            assert prev_res.status_code == 200
+            prev_json = prev_res.json()
+            assert prev_json["status"] == "preview" and prev_json["preview_only"] is True and prev_json["persisted_to_db"] is False
+        finally:
+            _app_pipeline.synthesizer_service.use_mock = orig_mock
+        print("  [PASS] v2.0.1 Full-Screen Slide Editor, Rich Prose Markdown Rendering, Grammar Polish & Old-vs-New Regeneration Compare verified")
+
     print("\n" + "=" * 78)
-    print("  ALL 35/35 v2.0.0 PROTOTYPE 2 POST-FEEDBACK OVERHAUL TESTS PASSED!")
+    print("  ALL 36/36 v2.0.1 PROTOTYPE 2 + UX POLISH TESTS PASSED!")
     print("=" * 78)
 
 

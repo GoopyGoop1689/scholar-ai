@@ -547,6 +547,25 @@
       "word_count": 1009,
       "rubric_score": 5.0,
       "design_decision_note": "Zero-shot schema pass (20.24s); cross-audited by openai/gpt-oss-120b."
+    },
+    {
+      "test_run_id": "TEST-LIVE-024",
+      "timestamp": "2026-12-05 12:58:53",
+      "topic": "Simple Python Programming Introduction",
+      "complexity": "Foundational",
+      "stage1_retrieval_sources": "ACM/IEEE CS2023 + OpenAlex Journals (3) + CrossRef DOIs (2) + NotebookLM-Style Literature AI (openai/gpt-oss-120b)",
+      "stage1_citations_count": 13,
+      "stage2_provider": "Groq Cloud Free Tier",
+      "stage2_model": "qwen/qwen3.8-27b",
+      "json_repair_applied": false,
+      "stage3a_schema_passed": true,
+      "stage3b_auditor_model": "gemini-3.1-flash-lite-preview",
+      "stage3b_confidence": 5.0,
+      "retry_count": 1,
+      "total_latency_sec": 31.38,
+      "word_count": 1169,
+      "rubric_score": 5.0,
+      "design_decision_note": "Self-correction loop resolved validation after 1 retry(s)."
     }
   ]
 }

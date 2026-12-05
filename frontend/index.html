@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Lexend:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/styles.css?v=2.0.0" />
+  <link rel="stylesheet" href="/static/styles.css?v=2.0.1" />
 </head>
 <body>
   <!-- =========================================================================
@@ -1279,15 +1279,61 @@
   </dialog>
 
   <!-- =======================================================================
-       MODAL DIALOG: PER-CHAPTER & QUIZ MANUAL CONTENT EDITOR
+       MODAL DIALOG: SIDE-BY-SIDE OLD VS NEW REGENERATION REVIEW (v2.0.1)
        ======================================================================= -->
-  <dialog id="chapter-edit-modal" class="override-dialog" style="max-width:780px;">
-    <form method="dialog" id="chapter-edit-form">
+  <dialog id="regen-compare-modal" class="override-dialog fullscreen-editor-dialog">
+    <div class="dialog-header">
+      <div>
+        <h3 id="regen-compare-heading">Review AI Changes Before Applying</h3>
+        <p class="muted small" id="regen-compare-desc">
+          Compare your current content (left) with the new AI version (right), then choose which version to keep.
+        </p>
+      </div>
+      <button type="button" class="btn-close" id="btn-close-regen-compare" aria-label="Close comparison">&times;</button>
+    </div>
+
+    <div class="dialog-body compare-dialog-body">
+      <div class="compare-grid">
+        <div class="compare-col compare-col-old">
+          <div class="compare-col-header">
+            <span class="badge draft" style="margin:0;">Current Version</span>
+            <strong>Original Content (Keep to Undo)</strong>
+          </div>
+          <div class="compare-col-content" id="regen-compare-old-content"></div>
+        </div>
+        <div class="compare-col compare-col-new">
+          <div class="compare-col-header">
+            <span class="badge published" style="margin:0;">New AI Version</span>
+            <strong id="regen-compare-new-label">Proposed Update</strong>
+          </div>
+          <div class="compare-col-content" id="regen-compare-new-content"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="dialog-footer" style="justify-content:space-between; flex-wrap:wrap;">
+      <span class="muted small" id="regen-compare-meta">No changes have been saved yet.</span>
+      <div style="display:inline-flex; gap:0.65rem; flex-wrap:wrap;">
+        <button type="button" class="btn secondary" id="btn-regen-keep-old">
+          Keep Original (Undo AI Changes)
+        </button>
+        <button type="button" class="btn primary" id="btn-regen-keep-new">
+          Keep New AI Version (Apply &amp; Save)
+        </button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- =======================================================================
+       MODAL DIALOG: FULL-SCREEN PER-CHAPTER & SLIDE MANUAL CONTENT EDITOR
+       ======================================================================= -->
+  <dialog id="chapter-edit-modal" class="override-dialog fullscreen-editor-dialog">
+    <form method="dialog" id="chapter-edit-form" class="fullscreen-editor-form">
       <div class="dialog-header">
         <div>
           <h3 id="chapter-edit-heading">Edit Chapter Content</h3>
           <p class="muted small" id="chapter-edit-desc">
-            Edit any text, slide bullet, code snippet, or quiz question directly without regenerating with AI. Changes sync automatically to exports and saved courses.
+            Edit any slide, bullet point, lab step, code snippet, or quiz question directly in full-screen view. Changes sync automatically to exports and saved courses.
           </p>
         </div>
         <button type="button" class="btn-close" id="btn-close-chapter-edit" aria-label="Close modal">&times;</button>
@@ -1295,7 +1341,7 @@
 
       <div id="chapter-edit-alert" class="error-banner hidden" style="margin:0.85rem 1.35rem 0;"></div>
 
-      <div class="dialog-body" id="chapter-edit-fields"></div>
+      <div class="dialog-body fullscreen-editor-body" id="chapter-edit-fields"></div>
 
       <div class="dialog-footer">
         <button type="button" class="btn secondary" id="btn-cancel-chapter-edit">Cancel</button>
@@ -1397,6 +1443,6 @@
     <input type="hidden" name="template_id" id="dl-template-id" value="" />
   </form>
 
-  <script src="/static/app.js?v=2.0.0"></script>
+  <script src="/static/app.js?v=2.0.1"></script>
 </body>
 </html>

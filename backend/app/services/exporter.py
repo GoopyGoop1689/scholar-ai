@@ -25,10 +25,25 @@ os.makedirs(UPLOADED_TEMPLATES_DIR, exist_ok=True)
 _TEMPLATE_ID_RE = re.compile(r"^[a-f0-9]{12,36}$")
 
 
+def _strip_markdown_and_polish(text: Optional[str]) -> str:
+    """Removes raw Markdown formatting symbols (**bold**, __bold__, ###) and fixes double punctuation for clean slides/PDFs."""
+    if not text:
+        return ""
+    s = str(text)
+    s = re.sub(r"^\s{0,3}#{1,6}\s+", "", s, flags=re.MULTILINE)
+    s = re.sub(r"\*\*([^\*\n]+?)\*\*", r"\1", s)
+    s = re.sub(r"__([^_\n]+?)__", r"\1", s)
+    s = re.sub(r"(?<!\*)\*([^\*\n]+?)\*(?!\*)", r"\1", s)
+    s = s.replace("**", "")
+    s = re.sub(r"(?<!\.)\.\.(?!\.)", ".", s)
+    s = re.sub(r"([?!])\.", r"\1", s)
+    return s.strip()
+
+
 def _sanitize_pdf_text(text: Optional[str]) -> str:
     """
-    Normalizes Unicode punctuation/symbols to clean ASCII/Latin-1 equivalents so FPDF built-in
-    Helvetica/Courier fonts render every character cleanly without encoding errors.
+    Strips raw markdown symbols and normalizes Unicode punctuation/symbols to clean ASCII/Latin-1
+    equivalents so FPDF built-in Helvetica/Courier fonts render every character cleanly.
     """
     if not text:
         return ""
@@ -51,7 +66,7 @@ def _sanitize_pdf_text(text: Optional[str]) -> str:
         "\u2260": "!=",
         "\u00a0": " ",
     }
-    out = str(text)
+    out = _strip_markdown_and_polish(str(text))
     for k, v in replacements.items():
         out = out.replace(k, v)
     return out.encode("latin-1", errors="replace").decode("latin-1")
@@ -193,6 +208,10 @@ class LessonResourceExporter:
         accent_rgb: Tuple[int, int, int] = (79, 70, 229),
         title_rgb: Tuple[int, int, int] = (15, 23, 42)
     ):
+        title_text = _strip_markdown_and_polish(title_text)
+        subtitle_tag = _strip_markdown_and_polish(subtitle_tag)
+        body_bullets = [_strip_markdown_and_polish(b) for b in (body_bullets or []) if _strip_markdown_and_polish(b)]
+        speaker_notes = _strip_markdown_and_polish(speaker_notes)
         title_layout, content_layout, blank_layout = cls._pick_template_layouts(prs)
 
         if is_templated:
