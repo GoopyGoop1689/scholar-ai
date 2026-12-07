@@ -610,6 +610,7 @@ function bindStudioControls() {
   bindToggleAllDetails("btn-toggle-all-quizzes", "chapter-mini-quizzes");
 
   bindGoogleFormsModal();
+  bindQuizExportModal();
   bindRegenSectionModal();
   bindChapterEditModal();
 
@@ -1135,8 +1136,71 @@ window.exportQuizCsv = function (chapterIndex = "") {
   submitNativeDownloadForm("csv", "quiz", "", chapterIndex);
 };
 
+window.exportQuizPptx = function (chapterIndex = "") {
+  submitNativeDownloadForm("quiz_pptx", "quiz", "", chapterIndex);
+};
+
+window.exportQuizBlackboard = function (chapterIndex = "") {
+  submitNativeDownloadForm("blackboard", "quiz", "", chapterIndex);
+};
+
 window.exportGoogleFormsScript = function (chapterIndex = "") {
   submitNativeDownloadForm("gs", "quiz", "", chapterIndex);
+};
+
+function bindQuizExportModal() {
+  const modal = document.getElementById("quiz-export-modal");
+  const form = document.getElementById("quiz-export-form");
+  if (!modal || !form) return;
+
+  document.getElementById("btn-close-quiz-export")?.addEventListener("click", () => modal.close());
+  document.getElementById("btn-cancel-quiz-export")?.addEventListener("click", () => modal.close());
+
+  const cards = Array.from(form.querySelectorAll("[data-quiz-fmt]"));
+  cards.forEach((card) => {
+    const radio = card.querySelector("input[type='radio']");
+    radio?.addEventListener("change", () => {
+      cards.forEach((c) => c.classList.toggle("active", c === card));
+    });
+  });
+
+  form.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const chosen = form.querySelector("input[name='quiz_export_format']:checked")?.value || "quiz_pptx";
+    const chIdx = state.activeQuizExportChapterIndex || "";
+    modal.close();
+
+    if (chosen === "quiz_pptx") {
+      window.exportQuizPptx(chIdx);
+    } else if (chosen === "blackboard") {
+      window.exportQuizBlackboard(chIdx);
+    } else if (chosen === "gforms") {
+      window.openGoogleFormsModal(chIdx);
+    } else if (chosen === "quiz_student") {
+      window.exportCurrentModulePdf("quiz_student", chIdx);
+    } else if (chosen === "quiz_answer_key") {
+      window.exportCurrentModulePdf("quiz_answer_key", chIdx);
+    } else if (chosen === "csv") {
+      window.exportQuizCsv(chIdx);
+    }
+  });
+}
+
+window.openQuizExportModal = function (chapterIndex = "") {
+  if (!state.currentModule) {
+    showError("No course module loaded to export yet.");
+    return;
+  }
+  const modal = document.getElementById("quiz-export-modal");
+  if (!modal) return;
+  state.activeQuizExportChapterIndex = chapterIndex ? String(chapterIndex) : "";
+  const titleEl = document.getElementById("quiz-export-modal-title");
+  if (titleEl) {
+    titleEl.textContent = chapterIndex
+      ? `Export Chapter ${chapterIndex} Mini Quiz — Choose Format`
+      : "Export Full Quiz — Choose Format";
+  }
+  modal.showModal();
 };
 
 function bindGoogleFormsModal() {
@@ -2151,9 +2215,34 @@ function renderChapterSlideSets(module) {
   const container = document.getElementById("theory-slides");
   if (!container) return;
 
-  container.innerHTML = sets
-    .map(
-      (ch, idx) => `
+  const refList = (module.citations || []).slice(0, 8);
+  const finalRefSlideHtml = `
+    <div class="final-ref-slide-card" id="final-references-slide-preview">
+      <div class="flex-between" style="margin-bottom:0.45rem; gap:0.5rem; flex-wrap:wrap;">
+        <h4 style="margin:0; font-size:0.9rem; color:var(--primary-hover);">Final Slide (Auto-Included in .pptx &amp; .pdf): References &amp; Source Credits</h4>
+        <span class="badge published" style="margin:0;">${refList.length} Source${refList.length === 1 ? "" : "s"} Credited</span>
+      </div>
+      ${
+        refList.length
+          ? `<ol class="rule-list" style="margin:0; font-size:0.8rem;">
+              ${refList
+                .map(
+                  (c) => `<li><strong>${escapeHtml(c.title)}</strong>${
+                    c.url
+                      ? ` — <a href="${escapeHtml(c.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(c.url)}</a>`
+                      : ""
+                  }</li>`
+                )
+                .join("")}
+            </ol>`
+          : `<p class="muted small" style="margin:0;">Aligned to educator syllabus and peer-reviewed subject standards via Scholar.AI.</p>`
+      }
+    </div>`;
+
+  container.innerHTML =
+    sets
+      .map(
+        (ch, idx) => `
       <details class="citation-item expandable-details chapter-draggable" data-chapter-idx="${idx}" style="margin-bottom:0.85rem;">
         <summary class="uniform-card-header expandable-summary">
           <div class="chapter-title-with-handle">
@@ -2204,8 +2293,8 @@ function renderChapterSlideSets(module) {
             .join("")}
         </div>
       </details>`
-    )
-    .join("");
+      )
+      .join("") + finalRefSlideHtml;
 
   bindExpandableDetailsArrows(container);
   bindChapterDragAndDrop(container);
@@ -2683,6 +2772,15 @@ function renderChapterMiniQuizzes(module) {
               </button>
               <div class="chapter-menu-dropdown hidden">
                 <span class="chapter-menu-group-label">Export Mini Quiz</span>
+                <button type="button" class="chapter-menu-item" onclick="closeAllChapterMenus(); openQuizExportModal(${
+                  ch.chapter_number
+                })">Choose Export Format...</button>
+                <button type="button" class="chapter-menu-item" onclick="closeAllChapterMenus(); exportQuizPptx(${
+                  ch.chapter_number
+                })">Quiz Slides (.pptx — Q&amp;A)</button>
+                <button type="button" class="chapter-menu-item" onclick="closeAllChapterMenus(); exportQuizBlackboard(${
+                  ch.chapter_number
+                })">Blackboard Quiz (.txt)</button>
                 <button type="button" class="chapter-menu-item" onclick="closeAllChapterMenus(); exportCurrentModulePdf('quiz_student', ${
                   ch.chapter_number
                 })">Printable Student Quiz (.pdf)</button>
@@ -4336,150 +4434,311 @@ function bindRegenSectionModal() {
   bindRegenCompareModal();
 }
 
-function renderRegenComparisonSnapshot(mod, sectionName, chapterIndices = []) {
-  if (!mod) return `<p class="muted">No content available.</p>`;
+// Word-level LCS diff highlighter for side-by-side regeneration preview (XSS-safe)
+function computeWordDiffHtml(oldText = "", newText = "") {
+  const aStr = String(oldText || "").replace(/\*\*/g, "").trim();
+  const bStr = String(newText || "").replace(/\*\*/g, "").trim();
+  if (aStr === bStr) {
+    const clean = formatInlineRichHtml(aStr);
+    return { oldHtml: clean, newHtml: clean, changed: false };
+  }
+  const aTokens = aStr ? aStr.split(/\s+/) : [];
+  const bTokens = bStr ? bStr.split(/\s+/) : [];
+  const m = aTokens.length;
+  const n = bTokens.length;
+
+  // Guard against huge O(m*n) tables by falling back to sentence-level diff for very long texts
+  if (m * n > 90000) {
+    return {
+      oldHtml: aStr ? `<mark class="diff-removed">${escapeHtml(aStr)}</mark>` : "",
+      newHtml: bStr ? `<mark class="diff-added">${escapeHtml(bStr)}</mark>` : "",
+      changed: true
+    };
+  }
+
+  const dp = Array.from({ length: m + 1 }, () => new Uint16Array(n + 1));
+  for (let i = m - 1; i >= 0; i--) {
+    for (let j = n - 1; j >= 0; j--) {
+      if (aTokens[i] === bTokens[j]) {
+        dp[i][j] = dp[i + 1][j + 1] + 1;
+      } else {
+        dp[i][j] = dp[i + 1][j] >= dp[i][j + 1] ? dp[i + 1][j] : dp[i][j + 1];
+      }
+    }
+  }
+
+  const oldParts = [];
+  const newParts = [];
+  let remBuf = [];
+  let addBuf = [];
+  const flushRem = () => {
+    if (remBuf.length) {
+      oldParts.push(`<mark class="diff-removed">${escapeHtml(remBuf.join(" "))}</mark>`);
+      remBuf = [];
+    }
+  };
+  const flushAdd = () => {
+    if (addBuf.length) {
+      newParts.push(`<mark class="diff-added">${escapeHtml(addBuf.join(" "))}</mark>`);
+      addBuf = [];
+    }
+  };
+
+  let i = 0;
+  let j = 0;
+  while (i < m && j < n) {
+    if (aTokens[i] === bTokens[j]) {
+      flushRem();
+      flushAdd();
+      const safeTok = escapeHtml(aTokens[i]);
+      oldParts.push(safeTok);
+      newParts.push(safeTok);
+      i++;
+      j++;
+    } else if (dp[i + 1][j] >= dp[i][j + 1]) {
+      remBuf.push(aTokens[i++]);
+    } else {
+      addBuf.push(bTokens[j++]);
+    }
+  }
+  while (i < m) remBuf.push(aTokens[i++]);
+  while (j < n) addBuf.push(bTokens[j++]);
+  flushRem();
+  flushAdd();
+
+  return {
+    oldHtml: oldParts.join(" "),
+    newHtml: newParts.join(" "),
+    changed: true
+  };
+}
+
+function renderListDiffPair(oldList = [], newList = []) {
+  const maxLen = Math.max(oldList.length, newList.length);
+  const oldItems = [];
+  const newItems = [];
+  let anyChanged = false;
+  for (let i = 0; i < maxLen; i++) {
+    const o = oldList[i] ?? "";
+    const nw = newList[i] ?? "";
+    const d = computeWordDiffHtml(o, nw);
+    if (d.changed) anyChanged = true;
+    if (o) oldItems.push(`<li>${d.oldHtml}</li>`);
+    if (nw) newItems.push(`<li>${d.newHtml}</li>`);
+  }
+  return {
+    oldHtml: oldItems.join(""),
+    newHtml: newItems.join(""),
+    changed: anyChanged
+  };
+}
+
+function renderRegenComparisonPair(oldMod, newMod, sectionName, chapterIndices = []) {
+  if (!oldMod || !newMod) {
+    return { oldHtml: `<p class="muted">No content available.</p>`, newHtml: `<p class="muted">No content available.</p>` };
+  }
   const numChapters = Math.max(
-    (mod.theory?.slide_breakdown_notes || []).length,
+    (oldMod.theory?.slide_breakdown_notes || []).length,
+    (newMod.theory?.slide_breakdown_notes || []).length,
     getSelectedChapterCount()
   );
 
-  // Specific chapter(s) comparison
+  // Specific chapter(s) comparison with word-level change highlighting
   if (Array.isArray(chapterIndices) && chapterIndices.length > 0) {
     if (sectionName === "theory") {
-      const sets = buildChapterSlideSetsClientSide(mod, numChapters, getSelectedSlidesPerChapter());
-      return chapterIndices
-        .map((chNum) => {
-          const ch = sets[chNum - 1];
-          if (!ch) return "";
-          return `
-            <div class="compare-section-card">
-              <h5>${escapeHtml(ch.chapter_title)}</h5>
-              ${ch.slides
-                .map(
-                  (sl) => `
-                  <div style="margin-bottom:0.6rem;">
-                    <strong>Slide ${escapeHtml(sl.slide_code)}: ${formatInlineRichHtml(sl.slide_title)}</strong>
-                    <ul class="rule-list" style="margin-top:0.2rem; font-size:0.82rem;">
-                      ${(sl.bullets || []).map((b) => `<li>${formatInlineRichHtml(b)}</li>`).join("")}
-                    </ul>
-                  </div>`
-                )
-                .join("")}
-            </div>`;
-        })
-        .join("");
+      const oldSets = buildChapterSlideSetsClientSide(oldMod, numChapters, getSelectedSlidesPerChapter());
+      const newSets = buildChapterSlideSetsClientSide(newMod, numChapters, getSelectedSlidesPerChapter());
+      const oldCards = [];
+      const newCards = [];
+      chapterIndices.forEach((chNum) => {
+        const oCh = oldSets[chNum - 1];
+        const nCh = newSets[chNum - 1];
+        if (!oCh && !nCh) return;
+        const maxSl = Math.max(oCh?.slides?.length || 0, nCh?.slides?.length || 0);
+        const oSlidesHtml = [];
+        const nSlidesHtml = [];
+        let chChanged = false;
+        for (let si = 0; si < maxSl; si++) {
+          const oSl = oCh?.slides?.[si];
+          const nSl = nCh?.slides?.[si];
+          const tDiff = computeWordDiffHtml(oSl?.slide_title || "", nSl?.slide_title || "");
+          const bDiff = renderListDiffPair(oSl?.bullets || [], nSl?.bullets || []);
+          if (tDiff.changed || bDiff.changed) chChanged = true;
+          if (oSl) {
+            oSlidesHtml.push(`<div style="margin-bottom:0.6rem;"><strong>Slide ${escapeHtml(oSl.slide_code)}: ${tDiff.oldHtml}</strong><ul class="rule-list" style="margin-top:0.2rem; font-size:0.82rem;">${bDiff.oldHtml}</ul></div>`);
+          }
+          if (nSl) {
+            nSlidesHtml.push(`<div style="margin-bottom:0.6rem;"><strong>Slide ${escapeHtml(nSl.slide_code)}: ${tDiff.newHtml}</strong><ul class="rule-list" style="margin-top:0.2rem; font-size:0.82rem;">${bDiff.newHtml}</ul></div>`);
+          }
+        }
+        const badge = chChanged ? `<span class="compare-changed-badge">Changed</span>` : "";
+        oldCards.push(`<div class="compare-section-card ${chChanged ? "is-changed" : ""}"><h5>${escapeHtml(oCh?.chapter_title || `Chapter ${chNum}`)}</h5>${oSlidesHtml.join("")}</div>`);
+        newCards.push(`<div class="compare-section-card ${chChanged ? "is-changed" : ""}"><h5>${escapeHtml(nCh?.chapter_title || `Chapter ${chNum}`)}${badge}</h5>${nSlidesHtml.join("")}</div>`);
+      });
+      return { oldHtml: oldCards.join(""), newHtml: newCards.join("") };
     }
     if (sectionName === "practical_application") {
-      const labs = buildChapterPracticalLabsClientSide(mod, numChapters);
-      return chapterIndices
-        .map((chNum) => {
-          const lab = labs[chNum - 1];
-          if (!lab) return "";
-          return `
-            <div class="compare-section-card">
-              <h5>${escapeHtml(lab.chapter_title)} — ${formatInlineRichHtml(lab.lab_title)}</h5>
-              ${(lab.steps || [])
-                .map(
-                  (st) => `<p style="margin-bottom:0.45rem;"><strong>Step ${st.step_number}:</strong> ${formatInlineRichHtml(st.instruction)}<br/><span class="muted small">Expected: ${formatInlineRichHtml(st.expected_outcome)}</span></p>`
-                )
-                .join("")}
-            </div>`;
-        })
-        .join("");
+      const oldLabs = buildChapterPracticalLabsClientSide(oldMod, numChapters);
+      const newLabs = buildChapterPracticalLabsClientSide(newMod, numChapters);
+      const oldCards = [];
+      const newCards = [];
+      chapterIndices.forEach((chNum) => {
+        const oLab = oldLabs[chNum - 1];
+        const nLab = newLabs[chNum - 1];
+        const titleDiff = computeWordDiffHtml(oLab?.lab_title || "", nLab?.lab_title || "");
+        const maxSt = Math.max(oLab?.steps?.length || 0, nLab?.steps?.length || 0);
+        const oSteps = [];
+        const nSteps = [];
+        let changed = titleDiff.changed;
+        for (let si = 0; si < maxSt; si++) {
+          const os = oLab?.steps?.[si];
+          const ns = nLab?.steps?.[si];
+          const iDiff = computeWordDiffHtml(os?.instruction || "", ns?.instruction || "");
+          const eDiff = computeWordDiffHtml(os?.expected_outcome || "", ns?.expected_outcome || "");
+          if (iDiff.changed || eDiff.changed) changed = true;
+          if (os) oSteps.push(`<p style="margin-bottom:0.45rem;"><strong>Step ${os.step_number}:</strong> ${iDiff.oldHtml}<br/><span class="muted small">Expected: ${eDiff.oldHtml}</span></p>`);
+          if (ns) nSteps.push(`<p style="margin-bottom:0.45rem;"><strong>Step ${ns.step_number}:</strong> ${iDiff.newHtml}<br/><span class="muted small">Expected: ${eDiff.newHtml}</span></p>`);
+        }
+        const badge = changed ? `<span class="compare-changed-badge">Changed</span>` : "";
+        oldCards.push(`<div class="compare-section-card ${changed ? "is-changed" : ""}"><h5>${escapeHtml(oLab?.chapter_title || `Chapter ${chNum}`)} — ${titleDiff.oldHtml}</h5>${oSteps.join("")}</div>`);
+        newCards.push(`<div class="compare-section-card ${changed ? "is-changed" : ""}"><h5>${escapeHtml(nLab?.chapter_title || `Chapter ${chNum}`)} — ${titleDiff.newHtml}${badge}</h5>${nSteps.join("")}</div>`);
+      });
+      return { oldHtml: oldCards.join(""), newHtml: newCards.join("") };
     }
     if (sectionName === "problem_solving_scenario") {
-      const chals = buildChapterMiniChallengesClientSide(mod, numChapters);
-      return chapterIndices
-        .map((chNum) => {
-          const ch = chals[chNum - 1];
-          if (!ch) return "";
-          return `
-            <div class="compare-section-card">
-              <h5>${escapeHtml(ch.chapter_title)}</h5>
-              <p style="margin-bottom:0.4rem;">${formatInlineRichHtml(ch.mini_scenario)}</p>
-              <p><strong>Prompt:</strong> ${formatInlineRichHtml(ch.prompt)}</p>
-            </div>`;
-        })
-        .join("");
+      const oldChals = buildChapterMiniChallengesClientSide(oldMod, numChapters);
+      const newChals = buildChapterMiniChallengesClientSide(newMod, numChapters);
+      const oldCards = [];
+      const newCards = [];
+      chapterIndices.forEach((chNum) => {
+        const oc = oldChals[chNum - 1];
+        const nc = newChals[chNum - 1];
+        const sDiff = computeWordDiffHtml(oc?.mini_scenario || "", nc?.mini_scenario || "");
+        const pDiff = computeWordDiffHtml(oc?.prompt || "", nc?.prompt || "");
+        const changed = sDiff.changed || pDiff.changed;
+        const badge = changed ? `<span class="compare-changed-badge">Changed</span>` : "";
+        oldCards.push(`<div class="compare-section-card ${changed ? "is-changed" : ""}"><h5>${escapeHtml(oc?.chapter_title || `Chapter ${chNum}`)}</h5><p style="margin-bottom:0.4rem;">${sDiff.oldHtml}</p><p><strong>Prompt:</strong> ${pDiff.oldHtml}</p></div>`);
+        newCards.push(`<div class="compare-section-card ${changed ? "is-changed" : ""}"><h5>${escapeHtml(nc?.chapter_title || `Chapter ${chNum}`)}${badge}</h5><p style="margin-bottom:0.4rem;">${sDiff.newHtml}</p><p><strong>Prompt:</strong> ${pDiff.newHtml}</p></div>`);
+      });
+      return { oldHtml: oldCards.join(""), newHtml: newCards.join("") };
     }
-    const quizzes = buildChapterMiniQuizzesClientSide(mod, numChapters);
-    return chapterIndices
-      .map((chNum) => {
-        const ch = quizzes[chNum - 1];
-        if (!ch) return "";
-        return `
-          <div class="compare-section-card">
-            <h5>${escapeHtml(ch.chapter_title)}</h5>
-            ${(ch.questions || [])
-              .map(
-                (q, qi) => `<p style="margin-bottom:0.45rem;"><strong>Q${qi + 1}.</strong> ${formatInlineRichHtml(q.prompt)}<br/><span class="muted small">Answer: ${escapeHtml(q.correct_answer)}</span></p>`
-              )
-              .join("")}
-          </div>`;
-      })
-      .join("");
+    const oldQz = buildChapterMiniQuizzesClientSide(oldMod, numChapters);
+    const newQz = buildChapterMiniQuizzesClientSide(newMod, numChapters);
+    const oldCards = [];
+    const newCards = [];
+    chapterIndices.forEach((chNum) => {
+      const oq = oldQz[chNum - 1];
+      const nq = newQz[chNum - 1];
+      const maxQ = Math.max(oq?.questions?.length || 0, nq?.questions?.length || 0);
+      const oQHtml = [];
+      const nQHtml = [];
+      let changed = false;
+      for (let qi = 0; qi < maxQ; qi++) {
+        const qa = oq?.questions?.[qi];
+        const qb = nq?.questions?.[qi];
+        const pDiff = computeWordDiffHtml(qa?.prompt || "", qb?.prompt || "");
+        const aDiff = computeWordDiffHtml(qa?.correct_answer || "", qb?.correct_answer || "");
+        if (pDiff.changed || aDiff.changed) changed = true;
+        if (qa) oQHtml.push(`<p style="margin-bottom:0.45rem;"><strong>Q${qi + 1}.</strong> ${pDiff.oldHtml}<br/><span class="muted small">Answer: ${aDiff.oldHtml}</span></p>`);
+        if (qb) nQHtml.push(`<p style="margin-bottom:0.45rem;"><strong>Q${qi + 1}.</strong> ${pDiff.newHtml}<br/><span class="muted small">Answer: ${aDiff.newHtml}</span></p>`);
+      }
+      const badge = changed ? `<span class="compare-changed-badge">Changed</span>` : "";
+      oldCards.push(`<div class="compare-section-card ${changed ? "is-changed" : ""}"><h5>${escapeHtml(oq?.chapter_title || `Chapter ${chNum}`)}</h5>${oQHtml.join("")}</div>`);
+      newCards.push(`<div class="compare-section-card ${changed ? "is-changed" : ""}"><h5>${escapeHtml(nq?.chapter_title || `Chapter ${chNum}`)}${badge}</h5>${nQHtml.join("")}</div>`);
+    });
+    return { oldHtml: oldCards.join(""), newHtml: newCards.join("") };
   }
 
-  // Entire section comparison
+  // Entire section comparison with word-level change highlights
   if (sectionName === "theory") {
-    const t = mod.theory || {};
-    return `
-      <div class="compare-section-card">
-        <h5>${formatInlineRichHtml(t.title || "Theory")}</h5>
-        <div class="prose-box rich-prose" style="padding:0.75rem; margin-bottom:0.65rem;">${formatRichProseHtml(t.detailed_explanation || "")}</div>
-        <strong>Key Concepts:</strong>
-        <p class="small" style="margin:0.2rem 0 0.55rem;">${(t.foundational_concepts || []).map((c) => escapeHtml(c)).join(" • ")}</p>
-        <strong>Key Rules &amp; Principles:</strong>
-        <ul class="rule-list" style="margin-top:0.25rem; font-size:0.82rem;">
-          ${(t.core_syntax_or_rules || []).map((r) => `<li>${formatInlineRichHtml(r)}</li>`).join("")}
-        </ul>
-      </div>`;
+    const ot = oldMod.theory || {};
+    const nt = newMod.theory || {};
+    const titleDiff = computeWordDiffHtml(ot.title || "", nt.title || "");
+    const expDiff = computeWordDiffHtml(ot.detailed_explanation || "", nt.detailed_explanation || "");
+    const conDiff = renderListDiffPair(ot.foundational_concepts || [], nt.foundational_concepts || []);
+    const ruleDiff = renderListDiffPair(ot.core_syntax_or_rules || [], nt.core_syntax_or_rules || []);
+    const changed = titleDiff.changed || expDiff.changed || conDiff.changed || ruleDiff.changed;
+    const badge = changed ? `<span class="compare-changed-badge">Changed</span>` : "";
+    return {
+      oldHtml: `
+        <div class="compare-section-card ${changed ? "is-changed" : ""}">
+          <h5>${titleDiff.oldHtml}</h5>
+          <div class="prose-box" style="padding:0.75rem; margin-bottom:0.65rem; white-space:normal;">${expDiff.oldHtml}</div>
+          <strong>Key Concepts:</strong>
+          <ul class="rule-list" style="margin:0.2rem 0 0.55rem; font-size:0.82rem;">${conDiff.oldHtml}</ul>
+          <strong>Key Rules &amp; Principles:</strong>
+          <ul class="rule-list" style="margin-top:0.25rem; font-size:0.82rem;">${ruleDiff.oldHtml}</ul>
+        </div>`,
+      newHtml: `
+        <div class="compare-section-card ${changed ? "is-changed" : ""}">
+          <h5>${titleDiff.newHtml}${badge}</h5>
+          <div class="prose-box" style="padding:0.75rem; margin-bottom:0.65rem; white-space:normal;">${expDiff.newHtml}</div>
+          <strong>Key Concepts:</strong>
+          <ul class="rule-list" style="margin:0.2rem 0 0.55rem; font-size:0.82rem;">${conDiff.newHtml}</ul>
+          <strong>Key Rules &amp; Principles:</strong>
+          <ul class="rule-list" style="margin-top:0.25rem; font-size:0.82rem;">${ruleDiff.newHtml}</ul>
+        </div>`
+    };
   }
   if (sectionName === "practical_application") {
-    const p = mod.practical_application || {};
-    return `
-      <div class="compare-section-card">
-        <h5>${formatInlineRichHtml(p.project_title || "Practical Lab")}</h5>
-        ${(p.steps || [])
-          .map(
-            (st) => `
-            <div style="margin-bottom:0.65rem;">
-              <strong>Step ${st.step_number}: ${formatInlineRichHtml(st.instruction)}</strong>
-              ${st.code_or_command ? `<pre class="code-block" style="padding:0.6rem; font-size:0.76rem;"><code>${escapeHtml(st.code_or_command)}</code></pre>` : ""}
-              <div class="muted small">Expected: ${formatInlineRichHtml(st.expected_outcome)}</div>
-            </div>`
-          )
-          .join("")}
-      </div>`;
+    const op = oldMod.practical_application || {};
+    const np = newMod.practical_application || {};
+    const tDiff = computeWordDiffHtml(op.project_title || "", np.project_title || "");
+    const maxSt = Math.max(op.steps?.length || 0, np.steps?.length || 0);
+    const oSteps = [];
+    const nSteps = [];
+    let changed = tDiff.changed;
+    for (let si = 0; si < maxSt; si++) {
+      const os = op.steps?.[si];
+      const ns = np.steps?.[si];
+      const iDiff = computeWordDiffHtml(os?.instruction || "", ns?.instruction || "");
+      const eDiff = computeWordDiffHtml(os?.expected_outcome || "", ns?.expected_outcome || "");
+      if (iDiff.changed || eDiff.changed) changed = true;
+      if (os) oSteps.push(`<div style="margin-bottom:0.65rem;"><strong>Step ${os.step_number}: ${iDiff.oldHtml}</strong>${os.code_or_command ? `<pre class="code-block" style="padding:0.6rem; font-size:0.76rem;"><code>${escapeHtml(os.code_or_command)}</code></pre>` : ""}<div class="muted small">Expected: ${eDiff.oldHtml}</div></div>`);
+      if (ns) nSteps.push(`<div style="margin-bottom:0.65rem;"><strong>Step ${ns.step_number}: ${iDiff.newHtml}</strong>${ns.code_or_command ? `<pre class="code-block" style="padding:0.6rem; font-size:0.76rem;"><code>${escapeHtml(ns.code_or_command)}</code></pre>` : ""}<div class="muted small">Expected: ${eDiff.newHtml}</div></div>`);
+    }
+    const badge = changed ? `<span class="compare-changed-badge">Changed</span>` : "";
+    return {
+      oldHtml: `<div class="compare-section-card ${changed ? "is-changed" : ""}"><h5>${tDiff.oldHtml}</h5>${oSteps.join("")}</div>`,
+      newHtml: `<div class="compare-section-card ${changed ? "is-changed" : ""}"><h5>${tDiff.newHtml}${badge}</h5>${nSteps.join("")}</div>`
+    };
   }
   if (sectionName === "problem_solving_scenario") {
-    const sc = mod.problem_solving_scenario || {};
-    return `
-      <div class="compare-section-card">
-        <h5>${formatInlineRichHtml(sc.scenario_title || "Problem Challenge")}</h5>
-        <div class="prose-box rich-prose" style="padding:0.75rem; margin-bottom:0.6rem;">${formatRichProseHtml(sc.background_context || "")}</div>
-        <p style="margin-bottom:0.55rem;"><strong>Challenge:</strong> ${formatInlineRichHtml(sc.unguided_challenge || "")}</p>
-        <strong>Hints:</strong>
-        <ul class="rule-list" style="margin-top:0.2rem; font-size:0.82rem;">
-          ${(sc.hints || []).map((h) => `<li>${formatInlineRichHtml(h)}</li>`).join("")}
-        </ul>
-      </div>`;
+    const osc = oldMod.problem_solving_scenario || {};
+    const nsc = newMod.problem_solving_scenario || {};
+    const tDiff = computeWordDiffHtml(osc.scenario_title || "", nsc.scenario_title || "");
+    const bDiff = computeWordDiffHtml(osc.background_context || "", nsc.background_context || "");
+    const cDiff = computeWordDiffHtml(osc.unguided_challenge || "", nsc.unguided_challenge || "");
+    const hDiff = renderListDiffPair(osc.hints || [], nsc.hints || []);
+    const changed = tDiff.changed || bDiff.changed || cDiff.changed || hDiff.changed;
+    const badge = changed ? `<span class="compare-changed-badge">Changed</span>` : "";
+    return {
+      oldHtml: `<div class="compare-section-card ${changed ? "is-changed" : ""}"><h5>${tDiff.oldHtml}</h5><div class="prose-box" style="padding:0.75rem; margin-bottom:0.6rem; white-space:normal;">${bDiff.oldHtml}</div><p style="margin-bottom:0.55rem;"><strong>Challenge:</strong> ${cDiff.oldHtml}</p><strong>Hints:</strong><ul class="rule-list" style="margin-top:0.2rem; font-size:0.82rem;">${hDiff.oldHtml}</ul></div>`,
+      newHtml: `<div class="compare-section-card ${changed ? "is-changed" : ""}"><h5>${tDiff.newHtml}${badge}</h5><div class="prose-box" style="padding:0.75rem; margin-bottom:0.6rem; white-space:normal;">${bDiff.newHtml}</div><p style="margin-bottom:0.55rem;"><strong>Challenge:</strong> ${cDiff.newHtml}</p><strong>Hints:</strong><ul class="rule-list" style="margin-top:0.2rem; font-size:0.82rem;">${hDiff.newHtml}</ul></div>`
+    };
   }
-  const qz = mod.mini_assessment || {};
-  return `
-    <div class="compare-section-card">
-      <h5>${formatInlineRichHtml(qz.assessment_title || "Quiz")}</h5>
-      ${(qz.questions || [])
-        .map(
-          (q, qi) => `
-          <div style="margin-bottom:0.65rem; padding-bottom:0.5rem; border-bottom:1px solid var(--border);">
-            <strong>Q${qi + 1}. ${formatInlineRichHtml(q.prompt)}</strong>
-            ${(q.options || []).length ? `<ul class="rule-list" style="margin:0.25rem 0; font-size:0.8rem;">${q.options.map((o) => `<li>${escapeHtml(o.key)}. ${formatInlineRichHtml(o.text)}</li>`).join("")}</ul>` : ""}
-            <div class="small" style="color:var(--emerald);"><strong>Answer:</strong> ${escapeHtml(q.correct_answer)} — ${formatInlineRichHtml(q.explanation)}</div>
-          </div>`
-        )
-        .join("")}
-    </div>`;
+  const oq = oldMod.mini_assessment || {};
+  const nq = newMod.mini_assessment || {};
+  const tDiff = computeWordDiffHtml(oq.assessment_title || "", nq.assessment_title || "");
+  const maxQ = Math.max(oq.questions?.length || 0, nq.questions?.length || 0);
+  const oItems = [];
+  const nItems = [];
+  let changed = tDiff.changed;
+  for (let qi = 0; qi < maxQ; qi++) {
+    const qa = oq.questions?.[qi];
+    const qb = nq.questions?.[qi];
+    const pDiff = computeWordDiffHtml(qa?.prompt || "", qb?.prompt || "");
+    const aDiff = computeWordDiffHtml(qa?.correct_answer || "", qb?.correct_answer || "");
+    const eDiff = computeWordDiffHtml(qa?.explanation || "", qb?.explanation || "");
+    if (pDiff.changed || aDiff.changed || eDiff.changed) changed = true;
+    if (qa) oItems.push(`<div style="margin-bottom:0.65rem; padding-bottom:0.5rem; border-bottom:1px solid var(--border);"><strong>Q${qi + 1}. ${pDiff.oldHtml}</strong><div class="small" style="margin-top:0.25rem;"><strong>Answer:</strong> ${aDiff.oldHtml} — ${eDiff.oldHtml}</div></div>`);
+    if (qb) nItems.push(`<div style="margin-bottom:0.65rem; padding-bottom:0.5rem; border-bottom:1px solid var(--border);"><strong>Q${qi + 1}. ${pDiff.newHtml}</strong><div class="small" style="margin-top:0.25rem; color:var(--emerald);"><strong>Answer:</strong> ${aDiff.newHtml} — ${eDiff.newHtml}</div></div>`);
+  }
+  const badge = changed ? `<span class="compare-changed-badge">Changed</span>` : "";
+  return {
+    oldHtml: `<div class="compare-section-card ${changed ? "is-changed" : ""}"><h5>${tDiff.oldHtml}</h5>${oItems.join("")}</div>`,
+    newHtml: `<div class="compare-section-card ${changed ? "is-changed" : ""}"><h5>${tDiff.newHtml}${badge}</h5>${nItems.join("")}</div>`
+  };
 }
 
 function bindRegenCompareModal() {
@@ -4561,8 +4820,14 @@ function openRegenCompareModal(payload) {
   if (headingEl) headingEl.textContent = `Compare Changes: ${scopeText}`;
   if (metaEl) metaEl.textContent = `Generated in ${payload.latencySeconds ?? "—"}s. Nothing is saved until you click "Keep New AI Version".`;
 
-  oldEl.innerHTML = renderRegenComparisonSnapshot(payload.oldModule, payload.sectionName, payload.chapterIndices);
-  newEl.innerHTML = renderRegenComparisonSnapshot(payload.newModule, payload.sectionName, payload.chapterIndices);
+  const diffPair = renderRegenComparisonPair(
+    payload.oldModule,
+    payload.newModule,
+    payload.sectionName,
+    payload.chapterIndices
+  );
+  oldEl.innerHTML = diffPair.oldHtml;
+  newEl.innerHTML = diffPair.newHtml;
   modal.showModal();
 }
 

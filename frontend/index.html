@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Lexend:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/styles.css?v=2.0.2" />
+  <link rel="stylesheet" href="/static/styles.css?v=2.0.3" />
 </head>
 <body>
   <!-- =========================================================================
@@ -694,23 +694,12 @@
               <div class="tier-header uniform-card-header">
                 <div>
                   <h3 id="quiz-title">Module Quiz</h3>
-                  <p class="muted small" style="margin-top:0.2rem;">Export printable student handouts, answer keys, or Google Forms scripts, or edit any question directly.</p>
+                  <p class="muted small" style="margin-top:0.2rem;">Export as interactive PowerPoint slides (Question → Answer), Blackboard quiz (.txt), Google Forms, PDFs, or edit any question directly.</p>
                 </div>
                 <div class="uniform-right-actions">
-                  <div class="chapter-menu-wrap" onclick="event.stopPropagation();">
-                    <button type="button" class="btn primary small-btn" onclick="toggleChapterActionMenu(this)">
-                      Export Quiz ▾
-                    </button>
-                    <div class="chapter-menu-dropdown hidden">
-                      <span class="chapter-menu-group-label">Printable Handouts</span>
-                      <button type="button" class="chapter-menu-item" onclick="closeAllChapterMenus(); exportCurrentModulePdf('quiz_student')">Printable Student Quiz (.pdf)</button>
-                      <button type="button" class="chapter-menu-item" onclick="closeAllChapterMenus(); exportCurrentModulePdf('quiz_answer_key')">Teacher Answer Key (.pdf)</button>
-                      <div class="chapter-menu-divider"></div>
-                      <span class="chapter-menu-group-label">Online Form Import</span>
-                      <button type="button" class="chapter-menu-item" onclick="closeAllChapterMenus(); openGoogleFormsModal('')">Export to Google Forms (.gs)</button>
-                      <button type="button" class="chapter-menu-item" onclick="closeAllChapterMenus(); exportQuizCsv('')">Export Spreadsheet (.csv)</button>
-                    </div>
-                  </div>
+                  <button type="button" class="btn primary small-btn" id="btn-open-quiz-export-modal" onclick="openQuizExportModal('')">
+                    Export Quiz...
+                  </button>
                   <button type="button" class="btn outline small-btn" onclick="openFullQuizManualEditor()">
                     Edit Quiz
                   </button>
@@ -1279,15 +1268,95 @@
   </dialog>
 
   <!-- =======================================================================
-       MODAL DIALOG: SIDE-BY-SIDE OLD VS NEW REGENERATION REVIEW (v2.0.1)
+       MODAL DIALOG: QUIZ EXPORT FORMAT PICKER (PPTX / BLACKBOARD / GOOGLE FORMS / PDF / CSV)
+       ======================================================================= -->
+  <dialog id="quiz-export-modal" class="override-dialog" style="max-width:650px;">
+    <form method="dialog" id="quiz-export-form">
+      <div class="dialog-header">
+        <div>
+          <h3 id="quiz-export-modal-title">Export Quiz — Choose Format</h3>
+          <p class="muted small" id="quiz-export-modal-desc">
+            Select how you want to export this quiz (for live classroom presentation, Blackboard LMS upload, Google Forms, or printing).
+          </p>
+        </div>
+        <button type="button" class="btn-close" id="btn-close-quiz-export" aria-label="Close modal">&times;</button>
+      </div>
+
+      <div class="dialog-body">
+        <div class="quiz-format-grid" id="quiz-export-format-grid">
+          <label class="target-choice-card active" data-quiz-fmt="quiz_pptx">
+            <input type="radio" name="quiz_export_format" value="quiz_pptx" checked />
+            <div>
+              <strong>Interactive Quiz Slides (.pptx)</strong>
+              <p class="muted small">One slide per question followed immediately by its answer &amp; explanation slide, styled with your slide template + final references slide.</p>
+            </div>
+          </label>
+
+          <label class="target-choice-card" data-quiz-fmt="blackboard">
+            <input type="radio" name="quiz_export_format" value="blackboard" />
+            <div>
+              <strong>Blackboard Learn Quiz (.txt)</strong>
+              <p class="muted small">Official Blackboard tab-delimited format (<code>MC</code> / <code>SR</code>) ready for <em>Tests, Surveys, and Pools → Upload Questions</em>.</p>
+            </div>
+          </label>
+
+          <label class="target-choice-card" data-quiz-fmt="gforms">
+            <input type="radio" name="quiz_export_format" value="gforms" />
+            <div>
+              <strong>Google Forms Auto-Builder (.gs)</strong>
+              <p class="muted small">Creates an auto-graded Google Form quiz with options, answer keys, and student feedback in ~15 seconds.</p>
+            </div>
+          </label>
+
+          <label class="target-choice-card" data-quiz-fmt="quiz_student">
+            <input type="radio" name="quiz_export_format" value="quiz_student" />
+            <div>
+              <strong>Printable Student Quiz (.pdf)</strong>
+              <p class="muted small">Clean printable quiz handout with Student Name/ID header box and no answers shown.</p>
+            </div>
+          </label>
+
+          <label class="target-choice-card" data-quiz-fmt="quiz_answer_key">
+            <input type="radio" name="quiz_export_format" value="quiz_answer_key" />
+            <div>
+              <strong>Teacher Answer Key (.pdf)</strong>
+              <p class="muted small">Complete verified answers and grading explanations for instructors.</p>
+            </div>
+          </label>
+
+          <label class="target-choice-card" data-quiz-fmt="csv">
+            <input type="radio" name="quiz_export_format" value="csv" />
+            <div>
+              <strong>LMS / Spreadsheet Table (.csv)</strong>
+              <p class="muted small">Structured spreadsheet compatible with Excel, Canvas, Moodle, or Kahoot question prep.</p>
+            </div>
+          </label>
+        </div>
+      </div>
+
+      <div class="dialog-footer">
+        <button type="button" class="btn secondary" id="btn-cancel-quiz-export">Cancel</button>
+        <button type="submit" class="btn primary" id="btn-confirm-quiz-export">
+          Export Selected Format
+        </button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- =======================================================================
+       MODAL DIALOG: SIDE-BY-SIDE OLD VS NEW REGENERATION REVIEW (v2.0.3)
        ======================================================================= -->
   <dialog id="regen-compare-modal" class="override-dialog fullscreen-editor-dialog">
     <div class="dialog-header">
       <div>
         <h3 id="regen-compare-heading">Review AI Changes Before Applying</h3>
         <p class="muted small" id="regen-compare-desc">
-          Compare your current content (left) with the new AI version (right), then choose which version to keep.
+          Compare your current content (left) with the new AI version (right). Highlighted text shows exactly what changed.
         </p>
+        <div class="diff-legend-bar" id="regen-diff-legend">
+          <span class="diff-legend-item"><mark class="diff-removed">Removed / Replaced</mark></span>
+          <span class="diff-legend-item"><mark class="diff-added">Added / Changed</mark></span>
+        </div>
       </div>
       <button type="button" class="btn-close" id="btn-close-regen-compare" aria-label="Close comparison">&times;</button>
     </div>
@@ -1443,6 +1512,6 @@
     <input type="hidden" name="template_id" id="dl-template-id" value="" />
   </form>
 
-  <script src="/static/app.js?v=2.0.2"></script>
+  <script src="/static/app.js?v=2.0.3"></script>
 </body>
 </html>

@@ -1152,8 +1152,92 @@ def run_v08_frontend_tests():
         assert "hardcode global state" not in js_body.lower()
         print("  [PASS] v2.0.2 Default Attached PPTX Template (Hero Cover Preserved) & Zero CS Boilerplate / Rubric Dumping on Slides verified")
 
+        # 38. Verify v2.0.3 Diff Highlights in Regeneration Preview, Alternating Q&A Quiz PPTX, Blackboard Quiz Picker & Final References Slide
+        css_body = client.get("/static/styles.css").text
+        # 38a. Regeneration preview diff highlights (HTML + CSS + JS)
+        assert 'id="regen-diff-legend"' in html_body
+        assert "computeWordDiffHtml" in js_body and "renderRegenComparisonPair" in js_body
+        assert "diff-removed" in js_body and "diff-added" in js_body
+        assert ".diff-removed" in css_body and ".diff-added" in css_body and ".compare-changed-badge" in css_body
+
+        # 38b. Quiz Export Format Picker Modal (HTML + JS)
+        assert 'id="quiz-export-modal"' in html_body and 'id="btn-open-quiz-export-modal"' in html_body
+        for fmt_val in ("quiz_pptx", "blackboard", "gforms", "quiz_student", "quiz_answer_key", "csv"):
+            assert f'value="{fmt_val}"' in html_body, f"Missing quiz format option: {fmt_val}"
+        assert "openQuizExportModal" in js_body and "exportQuizPptx" in js_body and "exportQuizBlackboard" in js_body
+
+        # 38c. Alternating Question -> Answer Quiz PPTX Export (with Final References Slide)
+        q_pptx_res = client.post(
+            "/api/export/download",
+            data={
+                "module_json": _json.dumps(sample_mod),
+                "format_type": "quiz_pptx",
+                "doc_type": "quiz",
+                "target_chapters": "3"
+            }
+        )
+        assert q_pptx_res.status_code == 200 and q_pptx_res.content.startswith(b"PK")
+        q_prs = _Presentation(_io.BytesIO(q_pptx_res.content))
+        # Cover + (N * 2 Q&A pairs) + 1 References slide -> at least 4 slides
+        assert len(q_prs.slides) >= 4
+        q1_title = (q_prs.slides[1].shapes.title.text or "") if q_prs.slides[1].shapes.title else ""
+        a1_title = (q_prs.slides[2].shapes.title.text or "") if q_prs.slides[2].shapes.title else ""
+        q1_text = " ".join(sh.text for sh in q_prs.slides[1].shapes if sh.has_text_frame)
+        a1_text = " ".join(sh.text for sh in q_prs.slides[2].shapes if sh.has_text_frame)
+        assert "Question 1 of" in q1_title and "Correct Answer:" not in q1_text
+        assert "Answer 1 of" in a1_title and "Correct Answer:" in a1_text
+        q_last_title = (q_prs.slides[-1].shapes.title.text or "") if q_prs.slides[-1].shapes.title else ""
+        assert "References & Source Credits" in q_last_title
+
+        # 38d. Blackboard Learn Tab-Delimited Quiz Export (.txt)
+        bb_res = client.post(
+            "/api/export/download",
+            data={
+                "module_json": _json.dumps(sample_mod),
+                "format_type": "blackboard",
+                "doc_type": "quiz",
+                "target_chapters": "3"
+            }
+        )
+        assert bb_res.status_code == 200
+        bb_lines = [ln for ln in bb_res.text.splitlines() if ln.strip()]
+        assert len(bb_lines) >= 1
+        assert all(ln.startswith(("MC\t", "SR\t")) for ln in bb_lines)
+        assert any(ln.startswith("MC\t") and "\tcorrect" in ln and "\tincorrect" in ln for ln in bb_lines)
+
+        # 38e. Final References & Source Credits Slide on Lecture PPTX (with & without citations), Course Master PPTX, and UI Preview
+        def_last_title = (def_prs.slides[-1].shapes.title.text or "") if def_prs.slides[-1].shapes.title else ""
+        assert "References & Source Credits" in def_last_title
+        def_last_text = " ".join(sh.text for sh in def_prs.slides[-1].shapes if sh.has_text_frame)
+        assert len(def_last_text.strip()) > 30
+
+        no_cit_mod = _json.loads(_json.dumps(sample_mod))
+        no_cit_mod["citations"] = []
+        no_cit_pptx = _Exporter.generate_pptx_bytes(
+            _CourseModuleSchema.model_validate(no_cit_mod), target_chapters=2, slides_per_chapter=2
+        )
+        no_cit_prs = _Presentation(_io.BytesIO(no_cit_pptx))
+        no_cit_last_title = (no_cit_prs.slides[-1].shapes.title.text or "") if no_cit_prs.slides[-1].shapes.title else ""
+        assert "References & Source Credits" in no_cit_last_title
+
+        master_pptx = _Exporter.generate_course_master_pptx_bytes(
+            "Test Course Master",
+            "Foundational",
+            "Prof. Tester",
+            [_CourseModuleSchema.model_validate(sample_mod)],
+            slides_per_chapter=2
+        )
+        master_prs = _Presentation(_io.BytesIO(master_pptx))
+        master_last_title = (master_prs.slides[-1].shapes.title.text or "") if master_prs.slides[-1].shapes.title else ""
+        assert "References & Source Credits" in master_last_title
+        assert "final-references-slide-preview" in js_body
+        print(
+            f"  [PASS] v2.0.3 Diff Highlights, Alternating Q&A Quiz PPTX ({len(q_prs.slides)} slides), "
+            f"Blackboard Quiz Export ({len(bb_lines)} rows) & Final References Slide verified"
+        )
+
     print("\n" + "=" * 78)
-    print("  ALL 37/37 v2.0.2 DEFAULT TEMPLATE & CLEAN SLIDE CONTENT TESTS PASSED!")
+    print("  ALL 38/38 v2.0.3 DIFF HIGHLIGHTS, QUIZ PPTX, BLACKBOARD & REFERENCES TESTS PASSED!")
     print("=" * 78)
 
 

@@ -95,6 +95,33 @@ def download_module_resource_form(
     ch_idx: Optional[int] = int(chapter_index) if (chapter_index and chapter_index.strip().isdigit()) else None
     ch_suffix = f"_chapter_{ch_idx}" if ch_idx else f"_{target_chapters}_chapters"
 
+    if fmt == "quiz_pptx" or (fmt == "pptx" and doc_type == "quiz"):
+        quiz_pptx_bytes = LessonResourceExporter.generate_quiz_pptx_bytes(
+            module,
+            target_chapters=target_chapters,
+            chapter_index=ch_idx,
+            template_id=(template_id or "").strip() or None
+        )
+        scope_sfx = f"_chapter_{ch_idx}" if ch_idx else "_full_quiz"
+        fname = f"{base_name}{scope_sfx}_quiz_slides.pptx"
+        return Response(
+            content=quiz_pptx_bytes,
+            media_type="application/vnd.openxmlformats-officedocument.presentationml.presentation",
+            headers={"Content-Disposition": f'attachment; filename="{fname}"'}
+        )
+
+    if fmt == "blackboard":
+        bb_bytes = LessonResourceExporter.generate_blackboard_quiz_txt_bytes(
+            module, target_chapters=target_chapters, chapter_index=ch_idx
+        )
+        scope_sfx = f"_chapter_{ch_idx}" if ch_idx else "_full_quiz"
+        fname = f"{base_name}{scope_sfx}_blackboard_quiz.txt"
+        return Response(
+            content=bb_bytes,
+            media_type="text/plain; charset=utf-8",
+            headers={"Content-Disposition": f'attachment; filename="{fname}"'}
+        )
+
     if fmt == "pptx":
         pptx_bytes = LessonResourceExporter.generate_pptx_bytes(
             module,

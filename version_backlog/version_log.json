@@ -961,5 +961,26 @@
       "Removed deterministic state transitions / explicit boundary contracts / Verification Criterion rubric dumping from slide builders",
       "Subject-authentic explanations, worked answers, and distractors across Python exporter and frontend JS"
     ]
+  },
+  {
+    "version": "v2.0.3",
+    "folder": "version_backlog/v2.0.3_diff_highlights_quiz_pptx_blackboard_and_ref_slides",
+    "timestamp": "2026-12-07 20:14:21",
+    "summary": "Regeneration diff highlights, alternating Q&A Quiz PPTX, Blackboard Quiz export picker & guaranteed final References slides.",
+    "changed_files": [
+      "backend/app/services/exporter.py",
+      "backend/app/api/exports.py",
+      "frontend/index.html",
+      "frontend/styles.css",
+      "frontend/app.js",
+      "backend/test_frontend_dashboard.py",
+      "CHANGELOG.md"
+    ],
+    "details": [
+      "Word-level LCS diff highlighting and Changed badges in #regen-compare-modal",
+      "Alternating Question -> Answer Quiz PowerPoint (.pptx) export using default or uploaded template",
+      "Interactive Quiz Export Format Picker modal (#quiz-export-modal) including Blackboard Learn tab-delimited .txt",
+      "Guaranteed References & Source Credits final slide on all lecture, course master, quiz PPTX/PDF decks and UI preview"
+    ]
   }
 ]

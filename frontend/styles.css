@@ -2204,3 +2204,65 @@ textarea:focus {
   color: var(--primary-hover);
   margin: 0 0 0.4rem;
 }
+
+/* =========================================================================
+   v2.0.3 DIFF HIGHLIGHTS, QUIZ EXPORT MODAL & FINAL REFERENCES SLIDE CARD
+   ========================================================================= */
+
+.diff-legend-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  margin-top: 0.45rem;
+  font-size: 0.76rem;
+}
+
+.diff-removed {
+  background: #fde2e1;
+  color: #8f1d1d;
+  padding: 0.06rem 0.28rem;
+  border-radius: 4px;
+  text-decoration: line-through;
+  text-decoration-color: rgba(143, 29, 29, 0.45);
+}
+
+.diff-added {
+  background: #d8f3e3;
+  color: #14532d;
+  padding: 0.06rem 0.28rem;
+  border-radius: 4px;
+  font-weight: 600;
+}
+
+.compare-section-card.is-changed {
+  border-left: 4px solid var(--primary);
+}
+
+.compare-changed-badge {
+  display: inline-block;
+  font-size: 0.68rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  padding: 0.1rem 0.45rem;
+  border-radius: 999px;
+  background: #d8f3e3;
+  color: #14532d;
+  margin-left: 0.4rem;
+  vertical-align: middle;
+}
+
+.quiz-format-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.6rem;
+}
+
+.final-ref-slide-card {
+  border: 1.5px solid #bfd2c6;
+  border-left: 4px solid var(--primary);
+  background: #f6faf7;
+  border-radius: 9px;
+  padding: 0.9rem 1.05rem;
+  margin-top: 0.5rem;
+}

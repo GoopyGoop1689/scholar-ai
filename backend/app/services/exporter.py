@@ -684,21 +684,194 @@ class LessonResourceExporter:
                     speaker_notes=sl["speaker_notes"]
                 )
 
-        # Reference Slide at the end
-        cit_bullets = [
-            f"[{i+1}] {c.title}" + (f" ({c.url})" if c.url else "")
-            for i, c in enumerate(module.citations[:6])
-        ]
-        if cit_bullets:
-            add_styled_slide(
-                title_text="References & Curriculum Sources",
-                subtitle_tag="Academic References",
-                body_bullets=cit_bullets
-            )
+        # Dedicated Final Slide: References & Author Credits (always included on last slide!)
+        cit_bullets = cls._format_reference_bullets(module.citations)
+        add_styled_slide(
+            title_text="References & Source Credits",
+            subtitle_tag="Author Credits & Academic Sources",
+            body_bullets=cit_bullets,
+            speaker_notes="All lesson content is grounded in the cited academic sources and curriculum standards listed above."
+        )
 
         buf = io.BytesIO()
         prs.save(buf)
         return buf.getvalue()
+
+    @staticmethod
+    def _format_reference_bullets(citations: List[Any], max_items: int = 8) -> List[str]:
+        """Formats verified citations cleanly for the final References & Source Credits slide."""
+        bullets: List[str] = []
+        seen = set()
+        for c in (citations or []):
+            title = _strip_markdown_and_polish(getattr(c, "title", "") or (c.get("title", "") if isinstance(c, dict) else ""))
+            url = (getattr(c, "url", "") or (c.get("url", "") if isinstance(c, dict) else "") or "").strip()
+            if not title:
+                continue
+            key = title.lower()
+            if key in seen:
+                continue
+            seen.add(key)
+            entry = f"[{len(bullets) + 1}] {title}" + (f" — {url}" if url else "")
+            bullets.append(entry)
+            if len(bullets) >= max_items:
+                break
+        if not bullets:
+            bullets = [
+                "[1] Content aligned to educator syllabus and peer-reviewed subject standards via Scholar.AI."
+            ]
+        return bullets
+
+    @classmethod
+    def generate_quiz_pptx_bytes(
+        cls,
+        module: CourseModuleSchema,
+        target_chapters: int = 12,
+        chapter_index: Optional[int] = None,
+        template_id: Optional[str] = None
+    ) -> bytes:
+        """
+        Generates a classroom-ready interactive Quiz PowerPoint (.pptx) using the default or user-uploaded
+        template in strict alternating order:
+          Cover Slide -> [Question 1 Slide -> Answer 1 Slide] -> [Question 2 Slide -> Answer 2 Slide] -> ... -> References Slide.
+        """
+        quiz_title, q_list = cls._collect_quiz_questions(
+            module, target_chapters=target_chapters, chapter_index=chapter_index
+        )
+        prs, is_templated, has_preserved_cover = cls._load_presentation(template_id)
+
+        def add_quiz_slide(
+            title_text: str,
+            subtitle_tag: str,
+            body_bullets: List[str],
+            speaker_notes: str = "",
+            is_cover: bool = False
+        ):
+            cls._add_templated_slide(
+                prs=prs,
+                is_templated=is_templated,
+                title_text=title_text,
+                subtitle_tag=subtitle_tag,
+                body_bullets=body_bullets,
+                speaker_notes=speaker_notes,
+                is_cover=is_cover,
+                accent_rgb=(85, 122, 102),
+                title_rgb=(44, 53, 45)
+            )
+
+        total_q = len(q_list)
+        cover_sub = (
+            f"{module.module_title} • {module.target_complexity} Level\n"
+            f"{total_q} Question(s) • Alternating Question Slide -> Answer Slide"
+        )
+        if has_preserved_cover and len(prs.slides) > 0:
+            cls._populate_preserved_cover_slide(
+                prs.slides[0],
+                title_text=quiz_title,
+                subtitle_text=cover_sub,
+                speaker_notes=f"Interactive class quiz for {module.module_title}. Each question slide is followed immediately by its answer & explanation slide."
+            )
+        else:
+            add_quiz_slide(
+                title_text=quiz_title,
+                subtitle_tag="Scholar.AI Classroom Quiz Deck",
+                body_bullets=[
+                    f"Lesson: {module.module_title}",
+                    f"Academic Level: {module.target_complexity}",
+                    f"Format: {total_q} Question Slide(s), each followed by its Answer & Explanation Slide"
+                ],
+                is_cover=True
+            )
+
+        for idx, q in enumerate(q_list, start=1):
+            prompt_clean = _strip_markdown_and_polish(q.get("prompt", ""))
+            opts = q.get("options") or []
+            ans_clean = _strip_markdown_and_polish(q.get("correct_answer", ""))
+            exp_clean = _strip_markdown_and_polish(q.get("explanation", ""))
+
+            # Slide A: Question Slide (NO answer revealed)
+            q_bullets = [prompt_clean]
+            if opts:
+                for opt in opts:
+                    q_bullets.append(f"{opt['key']}. {_strip_markdown_and_polish(opt.get('text', ''))}")
+            else:
+                q_bullets.append("Short Answer: Write or discuss your response before advancing to the next slide.")
+
+            add_quiz_slide(
+                title_text=f"Question {idx} of {total_q}",
+                subtitle_tag=quiz_title,
+                body_bullets=q_bullets,
+                speaker_notes=f"Give students time to answer Question {idx}. Correct answer on next slide: {ans_clean}."
+            )
+
+            # Slide B: Answer & Explanation Slide
+            matched_opt_text = ""
+            if opts:
+                for opt in opts:
+                    if str(opt.get("key", "")).strip().upper() == ans_clean.strip().upper():
+                        matched_opt_text = f" — {_strip_markdown_and_polish(opt.get('text', ''))}"
+                        break
+            ans_bullets = [
+                f"Question: {prompt_clean}",
+                f"Correct Answer: {ans_clean}{matched_opt_text}",
+                f"Explanation: {exp_clean or 'Review the core concept from the lesson notes.'}"
+            ]
+            add_quiz_slide(
+                title_text=f"Answer {idx} of {total_q}",
+                subtitle_tag=f"{quiz_title} • Answer Key",
+                body_bullets=ans_bullets,
+                speaker_notes=f"Explain why {ans_clean} is correct: {exp_clean}"
+            )
+
+        # Dedicated Final Slide: References & Source Credits
+        add_quiz_slide(
+            title_text="References & Source Credits",
+            subtitle_tag="Author Credits & Academic Sources",
+            body_bullets=cls._format_reference_bullets(module.citations),
+            speaker_notes="References crediting the original authors and curriculum standards."
+        )
+
+        buf = io.BytesIO()
+        prs.save(buf)
+        return buf.getvalue()
+
+    @classmethod
+    def generate_blackboard_quiz_txt_bytes(
+        cls,
+        module: CourseModuleSchema,
+        target_chapters: int = 12,
+        chapter_index: Optional[int] = None
+    ) -> bytes:
+        """
+        Generates an official Blackboard Learn tab-delimited Upload Questions file (.txt):
+          - Multiple Choice: MC<TAB>Question<TAB>Opt1<TAB>correct|incorrect<TAB>Opt2<TAB>correct|incorrect...
+          - Short Response : SR<TAB>Question<TAB>Model Answer
+        Educators import directly via Blackboard -> Tests, Surveys, and Pools -> Upload Questions.
+        """
+        _, q_list = cls._collect_quiz_questions(
+            module, target_chapters=target_chapters, chapter_index=chapter_index
+        )
+
+        def _bb_clean(val: str) -> str:
+            return re.sub(r"[\t\r\n]+", " ", _strip_markdown_and_polish(val or "")).strip()
+
+        lines: List[str] = []
+        for q in q_list:
+            prompt_txt = _bb_clean(q.get("prompt", ""))
+            opts = q.get("options") or []
+            correct_key = str(q.get("correct_answer", "")).strip().upper()
+            if opts:
+                row = ["MC", prompt_txt]
+                for opt in opts:
+                    opt_text = _bb_clean(opt.get("text", ""))
+                    is_corr = str(opt.get("key", "")).strip().upper() == correct_key
+                    row.append(opt_text)
+                    row.append("correct" if is_corr else "incorrect")
+                lines.append("\t".join(row))
+            else:
+                ans_txt = _bb_clean(q.get("correct_answer", ""))
+                lines.append("\t".join(["SR", prompt_txt, ans_txt]))
+
+        return ("\n".join(lines) + "\n").encode("utf-8")
 
     @classmethod
     def generate_pdf_bytes(
@@ -800,6 +973,9 @@ class LessonResourceExporter:
                     write_subheading(f"Slide {sl['slide_code']}: {sl['slide_title']}")
                     for b in sl["bullets"]:
                         write_paragraph(f"• {b}")
+            write_heading("Final Slide: References & Source Credits", size=14)
+            for ref_line in cls._format_reference_bullets(module.citations):
+                write_paragraph(ref_line)
 
         elif doc_type == "quiz_student":
             quiz_title, q_list = cls._collect_quiz_questions(
@@ -1549,6 +1725,14 @@ class LessonResourceExporter:
                 ]
             )
 
+        # Final References & Source Credits Slide across all course modules
+        all_cits = [c for m in modules for c in (m.citations or [])]
+        _add_content_slide(
+            "References & Source Credits",
+            "Author Credits & Academic Sources",
+            cls._format_reference_bullets(all_cits, max_items=8)
+        )
+
         out = io.BytesIO()
         prs.save(out)
         return out.getvalue()
@@ -1695,6 +1879,14 @@ class LessonResourceExporter:
                 zf.writestr(
                     f"{folder}/google_forms_quiz.gs",
                     cls.generate_google_forms_script(mod, target_chapters=ch_count).encode("utf-8")
+                )
+                zf.writestr(
+                    f"{folder}/quiz_slides.pptx",
+                    cls.generate_quiz_pptx_bytes(mod, target_chapters=ch_count, template_id=template_id)
+                )
+                zf.writestr(
+                    f"{folder}/blackboard_quiz.txt",
+                    cls.generate_blackboard_quiz_txt_bytes(mod, target_chapters=ch_count)
                 )
                 zf.writestr(
                     f"{folder}/quiz_import.csv",
