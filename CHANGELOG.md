@@ -9,6 +9,27 @@ This document tracks **every code or structural change** across the **Scholar.AI
 
 ---
 
+## 📦 Version `v2.0.4` — Universal AI Quiz Format Search & Export Prompt
+- **Backlog Archive**: [`version_backlog/v2.0.4_ai_custom_quiz_format_search_exporter/`](file:///C:/Users/goowe/.gemini/antigravity/scratch/scholar-ai/version_backlog/v2.0.4_ai_custom_quiz_format_search_exporter)
+- **Summary**:
+  1. **Free-Text Quiz Format Prompt in Export Modal (`#quiz-export-modal`)**: Added an **"Any Other Format — AI Format Search & Export"** input (`#quiz-custom-format-input`) with quick-fill suggestion chips (`Moodle GIFT`, `Kahoot CSV`, `Quizizz CSV`, `Canvas QTI XML`, `Aiken (.txt)`, `Blooket CSV`, `Anki TSV`, `LaTeX Exam`) right inside the Quiz Export modal (works for both Full Quiz and per-chapter Mini Quizzes).
+  2. **Live Web Format Specification Search + AI Conversion Service (`backend/app/services/quiz_format_agent.py`)**: Created `QuizFormatExporterAgent` and endpoint `POST /api/export/quiz-custom`. When an educator enters any desired quiz platform or file format:
+     - **Native Binary Fast-Path**: If the prompt requests a native binary/exact format (e.g., `PowerPoint slides`, `Blackboard`, `Google Forms`, `Student PDF`, `Answer Key PDF`), routes directly to Scholar.AI's deterministic binary/native exporter.
+     - **Live Web Spec Search + Verified LMS Reference Library**: Queries live web search snippets (`httpx` with strict timeout safety) combined with verified import schemas for major LMS/quiz tools, then synthesizes the exact ready-to-import file via Scholar.AI's live multi-provider AI failover chain (Gemini → Groq → OpenRouter) with deterministic offline fallbacks.
+     - **Instant Download + Teacher Import Instructions**: Automatically downloads the generated file with the correct extension (`.txt`, `.csv`, `.xml`, `.gift`, `.tex`, `.json`, `.md`, `.html`, `.pptx`, `.pdf`) and displays a 1-sentence platform import tip returned via response headers (`X-Scholar-Import-Instructions`).
+
+### Modified Files in `v2.0.4`:
+| File Path | Action | Change Description | Backlog Snapshot |
+| :--- | :---: | :--- | :--- |
+| [`backend/app/services/quiz_format_agent.py`](file:///C:/Users/goowe/.gemini/antigravity/scratch/scholar-ai/backend/app/services/quiz_format_agent.py) | **Added** | New `QuizFormatExporterAgent` combining native binary fast-path routing, live web format spec lookup, verified LMS specification library, live multi-provider AI conversion, and deterministic offline fallbacks. | [`v2.0.4/quiz_format_agent.py`](file:///C:/Users/goowe/.gemini/antigravity/scratch/scholar-ai/version_backlog/v2.0.4_ai_custom_quiz_format_search_exporter/backend/app/services/quiz_format_agent.py) |
+| [`backend/app/api/exports.py`](file:///C:/Users/goowe/.gemini/antigravity/scratch/scholar-ai/backend/app/api/exports.py) | **Modified** | Added `POST /api/export/quiz-custom` endpoint returning downloadable custom-format quiz files plus `X-Scholar-Export-Format`, `X-Scholar-Export-Engine`, and `X-Scholar-Import-Instructions` headers. | [`v2.0.4/exports.py`](file:///C:/Users/goowe/.gemini/antigravity/scratch/scholar-ai/version_backlog/v2.0.4_ai_custom_quiz_format_search_exporter/backend/app/api/exports.py) |
+| [`frontend/index.html`](file:///C:/Users/goowe/.gemini/antigravity/scratch/scholar-ai/frontend/index.html) | **Modified** | Added `#quiz-custom-format-input`, quick-fill platform chips, live search status, and import-tip result box inside `#quiz-export-modal`; bumped asset versions to `?v=2.0.4`. | [`v2.0.4/index.html`](file:///C:/Users/goowe/.gemini/antigravity/scratch/scholar-ai/version_backlog/v2.0.4_ai_custom_quiz_format_search_exporter/frontend/index.html) |
+| [`frontend/styles.css`](file:///C:/Users/goowe/.gemini/antigravity/scratch/scholar-ai/frontend/styles.css) | **Modified** | Upgraded `.quiz-format-grid` to a compact 2-column layout and styled `.quiz-custom-card`, `.quiz-custom-chips`, `.quiz-custom-loading`, and `.quiz-custom-result`. | [`v2.0.4/styles.css`](file:///C:/Users/goowe/.gemini/antigravity/scratch/scholar-ai/version_backlog/v2.0.4_ai_custom_quiz_format_search_exporter/frontend/styles.css) |
+| [`frontend/app.js`](file:///C:/Users/goowe/.gemini/antigravity/scratch/scholar-ai/frontend/app.js) | **Modified** | Wired `POST /api/export/quiz-custom`, auto-selection on input/chip click, automatic file download, and import-instruction confirmation display inside `bindQuizExportModal()`. | [`v2.0.4/app.js`](file:///C:/Users/goowe/.gemini/antigravity/scratch/scholar-ai/version_backlog/v2.0.4_ai_custom_quiz_format_search_exporter/frontend/app.js) |
+| [`backend/test_frontend_dashboard.py`](file:///C:/Users/goowe/.gemini/antigravity/scratch/scholar-ai/backend/test_frontend_dashboard.py) | **Modified** | Added Test 39 verifying AI custom quiz format search & export across Moodle GIFT, Kahoot CSV, native PowerPoint routing, and invalid-input validation (39/39 passing). | [`v2.0.4/test_frontend_dashboard.py`](file:///C:/Users/goowe/.gemini/antigravity/scratch/scholar-ai/version_backlog/v2.0.4_ai_custom_quiz_format_search_exporter/backend/test_frontend_dashboard.py) |
+
+---
+
 ## 📦 Version `v2.0.3` — Regeneration Diff Highlights, Alternating Q&A Quiz PPTX, Blackboard Quiz Export Picker & Final References Slide
 - **Backlog Archive**: [`version_backlog/v2.0.3_diff_highlights_quiz_pptx_blackboard_and_ref_slides/`](file:///C:/Users/goowe/.gemini/antigravity/scratch/scholar-ai/version_backlog/v2.0.3_diff_highlights_quiz_pptx_blackboard_and_ref_slides)
 - **Summary**:

@@ -1236,8 +1236,67 @@ def run_v08_frontend_tests():
             f"Blackboard Quiz Export ({len(bb_lines)} rows) & Final References Slide verified"
         )
 
+        # 39. Verify v2.0.4 AI Custom Quiz Format Search & Export Prompt (Moodle GIFT, Kahoot CSV, Native PPTX routing & UI)
+        assert 'id="quiz-custom-format-input"' in html_body
+        assert 'value="ai_custom"' in html_body
+        assert 'id="quiz-custom-chips"' in html_body
+        assert 'id="quiz-custom-result"' in html_body
+        assert "/api/export/quiz-custom" in js_body
+
+        # 39a. Empty/too-short format rejected cleanly with HTTP 400
+        bad_custom = client.post(
+            "/api/export/quiz-custom",
+            data={"module_json": _json.dumps(sample_mod), "requested_format": " "}
+        )
+        assert bad_custom.status_code == 400
+
+        # 39b. Smart native routing for binary format prompt ("PowerPoint slides")
+        native_pptx_res = client.post(
+            "/api/export/quiz-custom",
+            data={
+                "module_json": _json.dumps(sample_mod),
+                "requested_format": "PowerPoint Q&A slides",
+                "target_chapters": "3"
+            }
+        )
+        assert native_pptx_res.status_code == 200 and native_pptx_res.content.startswith(b"PK")
+        assert ".pptx" in native_pptx_res.headers.get("x-scholar-filename", "").lower()
+
+        # 39c. Live AI + Format Spec Search export for Moodle GIFT
+        gift_res = client.post(
+            "/api/export/quiz-custom",
+            data={
+                "module_json": _json.dumps(sample_mod),
+                "requested_format": "Moodle GIFT",
+                "target_chapters": "3"
+            }
+        )
+        assert gift_res.status_code == 200
+        gift_txt = gift_res.text
+        assert "{" in gift_txt and "=" in gift_txt and len(gift_txt.strip()) > 40
+        assert gift_res.headers.get("x-scholar-export-format")
+        assert gift_res.headers.get("x-scholar-import-instructions")
+
+        # 39d. Live AI + Format Spec Search export for Kahoot CSV
+        kahoot_res = client.post(
+            "/api/export/quiz-custom",
+            data={
+                "module_json": _json.dumps(sample_mod),
+                "requested_format": "Kahoot CSV",
+                "target_chapters": "3"
+            }
+        )
+        assert kahoot_res.status_code == 200
+        kahoot_txt = kahoot_res.text
+        assert "Question" in kahoot_txt and "Answer 1" in kahoot_txt
+        assert ".csv" in kahoot_res.headers.get("x-scholar-filename", "").lower()
+        print(
+            f"  [PASS] v2.0.4 AI Custom Quiz Format Search & Export verified "
+            f"(Moodle GIFT: {len(gift_txt)} chars | Kahoot CSV: {len(kahoot_txt)} chars | Native PPTX: {len(native_pptx_res.content)}B)"
+        )
+
     print("\n" + "=" * 78)
-    print("  ALL 38/38 v2.0.3 DIFF HIGHLIGHTS, QUIZ PPTX, BLACKBOARD & REFERENCES TESTS PASSED!")
+    print("  ALL 39/39 v2.0.4 AI UNIVERSAL QUIZ FORMAT EXPORTER TESTS PASSED!")
     print("=" * 78)
 
 

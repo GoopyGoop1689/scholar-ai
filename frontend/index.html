@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Lexend:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/styles.css?v=2.0.3" />
+  <link rel="stylesheet" href="/static/styles.css?v=2.0.4" />
 </head>
 <body>
   <!-- =========================================================================
@@ -1268,19 +1268,21 @@
   </dialog>
 
   <!-- =======================================================================
-       MODAL DIALOG: QUIZ EXPORT FORMAT PICKER (PPTX / BLACKBOARD / GOOGLE FORMS / PDF / CSV)
+       MODAL DIALOG: QUIZ EXPORT FORMAT PICKER + AI CUSTOM FORMAT SEARCH (v2.0.4)
        ======================================================================= -->
-  <dialog id="quiz-export-modal" class="override-dialog" style="max-width:650px;">
+  <dialog id="quiz-export-modal" class="override-dialog" style="max-width:740px;">
     <form method="dialog" id="quiz-export-form">
       <div class="dialog-header">
         <div>
-          <h3 id="quiz-export-modal-title">Export Quiz — Choose Format</h3>
+          <h3 id="quiz-export-modal-title">Export Quiz — Choose or Type Any Format</h3>
           <p class="muted small" id="quiz-export-modal-desc">
-            Select how you want to export this quiz (for live classroom presentation, Blackboard LMS upload, Google Forms, or printing).
+            Pick a quick format below or type any LMS/platform format you need — Scholar.AI will search the official format specification and export accordingly.
           </p>
         </div>
         <button type="button" class="btn-close" id="btn-close-quiz-export" aria-label="Close modal">&times;</button>
       </div>
+
+      <div id="quiz-export-alert" class="error-banner hidden" style="margin:0.75rem 1.35rem 0;"></div>
 
       <div class="dialog-body">
         <div class="quiz-format-grid" id="quiz-export-format-grid">
@@ -1288,7 +1290,7 @@
             <input type="radio" name="quiz_export_format" value="quiz_pptx" checked />
             <div>
               <strong>Interactive Quiz Slides (.pptx)</strong>
-              <p class="muted small">One slide per question followed immediately by its answer &amp; explanation slide, styled with your slide template + final references slide.</p>
+              <p class="muted small">Alternating Question slide &rarr; Answer &amp; explanation slide, styled with your template + references slide.</p>
             </div>
           </label>
 
@@ -1296,7 +1298,7 @@
             <input type="radio" name="quiz_export_format" value="blackboard" />
             <div>
               <strong>Blackboard Learn Quiz (.txt)</strong>
-              <p class="muted small">Official Blackboard tab-delimited format (<code>MC</code> / <code>SR</code>) ready for <em>Tests, Surveys, and Pools → Upload Questions</em>.</p>
+              <p class="muted small">Official tab-delimited format (<code>MC</code> / <code>SR</code>) for <em>Upload Questions</em>.</p>
             </div>
           </label>
 
@@ -1304,7 +1306,7 @@
             <input type="radio" name="quiz_export_format" value="gforms" />
             <div>
               <strong>Google Forms Auto-Builder (.gs)</strong>
-              <p class="muted small">Creates an auto-graded Google Form quiz with options, answer keys, and student feedback in ~15 seconds.</p>
+              <p class="muted small">Creates an auto-graded Google Form quiz with options, answer keys, and feedback.</p>
             </div>
           </label>
 
@@ -1312,7 +1314,7 @@
             <input type="radio" name="quiz_export_format" value="quiz_student" />
             <div>
               <strong>Printable Student Quiz (.pdf)</strong>
-              <p class="muted small">Clean printable quiz handout with Student Name/ID header box and no answers shown.</p>
+              <p class="muted small">Clean printable quiz handout with Student Name/ID box and no answers shown.</p>
             </div>
           </label>
 
@@ -1328,14 +1330,52 @@
             <input type="radio" name="quiz_export_format" value="csv" />
             <div>
               <strong>LMS / Spreadsheet Table (.csv)</strong>
-              <p class="muted small">Structured spreadsheet compatible with Excel, Canvas, Moodle, or Kahoot question prep.</p>
+              <p class="muted small">Structured table compatible with Excel and general spreadsheet editing.</p>
             </div>
           </label>
         </div>
+
+        <!-- AI Custom Format Search & Export Prompt (v2.0.4) -->
+        <label class="target-choice-card quiz-custom-card" data-quiz-fmt="ai_custom" id="quiz-custom-format-card">
+          <input type="radio" name="quiz_export_format" value="ai_custom" id="radio-quiz-fmt-custom" />
+          <div style="width:100%;">
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:0.5rem; flex-wrap:wrap;">
+              <strong>Any Other Format — AI Format Search &amp; Export</strong>
+              <span class="badge accent" style="margin:0;">AI Format Lookup</span>
+            </div>
+            <p class="muted small" style="margin:0.2rem 0 0.55rem;">
+              Type any platform or file format you want. Scholar.AI searches the official import specification and exports your quiz in that exact format.
+            </p>
+            <input
+              type="text"
+              id="quiz-custom-format-input"
+              placeholder="e.g., Moodle GIFT, Kahoot CSV, Canvas QTI XML, Quizizz, Blooket, Aiken, Anki, LaTeX exam..."
+              autocomplete="off"
+            />
+            <div class="quiz-custom-chips" id="quiz-custom-chips">
+              <span class="muted small" style="font-size:0.74rem;">Examples:</span>
+              <button type="button" class="quiz-custom-chip" data-format-sample="Moodle GIFT">Moodle GIFT</button>
+              <button type="button" class="quiz-custom-chip" data-format-sample="Kahoot CSV">Kahoot CSV</button>
+              <button type="button" class="quiz-custom-chip" data-format-sample="Quizizz CSV">Quizizz CSV</button>
+              <button type="button" class="quiz-custom-chip" data-format-sample="Canvas QTI XML">Canvas QTI XML</button>
+              <button type="button" class="quiz-custom-chip" data-format-sample="Aiken format (.txt)">Aiken (.txt)</button>
+              <button type="button" class="quiz-custom-chip" data-format-sample="Blooket CSV">Blooket CSV</button>
+              <button type="button" class="quiz-custom-chip" data-format-sample="Anki Flashcards TSV">Anki TSV</button>
+              <button type="button" class="quiz-custom-chip" data-format-sample="LaTeX Exam (.tex)">LaTeX Exam</button>
+            </div>
+          </div>
+        </label>
+
+        <div id="quiz-custom-loading" class="quiz-custom-loading hidden">
+          <span class="spinner" style="width:18px; height:18px; border-width:2px; margin:0;"></span>
+          <span id="quiz-custom-loading-text">Searching format specification and generating your quiz export...</span>
+        </div>
+
+        <div id="quiz-custom-result" class="quiz-custom-result hidden"></div>
       </div>
 
       <div class="dialog-footer">
-        <button type="button" class="btn secondary" id="btn-cancel-quiz-export">Cancel</button>
+        <button type="button" class="btn secondary" id="btn-cancel-quiz-export">Close</button>
         <button type="submit" class="btn primary" id="btn-confirm-quiz-export">
           Export Selected Format
         </button>
@@ -1512,6 +1552,6 @@
     <input type="hidden" name="template_id" id="dl-template-id" value="" />
   </form>
 
-  <script src="/static/app.js?v=2.0.3"></script>
+  <script src="/static/app.js?v=2.0.4"></script>
 </body>
 </html>

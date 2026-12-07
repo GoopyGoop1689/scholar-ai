@@ -982,5 +982,26 @@
       "Interactive Quiz Export Format Picker modal (#quiz-export-modal) including Blackboard Learn tab-delimited .txt",
       "Guaranteed References & Source Credits final slide on all lecture, course master, quiz PPTX/PDF decks and UI preview"
     ]
+  },
+  {
+    "version": "v2.0.4",
+    "folder": "version_backlog/v2.0.4_ai_custom_quiz_format_search_exporter",
+    "timestamp": "2026-12-07 20:29:23",
+    "summary": "Added universal AI quiz format search & export prompt so educators can type any target LMS or file format.",
+    "changed_files": [
+      "backend/app/services/quiz_format_agent.py",
+      "backend/app/api/exports.py",
+      "frontend/index.html",
+      "frontend/styles.css",
+      "frontend/app.js",
+      "backend/test_frontend_dashboard.py",
+      "CHANGELOG.md"
+    ],
+    "details": [
+      "Created QuizFormatExporterAgent with live web spec lookup, verified LMS schemas, multi-provider AI conversion & deterministic fallback",
+      "Added POST /api/export/quiz-custom with native binary routing and import-instruction headers",
+      "Added free-text format prompt, quick-fill platform chips & import-tip confirmation banner inside #quiz-export-modal",
+      "Added Test 39 verifying Moodle GIFT, Kahoot CSV, native PowerPoint routing & UI contracts (39/39 passing)"
+    ]
   }
 ]

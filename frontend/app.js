@@ -1153,35 +1153,174 @@ function bindQuizExportModal() {
   const form = document.getElementById("quiz-export-form");
   if (!modal || !form) return;
 
+  const customInput = document.getElementById("quiz-custom-format-input");
+  const customRadio = document.getElementById("radio-quiz-fmt-custom");
+  const alertEl = document.getElementById("quiz-export-alert");
+  const loadingEl = document.getElementById("quiz-custom-loading");
+  const loadingTextEl = document.getElementById("quiz-custom-loading-text");
+  const resultEl = document.getElementById("quiz-custom-result");
+  const submitBtn = document.getElementById("btn-confirm-quiz-export");
+
   document.getElementById("btn-close-quiz-export")?.addEventListener("click", () => modal.close());
   document.getElementById("btn-cancel-quiz-export")?.addEventListener("click", () => modal.close());
 
   const cards = Array.from(form.querySelectorAll("[data-quiz-fmt]"));
+  const setActiveCard = (fmtVal) => {
+    cards.forEach((c) => {
+      const isMatch = c.dataset.quizFmt === fmtVal;
+      c.classList.toggle("active", isMatch);
+      const r = c.querySelector("input[type='radio']");
+      if (r && isMatch) r.checked = true;
+    });
+    if (submitBtn) {
+      submitBtn.textContent =
+        fmtVal === "ai_custom" ? "Search Format & Export with AI" : "Export Selected Format";
+    }
+  };
+
   cards.forEach((card) => {
     const radio = card.querySelector("input[type='radio']");
     radio?.addEventListener("change", () => {
-      cards.forEach((c) => c.classList.toggle("active", c === card));
+      setActiveCard(card.dataset.quizFmt);
+      alertEl?.classList.add("hidden");
     });
   });
 
-  form.addEventListener("submit", (e) => {
+  // Focusing or typing into the custom format input automatically selects "AI Format Search & Export"
+  customInput?.addEventListener("focus", () => {
+    if (customRadio) setActiveCard("ai_custom");
+  });
+  customInput?.addEventListener("input", () => {
+    if (customRadio) setActiveCard("ai_custom");
+    alertEl?.classList.add("hidden");
+  });
+
+  // Quick-fill example chips
+  form.querySelectorAll(".quiz-custom-chip").forEach((chip) => {
+    chip.addEventListener("click", (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      const sample = chip.dataset.formatSample || chip.textContent.trim();
+      if (customInput) {
+        customInput.value = sample;
+        customInput.focus();
+      }
+      setActiveCard("ai_custom");
+      alertEl?.classList.add("hidden");
+    });
+  });
+
+  form.addEventListener("submit", async (e) => {
     e.preventDefault();
+    alertEl?.classList.add("hidden");
+    resultEl?.classList.add("hidden");
+
     const chosen = form.querySelector("input[name='quiz_export_format']:checked")?.value || "quiz_pptx";
     const chIdx = state.activeQuizExportChapterIndex || "";
-    modal.close();
 
-    if (chosen === "quiz_pptx") {
-      window.exportQuizPptx(chIdx);
-    } else if (chosen === "blackboard") {
-      window.exportQuizBlackboard(chIdx);
-    } else if (chosen === "gforms") {
-      window.openGoogleFormsModal(chIdx);
-    } else if (chosen === "quiz_student") {
-      window.exportCurrentModulePdf("quiz_student", chIdx);
-    } else if (chosen === "quiz_answer_key") {
-      window.exportCurrentModulePdf("quiz_answer_key", chIdx);
-    } else if (chosen === "csv") {
-      window.exportQuizCsv(chIdx);
+    if (chosen !== "ai_custom") {
+      modal.close();
+      if (chosen === "quiz_pptx") {
+        window.exportQuizPptx(chIdx);
+      } else if (chosen === "blackboard") {
+        window.exportQuizBlackboard(chIdx);
+      } else if (chosen === "gforms") {
+        window.openGoogleFormsModal(chIdx);
+      } else if (chosen === "quiz_student") {
+        window.exportCurrentModulePdf("quiz_student", chIdx);
+      } else if (chosen === "quiz_answer_key") {
+        window.exportCurrentModulePdf("quiz_answer_key", chIdx);
+      } else if (chosen === "csv") {
+        window.exportQuizCsv(chIdx);
+      }
+      return;
+    }
+
+    // AI Custom Format Search & Export
+    const requestedFormat = (customInput?.value || "").trim();
+    if (requestedFormat.length < 2) {
+      if (alertEl) {
+        alertEl.textContent = "Please type the quiz format you want (e.g., Moodle GIFT, Kahoot CSV, Canvas QTI XML, Blooket, Aiken, Anki).";
+        alertEl.classList.remove("hidden");
+      }
+      customInput?.focus();
+      return;
+    }
+
+    if (loadingTextEl) {
+      loadingTextEl.textContent = `Searching "${requestedFormat}" import specification and converting quiz...`;
+    }
+    loadingEl?.classList.remove("hidden");
+    if (submitBtn) {
+      submitBtn.disabled = true;
+      submitBtn.textContent = "Searching & Formatting...";
+    }
+
+    try {
+      const fd = new FormData();
+      fd.append("module_json", JSON.stringify(state.currentModule));
+      fd.append("requested_format", requestedFormat);
+      fd.append("target_chapters", String(getSelectedChapterCount()));
+      fd.append("chapter_index", chIdx ? String(chIdx) : "");
+      fd.append("template_id", state.uploadedSlideTemplate?.template_id || "");
+
+      const res = await fetch("/api/export/quiz-custom", {
+        method: "POST",
+        body: fd
+      });
+
+      if (!res.ok) {
+        let errDetail = "Unable to export custom quiz format.";
+        try {
+          const errJson = await res.json();
+          if (errJson?.detail) errDetail = errJson.detail;
+        } catch (_) {}
+        throw new Error(errDetail);
+      }
+
+      const blob = await res.blob();
+      const rawFilename = res.headers.get("X-Scholar-Filename");
+      const filename = rawFilename
+        ? decodeURIComponent(rawFilename)
+        : `scholar_ai_quiz_${requestedFormat.toLowerCase().replace(/[^a-z0-9]+/g, "_")}.txt`;
+      const fmtName = res.headers.get("X-Scholar-Export-Format")
+        ? decodeURIComponent(res.headers.get("X-Scholar-Export-Format"))
+        : requestedFormat;
+      const engineUsed = res.headers.get("X-Scholar-Export-Engine")
+        ? decodeURIComponent(res.headers.get("X-Scholar-Export-Engine"))
+        : "AI Format Exporter";
+      const importTip = res.headers.get("X-Scholar-Import-Instructions")
+        ? decodeURIComponent(res.headers.get("X-Scholar-Import-Instructions"))
+        : "Your formatted quiz file has been downloaded.";
+
+      // Trigger browser download cleanly
+      const dlUrl = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = dlUrl;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(dlUrl), 1500);
+
+      if (resultEl) {
+        resultEl.innerHTML = `
+          <div><strong>Downloaded:</strong> <code>${escapeHtml(filename)}</code> (${escapeHtml(fmtName)})</div>
+          <div style="margin-top:0.25rem;"><strong>How to import:</strong> ${escapeHtml(importTip)}</div>
+          <div class="muted small" style="margin-top:0.2rem; color:#2b5b3e;">Format Engine: ${escapeHtml(engineUsed)}</div>`;
+        resultEl.classList.remove("hidden");
+      }
+    } catch (err) {
+      if (alertEl) {
+        alertEl.textContent = err.message || "Failed to search and export custom quiz format.";
+        alertEl.classList.remove("hidden");
+      }
+    } finally {
+      loadingEl?.classList.add("hidden");
+      if (submitBtn) {
+        submitBtn.disabled = false;
+        submitBtn.textContent = "Search Format & Export with AI";
+      }
     }
   });
 }
@@ -1197,9 +1336,12 @@ window.openQuizExportModal = function (chapterIndex = "") {
   const titleEl = document.getElementById("quiz-export-modal-title");
   if (titleEl) {
     titleEl.textContent = chapterIndex
-      ? `Export Chapter ${chapterIndex} Mini Quiz — Choose Format`
-      : "Export Full Quiz — Choose Format";
+      ? `Export Chapter ${chapterIndex} Mini Quiz — Choose or Type Format`
+      : "Export Full Quiz — Choose or Type Any Format";
   }
+  document.getElementById("quiz-export-alert")?.classList.add("hidden");
+  document.getElementById("quiz-custom-loading")?.classList.add("hidden");
+  document.getElementById("quiz-custom-result")?.classList.add("hidden");
   modal.showModal();
 };
 

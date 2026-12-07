@@ -1,10 +1,12 @@
 import re
 import json
 from typing import Optional
+from urllib.parse import quote as _url_quote
 from fastapi import APIRouter, Query, Form, HTTPException, UploadFile, File
 from fastapi.responses import Response, FileResponse
 from app.schemas.curriculum import CourseModuleSchema
 from app.services.exporter import LessonResourceExporter
+from app.services.quiz_format_agent import QuizFormatExporterAgent
 from app.services.ai_test_logger import AITestDecisionLogger, LIVE_CSV_PATH, DECISION_MD_PATH
 from app.core.acm_ieee_resources import analyze_topic_complexity_alignment
 
@@ -193,6 +195,60 @@ def download_module_resource_form(
         content=json_bytes,
         media_type="application/json; charset=utf-8",
         headers={"Content-Disposition": f'attachment; filename="{fname}"'}
+    )
+
+
+@router.post("/export/quiz-custom")
+async def export_quiz_custom_format_with_ai(
+    module_json: str = Form(..., description="Serialized CourseModuleSchema JSON"),
+    requested_format: str = Form(..., description="Free-text quiz export format requested by the educator"),
+    target_chapters: int = Form(12, description="Total number of chapter sets"),
+    chapter_index: str = Form("", description="Optional 1-based chapter index for chapter mini-quiz"),
+    template_id: str = Form("", description="Optional uploaded .pptx template_id")
+):
+    """
+    Universal AI Quiz Format Search & Export endpoint (v2.0.4).
+    Accepts ANY target format typed by the educator (e.g., 'Moodle GIFT', 'Kahoot CSV',
+    'Canvas QTI XML', 'Quizizz CSV', 'Blooket', 'Aiken', 'Anki', 'LaTeX exam', 'Blackboard', 'PowerPoint').
+    Searches the official format specification online + verified LMS schemas, synthesizes
+    the ready-to-import quiz file, and returns it as a downloadable attachment with import tips.
+    """
+    try:
+        parsed = json.loads(module_json)
+        module = CourseModuleSchema.model_validate(parsed)
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Invalid module JSON for quiz export: {e}")
+
+    ch_idx: Optional[int] = int(chapter_index) if (chapter_index and chapter_index.strip().isdigit()) else None
+
+    try:
+        result = await QuizFormatExporterAgent.export_custom_format(
+            module=module,
+            requested_format=requested_format,
+            target_chapters=target_chapters,
+            chapter_index=ch_idx,
+            template_id=(template_id or "").strip() or None
+        )
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Failed to export custom quiz format: {exc}")
+
+    return Response(
+        content=result["file_bytes"],
+        media_type=result["mime_type"],
+        headers={
+            "Content-Disposition": f'attachment; filename="{result["filename"]}"',
+            "X-Scholar-Filename": _url_quote(result["filename"]),
+            "X-Scholar-Export-Format": _url_quote(result["format_name"]),
+            "X-Scholar-Export-Engine": _url_quote(result["engine_used"]),
+            "X-Scholar-Import-Instructions": _url_quote(result["import_instructions"]),
+            "X-Scholar-Web-Lookup": "true" if result.get("web_lookup_used") else "false",
+            "Access-Control-Expose-Headers": (
+                "Content-Disposition, X-Scholar-Filename, X-Scholar-Export-Format, "
+                "X-Scholar-Export-Engine, X-Scholar-Import-Instructions, X-Scholar-Web-Lookup"
+            ),
+        },
     )
 
 
