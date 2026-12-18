@@ -20,7 +20,7 @@ from app.schemas.curriculum import (
 from app.services.exporter import LessonResourceExporter
 from app.services.validator import PedagogicalValidator
 from app.services.pipeline import CourseGenerationPipeline
-from app.services.retrieval import UnidentifiableTopicError
+from app.services.retrieval import UnidentifiableTopicError, InsufficientSourcesError
 
 router = APIRouter(prefix="/api/courses", tags=["Courses & Modules"])
 
@@ -71,6 +71,7 @@ class AddTopicToCourseRequest(BaseModel):
     )
     provider: Optional[str] = Field(default=None)
     model: Optional[str] = Field(default=None)
+    allow_low_sources: bool = Field(default=False)
 
 
 def _build_supplemental_assets_payloads(mod: CourseModuleSchema) -> List[dict]:
@@ -847,7 +848,8 @@ async def generate_and_add_topic_to_course(
         target_complexity=course.target_complexity or "Foundational",
         additional_notes=combined_notes,
         provider=payload.provider,
-        model=payload.model
+        model=payload.model,
+        allow_low_sources=bool(payload.allow_low_sources)
     )
 
     try:
@@ -855,6 +857,8 @@ async def generate_and_add_topic_to_course(
         gen_result = await gen_pipeline.execute(gen_req)
     except UnidentifiableTopicError as topic_err:
         raise HTTPException(status_code=422, detail=str(topic_err))
+    except InsufficientSourcesError as src_err:
+        raise HTTPException(status_code=409, detail=src_err.payload)
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Failed to generate new topic for course: {exc}")
 

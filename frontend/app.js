@@ -637,6 +637,7 @@ function bindStudioControls() {
 
   bindGoogleFormsModal();
   bindQuizExportModal();
+  bindLowSourcesModal();
   bindRegenSectionModal();
   bindChapterEditModal();
 
@@ -1791,7 +1792,65 @@ function stopGenerationLoadingScreen() {
   document.getElementById("studio-control-panel")?.classList.remove("hidden");
 }
 
-async function executeTopicGeneration({ mode, newModuleTitle, existingCourseId }) {
+function bindLowSourcesModal() {
+  const modal = document.getElementById("low-sources-modal");
+  if (!modal) return;
+
+  const closeAndFocusTopic = () => {
+    modal.close();
+    state.pendingLowSourcesGeneration = null;
+    const topicEl = document.getElementById("topic-input");
+    topicEl?.focus();
+  };
+
+  document.getElementById("btn-close-low-sources")?.addEventListener("click", closeAndFocusTopic);
+  document.getElementById("btn-low-sources-cancel")?.addEventListener("click", closeAndFocusTopic);
+
+  document.getElementById("btn-low-sources-upload")?.addEventListener("click", () => {
+    modal.close();
+    state.pendingLowSourcesGeneration = null;
+    const pdfBtn = document.getElementById("btn-upload-outline-pdf") || document.getElementById("outline-pdf-input");
+    if (pdfBtn) pdfBtn.click();
+  });
+
+  document.getElementById("btn-low-sources-proceed")?.addEventListener("click", () => {
+    const pending = state.pendingLowSourcesGeneration;
+    modal.close();
+    state.pendingLowSourcesGeneration = null;
+    if (pending) {
+      executeTopicGeneration({ ...pending, allowLowSources: true });
+    }
+  });
+}
+
+function openLowSourcesModal(detail, pendingTarget) {
+  const modal = document.getElementById("low-sources-modal");
+  if (!modal) return;
+  state.pendingLowSourcesGeneration = pendingTarget;
+
+  const msgEl = document.getElementById("low-sources-message");
+  if (msgEl) {
+    msgEl.textContent =
+      detail?.message ||
+      "Scholar.AI could not find enough verified, reachable academic sources for this topic. Would you like to refine the topic, upload your own syllabus, or proceed anyway?";
+  }
+
+  const listWrap = document.getElementById("low-sources-list-wrap");
+  const listEl = document.getElementById("low-sources-list");
+  const titles = Array.isArray(detail?.verified_titles) ? detail.verified_titles : [];
+  if (listWrap && listEl) {
+    if (titles.length > 0) {
+      listEl.innerHTML = titles.map((t) => `<li>${escapeHtml(t)}</li>`).join("");
+      listWrap.classList.remove("hidden");
+    } else {
+      listEl.innerHTML = "";
+      listWrap.classList.add("hidden");
+    }
+  }
+  modal.showModal();
+}
+
+async function executeTopicGeneration({ mode, newModuleTitle, existingCourseId, allowLowSources = false }) {
   const topic = document.getElementById("topic-input").value.trim();
   const complexity = document.getElementById("complexity-select").value;
   const notes = document.getElementById("notes-input").value.trim();
@@ -1820,10 +1879,16 @@ async function executeTopicGeneration({ mode, newModuleTitle, existingCourseId }
           additional_notes: notes,
           insert_after_sequence: null,
           provider,
-          model
+          model,
+          allow_low_sources: Boolean(allowLowSources)
         })
       });
       const data = await safeParseJsonResponse(res);
+      if (res.status === 409 && data?.detail?.code === "insufficient_sources") {
+        stopGenerationLoadingScreen();
+        openLowSourcesModal(data.detail, { mode, newModuleTitle, existingCourseId });
+        return;
+      }
       if (!res.ok) {
         const detail =
           typeof data.detail === "string"
@@ -1878,12 +1943,18 @@ async function executeTopicGeneration({ mode, newModuleTitle, existingCourseId }
           target_complexity: complexity,
           additional_notes: notes,
           provider,
-          model
+          model,
+          allow_low_sources: Boolean(allowLowSources)
         })
       });
     }
 
     const data = await safeParseJsonResponse(res);
+    if (res.status === 409 && data?.detail?.code === "insufficient_sources") {
+      stopGenerationLoadingScreen();
+      openLowSourcesModal(data.detail, { mode, newModuleTitle, existingCourseId });
+      return;
+    }
     if (!res.ok) {
       const detail =
         typeof data.detail === "string"

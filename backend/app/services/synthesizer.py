@@ -621,11 +621,21 @@ class SynthesizerService:
                     self.last_had_markdown_fluff = had_fluff
                     module = self._polish_module_text(CourseModuleSchema.model_validate(parsed))
 
-                    # Ensure authoritative ACM/IEEE citations are preserved alongside model citations
-                    existing_titles = {c.title.lower() for c in module.citations}
-                    for auth_cit in citations:
-                        if auth_cit.title.lower() not in existing_titles:
-                            module.citations.append(auth_cit)
+                    # Strictly prioritize Stage 1 live-verified citations first and drop any unverified
+                    # Stage 2 LLM-invented URLs or duplicate DOIs/titles (eliminates [4] vs [9] duplicates!)
+                    from app.services.retrieval import deduplicate_citations as _dedup_cits
+                    verified_urls = {
+                        re.sub(r"^https?://(www\.|dx\.)?", "", (c.url or "").strip().lower()).split("?")[0].rstrip("/")
+                        for c in (citations or [])
+                        if (c.url or "").strip()
+                    }
+                    safe_model_cits = []
+                    for mc in (module.citations or []):
+                        m_url = (mc.url or "").strip()
+                        norm_mu = re.sub(r"^https?://(www\.|dx\.)?", "", m_url.lower()).split("?")[0].rstrip("/") if m_url else ""
+                        if (norm_mu and norm_mu in verified_urls) or not m_url:
+                            safe_model_cits.append(mc)
+                    module.citations = _dedup_cits(list(citations or []) + safe_model_cits)
 
                     self.last_provider_used = cand_provider if idx == 0 else f"{cand_provider} (Auto-Failover #{idx})"
                     self.last_model_used = cand_model

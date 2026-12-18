@@ -17,6 +17,123 @@ class UnidentifiableTopicError(ValueError):
     pass
 
 
+class InsufficientSourcesError(ValueError):
+    """
+    Raised when Stage 1 live URL verification & deduplication finds fewer than the minimum
+    required verified, reachable academic sources and the educator has not explicitly confirmed
+    proceeding (`allow_low_sources=False`). Mapped to HTTP 409 so the UI prompts the educator
+    to refine the topic, upload their own syllabus/notes, proceed anyway, or cancel.
+    """
+    def __init__(
+        self,
+        message: str,
+        topic: str,
+        verified_count: int,
+        minimum_required: int,
+        discarded_invalid_count: int = 0,
+        verified_titles: Optional[List[str]] = None
+    ):
+        super().__init__(message)
+        self.payload = {
+            "code": "insufficient_sources",
+            "topic": topic,
+            "verified_count": verified_count,
+            "minimum_required": minimum_required,
+            "discarded_invalid_count": discarded_invalid_count,
+            "verified_titles": verified_titles or [],
+            "message": message,
+        }
+
+
+MIN_VERIFIED_EXTERNAL_SOURCES = 2
+
+# Major peer-reviewed publishers whose anti-bot firewalls sometimes return HTTP 401/403 to
+# automated HEAD probes even when the article link opens cleanly in an educator's browser.
+_TRUSTED_PUBLISHER_HOSTS = (
+    "ieeexplore.ieee.org", "dl.acm.org", "sciencedirect.com", "link.springer.com",
+    "springer.com", "onlinelibrary.wiley.com", "tandfonline.com", "nature.com",
+    "academic.oup.com", "cambridge.org", "jstor.org", "journals.sagepub.com",
+    "mdpi.com", "frontiersin.org", "plos.org", "arxiv.org", "pubmed.ncbi.nlm.nih.gov",
+    "openstax.org", "goldbook.iupac.org", "cambridgeinternational.org"
+)
+
+
+async def _verify_single_citation_url(
+    client: httpx.AsyncClient,
+    cit: Citation
+) -> Tuple[Optional[Citation], str]:
+    """
+    Verifies that a citation's URL/DOI is actually reachable and usable (not dead, 404, 410,
+    5xx, Wikipedia, or timing out like broken book-chapter stubs).
+    Returns (verified_citation_or_None, normalized_final_url).
+    """
+    raw_url = (cit.url or "").strip()
+    if not raw_url or not re.match(r"^https?://", raw_url, flags=re.IGNORECASE):
+        return None, ""
+    low_u = raw_url.lower()
+    if "wikipedia.org" in low_u or "example.com" in low_u or "localhost" in low_u:
+        return None, ""
+
+    try:
+        resp = await client.head(raw_url)
+        if resp.status_code == 405:
+            # Server forbids HEAD; issue lightweight range GET
+            resp = await client.get(raw_url, headers={"Range": "bytes=0-1024"})
+
+        final_url = str(resp.url or raw_url).strip()
+        final_host = (urllib.parse.urlparse(final_url).hostname or "").lower()
+
+        if 200 <= resp.status_code < 400:
+            # Reject generic DOI-not-found landing pages that return 200 with error path
+            if "doi.org/doi-not-found" in final_url.lower():
+                return None, ""
+            return cit, final_url
+
+        if resp.status_code in (401, 403) and any(h in final_host for h in _TRUSTED_PUBLISHER_HOSTS):
+            return cit, final_url
+
+        return None, ""
+    except Exception:
+        return None, ""
+
+
+async def verify_citation_urls(
+    citations: List[Citation],
+    timeout: float = 4.5
+) -> Tuple[List[Citation], int]:
+    """
+    Concurrently verifies all citation URLs, drops unreachable/dead/404/timeout links,
+    and deduplicates again using the resolved final redirect URL as well as DOI & title.
+    Returns (verified_unique_citations, discarded_count).
+    """
+    pre_dedup = deduplicate_citations(citations)
+    if not pre_dedup:
+        return [], 0
+
+    headers = {
+        "User-Agent": "Mozilla/5.0 (compatible; ScholarAI-CitationVerifier/2.0; +https://scholar-ai.local)"
+    }
+    async with httpx.AsyncClient(timeout=timeout, follow_redirects=True, headers=headers) as client:
+        checks = await asyncio.gather(*[_verify_single_citation_url(client, c) for c in pre_dedup])
+
+    verified: List[Citation] = []
+    seen_final_urls: set = set()
+    discarded = 0
+
+    for cit_ok, final_url in checks:
+        if cit_ok is None:
+            discarded += 1
+            continue
+        norm_final = re.sub(r"^https?://(www\.)?", "", (final_url or "").lower()).split("?")[0].rstrip("/")
+        if norm_final and norm_final in seen_final_urls:
+            continue
+        if norm_final:
+            seen_final_urls.add(norm_final)
+        verified.append(cit_ok)
+
+    return deduplicate_citations(verified), discarded
+
+
 _KNOWN_SHORT_ACRONYMS = {
     "ai", "ml", "dl", "nlp", "cv", "os", "db", "sql", "cpu", "gpu", "ram", "rom",
     "alu", "tcp", "udp", "dns", "http", "https", "html", "css", "xml", "json",
@@ -555,7 +672,8 @@ class RetrievalService:
         self,
         topic: str,
         notes: str = "",
-        target_complexity: Optional[str] = None
+        target_complexity: Optional[str] = None,
+        allow_low_sources: bool = False
     ) -> Dict[str, Any]:
         """
         Validates topic identifiability first so Scholar.AI never invents buzzwords or fake citations,
@@ -616,37 +734,66 @@ class RetrievalService:
             self._search_crossref_academic_literature(topic)
         )
 
-        # Step 1B: Feed the retrieved peer-reviewed paper abstracts into the NotebookLM-Style Synthesis AI
-        combined_papers_for_briefing = "\n\n".join(filter(None, [openalex_papers_text, crossref_text]))
-        ai_cits, ai_brief, ai_label = await self._run_notebooklm_style_stage1_researcher(
+        # Step 1B: Live-verify all discovered OpenAlex/CrossRef URLs concurrently & discard dead/broken links
+        raw_external_cits = deduplicate_citations(openalex_cits + crossref_cits)
+        verified_external_cits, discarded_invalid_count = await verify_citation_urls(raw_external_cits, timeout=4.5)
+
+        # Step 1C: Insufficient Verified Sources Guard (prompts user to refine, upload syllabus, proceed, or cancel)
+        if not has_custom_materials and not allow_low_sources:
+            needs_confirmation = (
+                (not matched_known_framework and len(verified_external_cits) < MIN_VERIFIED_EXTERNAL_SOURCES)
+                or (len(verified_external_cits) == 0 and len(base_citations) < MIN_VERIFIED_EXTERNAL_SOURCES)
+            )
+            if needs_confirmation:
+                discard_note = (
+                    f" ({discarded_invalid_count} unreachable or broken link(s) were automatically removed)"
+                    if discarded_invalid_count > 0 else ""
+                )
+                msg = (
+                    f"Only {len(verified_external_cits)} verified, reachable academic source(s) could be found for '{topic}'"
+                    f"{discard_note} (recommended minimum: {MIN_VERIFIED_EXTERNAL_SOURCES}). "
+                    "Would you like to cancel and refine the topic, upload your own syllabus/reading PDF, or proceed anyway?"
+                )
+                raise InsufficientSourcesError(
+                    message=msg,
+                    topic=topic,
+                    verified_count=len(verified_external_cits),
+                    minimum_required=MIN_VERIFIED_EXTERNAL_SOURCES,
+                    discarded_invalid_count=discarded_invalid_count,
+                    verified_titles=[c.title for c in verified_external_cits[:5]],
+                )
+
+        # Step 1D: Build briefing STRICTLY from live-verified, deduplicated citations (never pass broken URLs to Stage 2!)
+        verified_papers_text = "\n\n".join(
+            f"  [Verified Source {idx}] {c.title}\n    URL/DOI: {c.url}\n    Summary: {c.snippet}"
+            for idx, c in enumerate(verified_external_cits, start=1)
+        )
+        ai_cits_raw, ai_brief, ai_label = await self._run_notebooklm_style_stage1_researcher(
             topic=topic,
             notes=notes,
-            retrieved_papers_text=combined_papers_for_briefing
+            retrieved_papers_text=verified_papers_text
         )
+        # Verify any AI-suggested references live too so no hallucinated or broken DOIs can enter the deck!
+        ai_cits_verified, ai_discarded = await verify_citation_urls(ai_cits_raw, timeout=4.0)
+        discarded_invalid_count += ai_discarded
 
-        discovered_citations = deduplicate_citations(openalex_cits + crossref_cits + ai_cits)
-        merged_citations: List[Citation] = deduplicate_citations(base_citations + discovered_citations)
+        discovered_citations = deduplicate_citations(verified_external_cits + ai_cits_verified)
+        merged_citations: List[Citation] = deduplicate_citations(discovered_citations + base_citations)
 
         evidence_sections: List[str] = []
         if ai_brief:
             evidence_sections.append(
                 f"[NOTEBOOKLM-STYLE SOURCE-GROUNDED LITERATURE SYNTHESIS ({ai_label})]:\n{ai_brief}"
             )
-        if openalex_papers_text:
+        if verified_papers_text:
             evidence_sections.append(
-                f"[LIVE OPENALEX PEER-REVIEWED STUDY PAPERS, ABSTRACTS & CITATION COUNTS]:\n{openalex_papers_text}"
-            )
-        if crossref_text:
-            evidence_sections.append(
-                f"[LIVE CROSSREF PEER-REVIEWED JOURNAL & DOI RECORDS]:\n{crossref_text}"
+                f"[LIVE VERIFIED PEER-REVIEWED STUDY PAPERS & REACHABLE DOIS ({len(verified_external_cits)} verified, {discarded_invalid_count} broken removed)]:\n{verified_papers_text}"
             )
 
         sources_used = ["ACM/IEEE CS2023"]
-        if openalex_cits:
-            sources_used.append(f"OpenAlex Journals ({len(openalex_cits)})")
-        if crossref_cits:
-            sources_used.append(f"CrossRef DOIs ({len(crossref_cits)})")
-        if ai_brief or ai_cits:
+        if verified_external_cits:
+            sources_used.append(f"Verified OpenAlex/CrossRef DOIs ({len(verified_external_cits)})")
+        if ai_brief or ai_cits_verified:
             sources_used.append(ai_label)
 
         combined_context = authoritative_block

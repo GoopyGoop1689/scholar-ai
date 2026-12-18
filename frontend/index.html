@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Lexend:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/styles.css?v=2.0.5" />
+  <link rel="stylesheet" href="/static/styles.css?v=2.0.6" />
 </head>
 <body>
   <!-- =========================================================================
@@ -1571,6 +1571,53 @@
     </form>
   </dialog>
 
+  <!-- =======================================================================
+       MODAL DIALOG: INSUFFICIENT VERIFIED ACADEMIC SOURCES PROMPT (v2.0.6)
+       ======================================================================= -->
+  <dialog id="low-sources-modal" class="override-dialog" style="max-width:600px;">
+    <div class="dialog-header">
+      <div>
+        <h3 id="low-sources-title">Limited Verified Academic Sources Found</h3>
+        <p class="muted small" id="low-sources-subtitle">
+          Scholar.AI verifies every citation link live and removes broken or duplicated sources.
+        </p>
+      </div>
+      <button type="button" class="btn-close" id="btn-close-low-sources" aria-label="Close modal">&times;</button>
+    </div>
+
+    <div class="dialog-body">
+      <div class="warning-banner" id="low-sources-message" style="margin-bottom:0.85rem;"></div>
+
+      <div id="low-sources-list-wrap" class="hidden" style="margin-bottom:0.85rem;">
+        <p class="small" style="font-weight:600; margin-bottom:0.35rem;">Verified reachable source(s) found so far:</p>
+        <ul id="low-sources-list" class="rule-list" style="font-size:0.84rem; margin:0;"></ul>
+      </div>
+
+      <div class="citation-item" style="background:var(--surface-alt); margin:0;">
+        <strong style="font-size:0.88rem;">Recommended Alternatives:</strong>
+        <ul class="rule-list" style="font-size:0.82rem; margin:0.35rem 0 0;">
+          <li><strong>Refine the topic</strong> to a more specific academic or syllabus focus (e.g., add the discipline or course context).</li>
+          <li><strong>Upload your own syllabus or reading PDF</strong> so Scholar.AI can ground the lesson directly in your trusted materials.</li>
+          <li>Or <strong>proceed anyway</strong> if you still want a draft generated with the available verified source(s).</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="dialog-footer" style="justify-content:space-between; flex-wrap:wrap; gap:0.5rem;">
+      <button type="button" class="btn secondary" id="btn-low-sources-cancel">
+        Cancel &amp; Refine Topic
+      </button>
+      <div style="display:inline-flex; gap:0.5rem; flex-wrap:wrap;">
+        <button type="button" class="btn outline" id="btn-low-sources-upload">
+          Upload Syllabus PDF
+        </button>
+        <button type="button" class="btn primary" id="btn-low-sources-proceed">
+          Proceed Anyway
+        </button>
+      </div>
+    </div>
+  </dialog>
+
   <!-- Hidden Browser-Native Download Form (bypasses blob URL restrictions in all browsers/webviews) -->
   <form id="native-download-form" method="POST" action="/api/export/download" class="hidden">
     <input type="hidden" name="module_json" id="dl-module-json" />
@@ -1583,6 +1630,6 @@
     <input type="hidden" name="template_id" id="dl-template-id" value="" />
   </form>
 
-  <script src="/static/app.js?v=2.0.5"></script>
+  <script src="/static/app.js?v=2.0.6"></script>
 </body>
 </html>

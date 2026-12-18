@@ -40,7 +40,8 @@ class CourseGenerationPipeline:
         retrieval_res = await self.retrieval_service.retrieve_domain_context(
             topic=request.topic,
             notes=combined_notes,
-            target_complexity=request.target_complexity
+            target_complexity=request.target_complexity,
+            allow_low_sources=bool(getattr(request, "allow_low_sources", False))
         )
         domain_context = retrieval_res["raw_context"]
         citations = retrieval_res["citations"]

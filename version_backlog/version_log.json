@@ -1029,5 +1029,29 @@
       "Alternating Front->Back Flashcards PowerPoint export (.pptx) + References slide",
       "Stage 3A Python ast.parse() syntax verification + collapsible 3-step Educator Storyline card"
     ]
+  },
+  {
+    "version": "v2.0.6",
+    "folder": "version_backlog/v2.0.6_live_citation_url_verifier_and_low_sources_prompt",
+    "timestamp": "2026-12-18 19:49:19",
+    "summary": "Live citation URL verification (drops dead/broken DOIs), fixed Stage 2 same-DOI citation duplicates, and added interactive HTTP 409 Insufficient Sources prompt modal.",
+    "changed_files": [
+      "backend/app/services/retrieval.py",
+      "backend/app/services/synthesizer.py",
+      "backend/app/schemas/curriculum.py",
+      "backend/app/services/pipeline.py",
+      "backend/app/main.py",
+      "backend/app/api/courses.py",
+      "frontend/index.html",
+      "frontend/app.js",
+      "backend/test_frontend_dashboard.py",
+      "CHANGELOG.md"
+    ],
+    "details": [
+      "Concurrent live URL verification drops dead/timeout/404 DOIs and deduplicates by final redirect URL + DOI + title",
+      "Fixed Stage 2 synthesizer citation merge so same-DOI sources never duplicate and unverified LLM URLs are stripped",
+      "Added HTTP 409 InsufficientSourcesError & #low-sources-modal letting educators Cancel & Refine, Upload Syllabus PDF, or Proceed Anyway",
+      "Added Test 41 verifying real broken Palgrave DOIs, same-DOI deduplication & HTTP 409 modal flow (41/41 passing)"
+    ]
   }
 ]

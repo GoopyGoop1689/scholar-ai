@@ -1354,8 +1354,60 @@ def run_v08_frontend_tests():
             f"Safe JSON, Flashcards PPTX ({len(fc_prs.slides)} slides), Python AST Check & Storyline verified"
         )
 
+        # 41. Verify v2.0.6 Live Citation URL Verifier, Zero Same-DOI Duplicates ([4] vs [9]) & Insufficient Sources Prompt (HTTP 409)
+        import asyncio as _asyncio
+        from app.services.retrieval import verify_citation_urls as _verify_urls, InsufficientSourcesError as _InsuffErr
+
+        # 41a. Verify dead Palgrave DOIs are dropped and duplicate DOI entries collapse to 1
+        real_bug_cits = [
+            _Citation(title="Dead Palgrave Chapter 7", url="https://doi.org/10.1057/9781137395825.0007", snippet="dead1"),
+            _Citation(title="Dead Palgrave Chapter 21", url="https://doi.org/10.1057/9781137395825.0021", snippet="dead2"),
+            _Citation(title="Kanye West's Adidas Era: Influence on Branding, Consumers, and Market Response", url="https://doi.org/10.52970/grmapb.v5i2.984", snippet="dup1"),
+            _Citation(title="Journal/Study Paper: Kanye West's Adidas Era: Influence on Branding, Consumers, and Market Response (Haryadi Sarjono et al., 2025) — Golden Ratio", url="https://doi.org/10.52970/grmapb.v5i2.984", snippet="dup2"),
+        ]
+        verified_cits, discarded_cnt = _asyncio.run(_verify_urls(real_bug_cits, timeout=4.5))
+        assert discarded_cnt >= 2, f"Expected >=2 dead DOIs discarded, got {discarded_cnt}"
+        assert len(verified_cits) == 1, f"Expected 1 unique reachable citation, got {len(verified_cits)}"
+        assert "10.52970/grmapb.v5i2.984" in (verified_cits[0].url or "")
+
+        # 41b. Verify HTTP 409 insufficient_sources prompt when <2 verified sources exist and allow_low_sources=False
+        orig_ret_fn = _app_pipeline.retrieval_service.retrieve_domain_context
+
+        async def _mock_low_sources(topic, notes="", target_complexity=None, allow_low_sources=False):
+            if not allow_low_sources:
+                raise _InsuffErr(
+                    message=f"Only 1 verified academic source found for '{topic}'.",
+                    topic=topic,
+                    verified_count=1,
+                    minimum_required=2,
+                    discarded_invalid_count=2,
+                    verified_titles=["Kanye West's Adidas Era (2025)"],
+                )
+            return await orig_ret_fn(topic, notes=notes, target_complexity=target_complexity, allow_low_sources=True)
+
+        _app_pipeline.retrieval_service.retrieve_domain_context = _mock_low_sources
+        try:
+            low_res = client.post(
+                "/api/generate",
+                json={"topic": "Kanye West and his cultural influence", "target_complexity": "Foundational", "allow_low_sources": False}
+            )
+            assert low_res.status_code == 409, f"Expected HTTP 409, got {low_res.status_code}"
+            low_det = low_res.json().get("detail", {})
+            assert low_det.get("code") == "insufficient_sources" and low_det.get("verified_count") == 1 and low_det.get("discarded_invalid_count") == 2
+        finally:
+            _app_pipeline.retrieval_service.retrieve_domain_context = orig_ret_fn
+
+        # 41c. Frontend modal contracts
+        assert 'id="low-sources-modal"' in html_body
+        assert 'id="btn-low-sources-cancel"' in html_body and 'id="btn-low-sources-upload"' in html_body and 'id="btn-low-sources-proceed"' in html_body
+        assert "openLowSourcesModal" in js_body and "allow_low_sources" in js_body
+        print(
+            f"  [PASS] v2.0.6 Live URL Verification ({discarded_cnt} dead DOIs removed, 1 unique kept) & "
+            "Insufficient Sources Prompt (HTTP 409 -> Refine/Upload/Proceed Modal) verified"
+        )
+
     print("\n" + "=" * 78)
-    print("  ALL 40/40 v2.0.5 FLASHCARDS PPTX, TOPIC GUARD, DEDUP & AST TESTS PASSED!")
+    print("  ALL 41/41 v2.0.6 VERIFIED CITATIONS & INSUFFICIENT SOURCES PROMPT TESTS PASSED!")
     print("=" * 78)
 
 

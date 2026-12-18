@@ -10,7 +10,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, JSONResponse
 from app.schemas.curriculum import GenerationRequest, GenerationResult, CourseModuleSchema
 from app.services.pipeline import CourseGenerationPipeline
-from app.services.retrieval import UnidentifiableTopicError
+from app.services.retrieval import UnidentifiableTopicError, InsufficientSourcesError
 from app.services.validator import PedagogicalValidator
 from app.core.config import settings
 from app.core.database import init_db, SessionLocal
@@ -370,6 +370,11 @@ async def generate_curriculum(request: GenerationRequest):
                 "code": "unidentifiable_topic",
                 "message": str(topic_err)
             }
+        )
+    except InsufficientSourcesError as src_err:
+        raise HTTPException(
+            status_code=409,
+            detail=src_err.payload
         )
     if not result.success and not result.module:
         raise HTTPException(

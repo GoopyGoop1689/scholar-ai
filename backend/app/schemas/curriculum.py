@@ -72,6 +72,7 @@ class GenerationRequest(BaseModel):
     uploaded_text: Optional[str] = Field(None, description="Raw text extracted from uploaded PDF/TXT files")
     provider: Optional[str] = Field(None, description="Optional explicit AI provider ('gemini', 'groq', 'openrouter', 'xai', 'openai')")
     model: Optional[str] = Field(None, description="Optional explicit model ID override (e.g. 'openai/gpt-oss-120b', 'gemini-3.1-flash-lite-preview')")
+    allow_low_sources: bool = Field(default=False, description="Set True when educator explicitly confirms proceeding despite limited verified academic sources")
 
 class PeerValidationReport(BaseModel):
     """
