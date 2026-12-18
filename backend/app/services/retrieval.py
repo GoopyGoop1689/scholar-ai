@@ -6,7 +6,11 @@ import httpx
 import logging
 from typing import List, Dict, Any, Tuple, Optional
 from app.core.config import settings
-from app.core.acm_ieee_resources import get_curriculum_resource, build_prompt_resource_block
+from app.core.acm_ieee_resources import (
+    get_curriculum_resource,
+    build_prompt_resource_block,
+    is_k12_or_pupil_level,
+)
 from app.schemas.curriculum import Citation
 
 logger = logging.getLogger(__name__)
@@ -56,6 +60,36 @@ _TRUSTED_PUBLISHER_HOSTS = (
     "mdpi.com", "frontiersin.org", "plos.org", "arxiv.org", "pubmed.ncbi.nlm.nih.gov",
     "openstax.org", "goldbook.iupac.org", "cambridgeinternational.org"
 )
+
+
+_OFF_LEVEL_RESEARCH_TERMS = (
+    "surveillance", "military", "weapon", "weapons", "combat", "warfare", "tactical",
+    "reinforcement learning", "deep reinforcement", "neural network", "convolutional neural",
+    "slam", "lidar", "swarm optimization", "kalman filter", "path planning", "cyberattack",
+    "jamming", "counter-uav", "anti-drone", "radar detection", "multi-agent", "autonomous navigation",
+    "deep learning", "target tracking", "adversarial", "reconnaissance"
+)
+
+
+def is_off_level_research_citation(
+    title: str,
+    snippet_or_abstract: str,
+    topic: str,
+    is_k12_or_beginner: bool
+) -> bool:
+    """
+    Filters out graduate/research/military/surveillance papers (e.g., reinforcement-learning
+    or surveillance UAV papers) for K-12/pupil/Foundational topics unless the educator
+    explicitly asked for those terms in the topic prompt.
+    """
+    if not is_k12_or_beginner:
+        return False
+    topic_low = (topic or "").lower()
+    haystack = f"{title or ''} {snippet_or_abstract or ''}".lower()
+    for term in _OFF_LEVEL_RESEARCH_TERMS:
+        if term in haystack and term not in topic_low:
+            return True
+    return False
 
 
 async def _verify_single_citation_url(
@@ -344,10 +378,15 @@ class RetrievalService:
         word_positions.sort(key=lambda x: x[0])
         return " ".join(w for _, w in word_positions)
 
-    async def _search_openalex_peer_reviewed_journals(self, topic: str) -> Tuple[List[Citation], str]:
+    async def _search_openalex_peer_reviewed_journals(
+        self,
+        topic: str,
+        is_k12_or_beginner: bool = False
+    ) -> Tuple[List[Citation], str]:
         """
-        Queries the OpenAlex Scholarly Works API (the open-access equivalent of Google Scholar)
-        for peer-reviewed journal and conference papers with verified DOIs and full abstracts.
+        Queries the OpenAlex Scholarly Works API for peer-reviewed journal and conference papers
+        with verified DOIs and full abstracts, filtering out off-level graduate/surveillance
+        papers when generating K-12/pupil or beginner lessons.
         """
         citations: List[Citation] = []
         paper_blocks: List[str] = []
@@ -355,20 +394,29 @@ class RetrievalService:
         # Extract core technical terms for high-precision academic search
         short_query = re.split(r"[:;]", topic)[0].strip()
         clean_query = re.sub(r"[^a-zA-Z0-9\s\-]", " ", short_query).strip()
+        if is_k12_or_beginner and "education" not in clean_query.lower() and "school" not in clean_query.lower():
+            search_q = f"{clean_query} STEM education"
+        else:
+            search_q = clean_query
         url = (
-            f"https://api.openalex.org/works?search={urllib.parse.quote(clean_query)}"
-            f"&per-page=3&filter=has_doi:true,has_abstract:true"
+            f"https://api.openalex.org/works?search={urllib.parse.quote(search_q)}"
+            f"&per-page=5&filter=has_doi:true,has_abstract:true"
         )
         headers = {"User-Agent": "ScholarAI-CurriculumEngine/0.9.1 (mailto:wen.zhan@scholar.ai)"}
 
         try:
-            async with httpx.AsyncClient(timeout=6.5) as client:
+            async with httpx.AsyncClient(timeout=4.5) as client:
                 res = await client.get(url, headers=headers)
                 res.raise_for_status()
                 results = res.json().get("results", [])
                 for idx, work in enumerate(results, start=1):
                     title = (work.get("title") or "").strip()
                     if not title:
+                        continue
+                    abstract_text = self._reconstruct_openalex_abstract(
+                        work.get("abstract_inverted_index") or {}
+                    )
+                    if is_off_level_research_citation(title, abstract_text, topic, is_k12_or_beginner):
                         continue
                     doi_url = work.get("doi") or "https://openalex.org/"
                     pub_year = work.get("publication_year") or "Recent"
@@ -387,43 +435,50 @@ class RetrievalService:
                     source_info = primary_loc.get("source") or {}
                     journal_name = source_info.get("display_name") or "Peer-Reviewed Academic Journal / Proceedings"
 
-                    # Reconstruct full abstract
-                    abstract_text = self._reconstruct_openalex_abstract(
-                        work.get("abstract_inverted_index") or {}
-                    )
                     short_abstract = (
-                        abstract_text[:320] + ("..." if len(abstract_text) > 320 else "")
-                        if abstract_text else f"Empirical study and methodological analysis on {topic}."
+                        abstract_text[:240] + ("..." if len(abstract_text) > 240 else "")
+                        if abstract_text else f"Educational study and guidance on {topic}."
                     )
 
                     cit_title = f"Journal/Study Paper: {title} ({author_str}, {pub_year}) — {journal_name}"
                     cit_snippet = f"[Cited by {cited_by} papers] Abstract: {short_abstract}"
                     citations.append(Citation(title=cit_title, url=doi_url, snippet=cit_snippet))
                     paper_blocks.append(
-                        f"  [Study Paper {idx}] {cit_title}\n"
+                        f"  [Study Paper {len(citations)}] {cit_title}\n"
                         f"    DOI: {doi_url} | Citations: {cited_by}\n"
-                        f"    Peer-Reviewed Abstract: {abstract_text[:500]}"
+                        f"    Peer-Reviewed Abstract: {abstract_text[:450]}"
                     )
+                    if len(citations) >= 3:
+                        break
         except Exception as e:
             logger.debug(f"OpenAlex scholarly search skipped or timed out: {e}")
 
         return citations, "\n\n".join(paper_blocks)
 
-    async def _search_crossref_academic_literature(self, topic: str) -> Tuple[List[Citation], str]:
+    async def _search_crossref_academic_literature(
+        self,
+        topic: str,
+        is_k12_or_beginner: bool = False
+    ) -> Tuple[List[Citation], str]:
         """
-        Queries the public CrossRef Academic DOI Registry for peer-reviewed papers and textbooks.
+        Queries the public CrossRef Academic DOI Registry for peer-reviewed papers and textbooks,
+        filtering out off-level graduate/surveillance research for K-12/pupil lessons.
         """
         citations: List[Citation] = []
         snippets: List[str] = []
         clean_query = re.sub(r"[^a-zA-Z0-9\s\-]", " ", topic).strip()
+        if is_k12_or_beginner and "education" not in clean_query.lower():
+            search_q = f"{clean_query} education"
+        else:
+            search_q = clean_query
         url = (
-            f"https://api.crossref.org/works?query={urllib.parse.quote(clean_query)}"
-            f"&rows=2&select=title,DOI,author,published-print,published-online,container-title"
+            f"https://api.crossref.org/works?query={urllib.parse.quote(search_q)}"
+            f"&rows=4&select=title,DOI,author,published-print,published-online,container-title"
         )
         headers = {"User-Agent": "ScholarAI-CurriculumEngine/0.9.1 (mailto:wen.zhan@scholar.ai)"}
 
         try:
-            async with httpx.AsyncClient(timeout=5.5) as client:
+            async with httpx.AsyncClient(timeout=4.5) as client:
                 res = await client.get(url, headers=headers)
                 res.raise_for_status()
                 items = res.json().get("message", {}).get("items", [])
@@ -432,6 +487,10 @@ class RetrievalService:
                     if not titles:
                         continue
                     paper_title = titles[0]
+                    venue_list = item.get("container-title") or []
+                    venue = venue_list[0] if venue_list else "Academic Journal / Proceedings"
+                    if is_off_level_research_citation(paper_title, venue, topic, is_k12_or_beginner):
+                        continue
                     doi = item.get("DOI", "")
                     doi_url = f"https://doi.org/{doi}" if doi else "https://search.crossref.org/"
                     authors = item.get("author") or []
@@ -442,13 +501,13 @@ class RetrievalService:
                     pub = item.get("published-print") or item.get("published-online") or {}
                     date_parts = pub.get("date-parts", [[None]])
                     year = date_parts[0][0] if date_parts and date_parts[0] else "Recent"
-                    venue_list = item.get("container-title") or []
-                    venue = venue_list[0] if venue_list else "Academic Journal / Proceedings"
 
                     cit_title = f"CrossRef Peer-Reviewed Journal/Book: {paper_title} ({author_str}, {year})"
                     cit_snippet = f"Published in {venue}. Verified academic DOI record for '{topic}'."
                     citations.append(Citation(title=cit_title, url=doi_url, snippet=cit_snippet))
                     snippets.append(f"- {cit_title} [{doi_url}]: {cit_snippet}")
+                    if len(citations) >= 2:
+                        break
         except Exception as e:
             logger.debug(f"CrossRef live search skipped or timed out: {e}")
 
@@ -725,14 +784,15 @@ class RetrievalService:
                 )
 
         # Step 1A: Fetch live peer-reviewed study papers, abstracts, citation counts & DOIs concurrently
+        is_k12 = is_k12_or_pupil_level(topic, target_complexity, notes)
         (openalex_cits, openalex_papers_text), (crossref_cits, crossref_text) = await asyncio.gather(
-            self._search_openalex_peer_reviewed_journals(topic),
-            self._search_crossref_academic_literature(topic)
+            self._search_openalex_peer_reviewed_journals(topic, is_k12_or_beginner=is_k12),
+            self._search_crossref_academic_literature(topic, is_k12_or_beginner=is_k12)
         )
 
         # Step 1B: Live-verify all discovered OpenAlex/CrossRef URLs concurrently & discard dead/broken links
         raw_external_cits = deduplicate_citations(openalex_cits + crossref_cits)
-        verified_external_cits, discarded_invalid_count = await verify_citation_urls(raw_external_cits, timeout=4.5)
+        verified_external_cits, discarded_invalid_count = await verify_citation_urls(raw_external_cits, timeout=3.0)
 
         # Step 1C: Insufficient Verified Sources Guard (prompts user to refine, upload syllabus, proceed, or cancel)
         if not has_custom_materials and not allow_low_sources:
@@ -768,7 +828,11 @@ class RetrievalService:
             retrieved_papers_text=verified_papers_text
         )
         # Verify any AI-suggested references live too so no hallucinated or broken DOIs can enter the deck!
-        ai_cits_verified, ai_discarded = await verify_citation_urls(ai_cits_raw, timeout=4.0)
+        ai_cits_filtered = [
+            c for c in ai_cits_raw
+            if not is_off_level_research_citation(c.title, c.snippet or "", topic, is_k12)
+        ]
+        ai_cits_verified, ai_discarded = await verify_citation_urls(ai_cits_filtered, timeout=2.5)
         discarded_invalid_count += ai_discarded
 
         discovered_citations = deduplicate_citations(verified_external_cits + ai_cits_verified)

@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Lexend:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/styles.css?v=2.0.8" />
+  <link rel="stylesheet" href="/static/styles.css?v=2.1.0" />
 </head>
 <body>
   <!-- =========================================================================
@@ -26,6 +26,10 @@
       <div class="modal-tab-bar auth-gate-tabs" role="tablist">
         <button type="button" class="modal-tab-btn active" data-gate-tab="login" id="gate-tab-login">Sign In</button>
         <button type="button" class="modal-tab-btn" data-gate-tab="register" id="gate-tab-register">Create Account</button>
+      </div>
+
+      <div id="gate-wakeup-notice" class="hidden" style="margin-top:0.85rem; padding:0.75rem 0.9rem; border-radius:8px; background:#f4f7f5; border:1px solid #c9d8cf; color:#2d4a3e; font-size:0.84rem; line-height:1.45;">
+        <strong>Waking up the server...</strong> First visit after inactivity can take 30–50 seconds on the free cloud server. Please wait a moment.
       </div>
 
       <div id="gate-auth-alert" class="error-banner hidden" style="margin-top:0.85rem;"></div>
@@ -1630,6 +1634,6 @@
     <input type="hidden" name="template_id" id="dl-template-id" value="" />
   </form>
 
-  <script src="/static/app.js?v=2.0.8"></script>
+  <script src="/static/app.js?v=2.1.0"></script>
 </body>
 </html>

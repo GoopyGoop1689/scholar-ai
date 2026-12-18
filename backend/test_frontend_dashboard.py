@@ -123,21 +123,27 @@ def run_v08_frontend_tests():
             "password": "LiskovPass!2026"
         })
         assert res_login.status_code == 200 and res_login.json()["user_id"] == new_user_id
+        new_user_headers = {"Authorization": f"Bearer {res_login.json()['access_token']}"}
 
         # Verify new user starts with 0 courses in their private workspace
-        res_my_empty = client.get(f"/api/courses/?user_id={new_user_id}")
+        res_my_empty = client.get(f"/api/courses/?user_id={new_user_id}", headers=new_user_headers)
         assert res_my_empty.status_code == 200 and len(res_my_empty.json()) == 0
 
         # Clone a published Community Library course into the new user's workspace
         pub_course_id = lib_courses[0]["course_id"]
-        res_clone = client.post(f"/api/courses/{pub_course_id}/clone?target_user_id={new_user_id}")
+        res_clone = client.post(
+            f"/api/courses/{pub_course_id}/clone?target_user_id={new_user_id}",
+            headers=new_user_headers
+        )
         assert res_clone.status_code == 201
         cloned_data = res_clone.json()
         assert cloned_data["user_id"] == new_user_id
         assert cloned_data["creator_name"] == "Prof. Barbara Liskov"
 
-        # Verify new user now has 1 course in their workspace, isolated from other users
-        res_my_after = client.get(f"/api/courses/?user_id={new_user_id}")
+        # Verify new user now has 1 course in their workspace (authenticated owner), while unauthenticated sees 0 private courses
+        res_my_unauth = client.get(f"/api/courses/?user_id={new_user_id}")
+        assert res_my_unauth.status_code == 200 and len(res_my_unauth.json()) == 0
+        res_my_after = client.get(f"/api/courses/?user_id={new_user_id}", headers=new_user_headers)
         assert res_my_after.status_code == 200 and len(res_my_after.json()) == 1
         print("  [PASS] Multi-User Registration, Login, Per-User Course Isolation & Community Cloning verified")
 
@@ -192,7 +198,7 @@ def run_v08_frontend_tests():
             }
         )
         assert res_reorder.status_code == 200
-        res_after_reorder = client.get(f"/api/courses/{target_cid}")
+        res_after_reorder = client.get(f"/api/courses/{target_cid}", headers=new_user_headers)
         reordered_mods = res_after_reorder.json()["modules"]
         assert reordered_mods[0]["module_id"] == mod_2_id and reordered_mods[0]["sequence_order"] == 1
         assert reordered_mods[1]["module_id"] == mod_1_id and reordered_mods[1]["sequence_order"] == 2
@@ -386,7 +392,8 @@ def run_v08_frontend_tests():
         # Check duplicate against the cloned course owned by new_user_id (same level vs different level vs unique topic)
         cloned_title = appended_course["course_title"].replace(" (Cloned Copy)", "")
         res_dup_same = client.get(
-            f"/api/courses/check-duplicate?user_id={new_user_id}&topic={cloned_title}&target_complexity={appended_course['target_complexity']}"
+            f"/api/courses/check-duplicate?user_id={new_user_id}&topic={cloned_title}&target_complexity={appended_course['target_complexity']}",
+            headers=new_user_headers
         )
         assert res_dup_same.status_code == 200
         dup_same = res_dup_same.json()
@@ -396,19 +403,22 @@ def run_v08_frontend_tests():
 
         alt_level = "Advanced" if appended_course["target_complexity"] != "Advanced" else "Foundational"
         res_dup_diff = client.get(
-            f"/api/courses/check-duplicate?user_id={new_user_id}&topic={cloned_title}&target_complexity={alt_level}"
+            f"/api/courses/check-duplicate?user_id={new_user_id}&topic={cloned_title}&target_complexity={alt_level}",
+            headers=new_user_headers
         )
         assert res_dup_diff.status_code == 200
         assert res_dup_diff.json()["duplicate_scope"] == "different_level_variant"
 
         res_dup_unique = client.get(
-            f"/api/courses/check-duplicate?user_id={new_user_id}&topic=Quantum%20Thermodynamics%20Lab&target_complexity=Foundational"
+            f"/api/courses/check-duplicate?user_id={new_user_id}&topic=Quantum%20Thermodynamics%20Lab&target_complexity=Foundational",
+            headers=new_user_headers
         )
         assert res_dup_unique.status_code == 200 and res_dup_unique.json()["has_duplicate"] is False
 
         # Intra-course duplicate check & mid-course insertion at position 1 (insert_after_sequence=0)
         res_intra_dup = client.get(
-            f"/api/courses/check-duplicate?user_id={new_user_id}&course_id={appended_course['course_id']}&topic={appended_course['modules'][0]['module_title']}"
+            f"/api/courses/check-duplicate?user_id={new_user_id}&course_id={appended_course['course_id']}&topic={appended_course['modules'][0]['module_title']}",
+            headers=new_user_headers
         )
         assert res_intra_dup.status_code == 200 and res_intra_dup.json()["duplicate_scope"] == "same_course_module"
 
@@ -545,7 +555,7 @@ def run_v08_frontend_tests():
             f"/api/courses/{appended_course['course_id']}/modules/{inserted_mod_id}"
         )
         assert res_del_mod.status_code == 200 and res_del_mod.json()["remaining_modules"] == 2
-        res_after_del = client.get(f"/api/courses/{appended_course['course_id']}")
+        res_after_del = client.get(f"/api/courses/{appended_course['course_id']}", headers=new_user_headers)
         rem_orders = [m["sequence_order"] for m in res_after_del.json()["modules"]]
         assert rem_orders == [1, 2]
 
@@ -788,8 +798,9 @@ def run_v08_frontend_tests():
         res_add_m2 = client.post(f"/api/courses/{owned_cid}/modules", json=mod2_payload)
         assert res_add_m2.status_code == 201 and len(res_add_m2.json()["modules"]) == 2
 
-        # Check initial v1 version exists
-        v_list_1 = client.get(f"/api/courses/{owned_cid}/modules/{owned_mid}/versions")
+        # Check initial v1 version exists (owner-authenticated for private course)
+        owner_a_headers = {"Authorization": f"Bearer {tok_a}"}
+        v_list_1 = client.get(f"/api/courses/{owned_cid}/modules/{owned_mid}/versions", headers=owner_a_headers)
         assert v_list_1.status_code == 200 and len(v_list_1.json()) == 1
         v1_id = v_list_1.json()[0]["version_id"]
         orig_title = v_list_1.json()[0]["module_title"]
@@ -797,31 +808,31 @@ def run_v08_frontend_tests():
         # Edit module title -> creates v2
         res_edit_v2 = client.put(
             f"/api/courses/{owned_cid}/modules/{owned_mid}",
-            headers={"Authorization": f"Bearer {tok_a}"},
+            headers=owner_a_headers,
             json={"module_title": "Edited v2 Title for History Test", "change_summary": "Updated module title in v2"}
         )
         assert res_edit_v2.status_code == 200
-        v_list_2 = client.get(f"/api/courses/{owned_cid}/modules/{owned_mid}/versions").json()
+        v_list_2 = client.get(f"/api/courses/{owned_cid}/modules/{owned_mid}/versions", headers=owner_a_headers).json()
         assert len(v_list_2) == 2 and v_list_2[0]["version_number"] == 2
 
         # Non-destructive restore back to v1 -> creates v3 and restores original title
         res_restore = client.post(
             f"/api/courses/{owned_cid}/modules/{owned_mid}/versions/{v1_id}/restore",
-            headers={"Authorization": f"Bearer {tok_a}"}
+            headers=owner_a_headers
         )
         assert res_restore.status_code == 200
         assert res_restore.json()["module_title"] == orig_title
-        v_list_3 = client.get(f"/api/courses/{owned_cid}/modules/{owned_mid}/versions").json()
+        v_list_3 = client.get(f"/api/courses/{owned_cid}/modules/{owned_mid}/versions", headers=owner_a_headers).json()
         assert len(v_list_3) == 3 and "Restored from v1" in v_list_3[0]["change_summary"]
 
         # Multi-module Combined Course Exports: Master PPTX, Handbook PDF, and Complete ZIP Bundle
-        exp_pptx = client.get(f"/api/courses/{owned_cid}/export?format_type=pptx&slides_per_chapter=4")
+        exp_pptx = client.get(f"/api/courses/{owned_cid}/export?format_type=pptx&slides_per_chapter=4", headers=owner_a_headers)
         assert exp_pptx.status_code == 200 and exp_pptx.content.startswith(b"PK")
 
-        exp_pdf = client.get(f"/api/courses/{owned_cid}/export?format_type=pdf")
+        exp_pdf = client.get(f"/api/courses/{owned_cid}/export?format_type=pdf", headers=owner_a_headers)
         assert exp_pdf.status_code == 200 and exp_pdf.content.startswith(b"%PDF")
 
-        exp_zip = client.get(f"/api/courses/{owned_cid}/export?format_type=zip&slides_per_chapter=4")
+        exp_zip = client.get(f"/api/courses/{owned_cid}/export?format_type=zip&slides_per_chapter=4", headers=owner_a_headers)
         assert exp_zip.status_code == 200 and exp_zip.content.startswith(b"PK")
         with _zipfile.ZipFile(_io.BytesIO(exp_zip.content), "r") as zf:
             names = zf.namelist()
@@ -864,7 +875,10 @@ def run_v08_frontend_tests():
         assert cl_res.status_code == 201 and cl_res.json()["source_type"] == "community_saved"
         cl_cid = cl_res.json()["course_id"]
 
-        b_list = client.get(f"/api/courses/?user_id={reg_b.json()['user_id']}").json()
+        b_list = client.get(
+            f"/api/courses/?user_id={reg_b.json()['user_id']}",
+            headers={"Authorization": f"Bearer {tok_b}"}
+        ).json()
         assert any(c["course_id"] == cl_cid and c["source_type"] == "community_saved" for c in b_list)
         client.delete(f"/api/courses/{sm_cid}", headers={"Authorization": f"Bearer {tok_a}"})
         client.delete(f"/api/courses/{cl_cid}", headers={"Authorization": f"Bearer {tok_b}"})
@@ -1444,8 +1458,204 @@ def run_v08_frontend_tests():
         assert "2.5" in s_last and "References & Source Credits" in s_last
         print("  [PASS] v2.0.8 Per-Chapter Final References Slide verified (3x[4+1]=16 slides & single-chapter [4+1]=6 slides)")
 
+        # 43. Verify v2.1.0 User-Testing Fixes (All 8 Issues):
+        #     (1) Strict private-course privacy, (2) Non-templated chapter quizzes & Safety alignment,
+        #     (3) Rule-matched 'Why It Works', (4) Safety-First ordering, (5) K-12 citation filtering & compact PDF,
+        #     (6) Realistic countdown & cold-start UX, (7) Page refresh persistence, (8) Word-boundary title truncation.
+        from app.services.exporter import LessonResourceExporter as _LRE, _smart_truncate
+        from app.services.synthesizer import SynthesizerService as _SS
+        from app.services.validator import PedagogicalValidator as _PV
+        from app.services.retrieval import is_off_level_research_citation
+        from app.core.acm_ieee_resources import get_curriculum_resource as _get_curr_res
+        from app.schemas.curriculum import CourseModuleSchema as _CMS
+
+        # 43a. Strict Privacy Enforcement on Private Courses
+        priv_res = client.post(
+            "/api/courses/",
+            headers={"Authorization": f"Bearer {tok_a}"},
+            json={
+                "user_id": data_a["user_id"],
+                "course_title": "Top Secret Private Draft Course v210",
+                "target_complexity": "Foundational",
+                "modules": [sample_mod]
+            }
+        )
+        assert priv_res.status_code == 201
+        priv_cid = priv_res.json()["course_id"]
+        priv_mid = priv_res.json()["modules"][0]["module_id"]
+        try:
+            # Unauthenticated GET /api/courses/ must NEVER include private courses
+            unauth_all = client.get("/api/courses/").json()
+            assert all(c["is_published"] is True for c in unauth_all), "Unauthenticated /api/courses/ leaked a private course!"
+            assert not any(c["course_id"] == priv_cid for c in unauth_all)
+            # Unauthenticated GET /api/courses/<priv_cid>, /export, /versions, /clone -> 401
+            assert client.get(f"/api/courses/{priv_cid}").status_code == 401
+            assert client.get(f"/api/courses/{priv_cid}/export?format_type=pdf").status_code == 401
+            assert client.get(f"/api/courses/{priv_cid}/modules/{priv_mid}/versions").status_code == 401
+            assert client.post(f"/api/courses/{priv_cid}/clone?target_user_id={reg_b.json()['user_id']}").status_code == 401
+            # Different signed-in user (User B) -> 403 Forbidden and 0 private courses in list
+            assert client.get(f"/api/courses/{priv_cid}", headers={"Authorization": f"Bearer {tok_b}"}).status_code == 403
+            b_all = client.get("/api/courses/", headers={"Authorization": f"Bearer {tok_b}"}).json()
+            assert not any(c["course_id"] == priv_cid for c in b_all)
+            # Authenticated Owner (User A) -> 200 OK
+            assert client.get(f"/api/courses/{priv_cid}", headers={"Authorization": f"Bearer {tok_a}"}).status_code == 200
+        finally:
+            client.delete(f"/api/courses/{priv_cid}", headers={"Authorization": f"Bearer {tok_a}"})
+
+        # 43b/c/d. Semantic Chapter Alignment, Non-Templated Quizzes, Rule-Matched 'Why It Works' & Safety-First Ordering
+        drone_mod = _CMS.model_validate({
+            "module_title": "How Drones Fly for Primary School Pupils",
+            "sequence_order": 1,
+            "target_complexity": "Foundational",
+            "theory": {
+                "title": "Forces, Batteries, and Safe Flying",
+                "foundational_concepts": [
+                    "Lift and Gravity",
+                    "Battery Power & Storage",
+                    "Thrust and Drag",
+                    "Motor Torque & Balance",
+                    "Pre-Flight Safety Checks",
+                    "Gentle Hovering Control"
+                ],
+                "detailed_explanation": (
+                    "Lift pushes a drone upward while gravity pulls it down so balanced lift lets it hover calmly. "
+                    "Thrust must exceed drag for forward acceleration across the room during flight. "
+                    "Spinning motors create motor torque, so opposite propellers spin in reverse directions to cancel yaw spin. "
+                    "A healthy LiPo battery stores electrical energy safely when kept cool and inspected before charging. "
+                    "Pre-flight safety checks protect pupils by verifying propeller guards, clear space, and emergency stop controls."
+                ),
+                "core_syntax_or_rules": [
+                    "Lift > Weight causes the drone to climb upward.",
+                    "Inspect the battery for swelling and store it at safe voltage.",
+                    "Thrust > Drag moves the drone forward cleanly.",
+                    "Opposite propellers spin in opposite directions to cancel motor torque.",
+                    "Always complete pre-flight safety checks and clear the area before arming motors.",
+                    "Use tiny, smooth stick inputs during initial hover practice."
+                ],
+                "slide_breakdown_notes": [
+                    "Chapter 1: Lift and Gravity Basics",
+                    "Chapter 2: Battery (storage, charging and voltage care)",
+                    "Chapter 3: First Flight & Hovering Practice",
+                    "Chapter 4: Thrust and Drag in Forward Motion",
+                    "Chapter 5: Motor Torque and Counter-Rotating Blades",
+                    "Chapter 6: Safety First — Pre-Flight Checklist"
+                ]
+            },
+            "practical_application": {
+                "project_title": "Mini Indoor Classroom Drone Demo",
+                "prerequisites_covered": ["Lift and Gravity", "Pre-Flight Safety Checks"],
+                "steps": [
+                    {"step_number": 1, "instruction": "Check propeller guards, battery condition, and clear space before power-on.", "expected_outcome": "Safe pre-flight area confirmed."},
+                    {"step_number": 2, "instruction": "Test gentle vertical takeoff so Lift exceeds Weight for 3 seconds.", "expected_outcome": "Stable controlled hover achieved."}
+                ]
+            },
+            "problem_solving_scenario": {
+                "scenario_title": "Classroom Flight Readiness Challenge",
+                "background_context": "Pupils are preparing an indoor demonstration for science week.",
+                "unguided_challenge": "Explain how to plan a safe indoor hover test and troubleshoot a drone that drifts forward.",
+                "hints": ["Check safety guards before takeoff.", "Compare Thrust versus Drag when forward speed changes."],
+                "evaluation_criteria": ["Includes pre-flight safety checks.", "Correctly links Thrust > Drag to forward motion."]
+            },
+            "mini_assessment": {
+                "assessment_title": "Drone Basics Check",
+                "questions": [
+                    {
+                        "question_id": 1,
+                        "question_type": "multiple_choice",
+                        "prompt": "Why do two propellers on a quadcopter spin clockwise and two spin counterclockwise?",
+                        "options": [
+                            {"key": "A", "text": "To cancel out motor torque so the frame does not spin"},
+                            {"key": "B", "text": "To save battery power during charging"},
+                            {"key": "C", "text": "To increase gravity on takeoff"},
+                            {"key": "D", "text": "To remove all air drag"}
+                        ],
+                        "correct_answer": "A",
+                        "explanation": "Opposite propeller rotation cancels motor torque so the drone stays steady."
+                    },
+                    {
+                        "question_id": 2,
+                        "question_type": "multiple_choice",
+                        "prompt": "What happens when upward Lift is greater than Gravity?",
+                        "options": [
+                            {"key": "A", "text": "The drone climbs upward"},
+                            {"key": "B", "text": "The drone sinks downward"},
+                            {"key": "C", "text": "The battery disconnects"},
+                            {"key": "D", "text": "The propellers stop"}
+                        ],
+                        "correct_answer": "A",
+                        "explanation": "Lift greater than gravity produces net upward force."
+                    },
+                    {
+                        "question_id": 3,
+                        "question_type": "multiple_choice",
+                        "prompt": "What must pupils do before powering on a drone indoors?",
+                        "options": [
+                            {"key": "A", "text": "Complete the pre-flight safety checklist and clear the area"},
+                            {"key": "B", "text": "Fly immediately at top speed"},
+                            {"key": "C", "text": "Remove propeller guards"},
+                            {"key": "D", "text": "Charge the battery in flight"}
+                        ],
+                        "correct_answer": "A",
+                        "explanation": "Pre-flight safety checks protect pupils from spinning blades."
+                    }
+                ]
+            },
+            "citations": []
+        })
+
+        # 43d-1. Validator flags safety-after-flight BEFORE polishing
+        pre_valid, pre_errs = _PV.validate_module(drone_mod)
+        assert not pre_valid and any("Safety-First Ordering Violation" in e for e in pre_errs), f"Expected safety ordering error, got {pre_errs}"
+        # 43d-2. Synthesizer auto-reorders Safety BEFORE First Flight
+        _SS._enforce_safety_first_ordering(drone_mod)
+        post_valid, post_errs = _PV.validate_module(drone_mod)
+        assert post_valid, f"Expected valid after safety-first reorder, got {post_errs}"
+        safety_pos = next(i for i, n in enumerate(drone_mod.theory.slide_breakdown_notes) if "safety" in n.lower())
+        flight_pos = next(i for i, n in enumerate(drone_mod.theory.slide_breakdown_notes) if "first flight" in n.lower())
+        assert safety_pos < flight_pos, "Safety chapter must appear before First Flight chapter!"
+
+        # 43b & 43c. Slides 'Why It Works' matches rule (Thrust > Drag NOT explained by motor torque), quizzes non-repetitive & zero absurd distractors
+        drone_sets = _LRE.build_chapter_slide_sets(drone_mod, target_chapters=6, slides_per_chapter=5)
+        thrust_ch = next(ch for ch in drone_sets if "thrust" in ch["chapter_title"].lower())
+        slide3_bullets = " ".join(thrust_ch["slides"][2]["bullets"]).lower()
+        assert "thrust" in slide3_bullets and "motor torque" not in slide3_bullets, f"Mismatched 'Why It Works' on Thrust slide: {slide3_bullets}"
+
+        drone_quizzes = _LRE.build_chapter_mini_quizzes(drone_mod, target_chapters=6)
+        q1_prompts = [qz["questions"][0]["prompt"] for qz in drone_quizzes]
+        assert len(set(q1_prompts)) == 6, f"Base quiz questions repeated across chapters! {q1_prompts}"
+        all_quiz_text = " ".join(
+            opt["text"].lower()
+            for qz in drone_quizzes
+            for q in qz["questions"]
+            for opt in (q.get("options") or [])
+        )
+        assert "operates independently of any governing rules" not in all_quiz_text
+        assert "always identical and can be used interchangeably" not in all_quiz_text
+        assert "none of the concepts" not in all_quiz_text
+        safety_qz = next(qz for qz in drone_quizzes if "safety" in qz["chapter_title"].lower())
+        assert "safety" in " ".join(q["prompt"].lower() + " " + q["explanation"].lower() for q in safety_qz["questions"])
+
+        # 43e. K-12 Citation Level Filtering (no ABET/ASME, no surveillance/RL papers)
+        k12_res = _get_curr_res("How Drones Fly for Primary School Pupils", target_complexity="Foundational")
+        k12_cit_text = " ".join(c.title for c in k12_res["citations"])
+        assert "ABET" not in k12_cit_text and "ASME" not in k12_cit_text, f"University citations leaked into K-12 topic: {k12_cit_text}"
+        assert "NGSS" in k12_cit_text or "NASA" in k12_cit_text
+        assert is_off_level_research_citation("Deep Reinforcement Learning for Autonomous Surveillance UAVs", "tactical military", "How Drones Fly for Pupils", True) is True
+        assert is_off_level_research_citation("Hands-on Classroom Aeronautics for Elementary STEM", "forces and flight", "How Drones Fly for Pupils", True) is False
+
+        # 43f. Word-Boundary Title Truncation (never 'Battery (st')
+        trunc_sample = _smart_truncate("Battery (storage, charging and voltage care)", 12)
+        assert trunc_sample == "Battery" and "(st" not in trunc_sample, f"Bad truncation: {trunc_sample}"
+        assert ".slice(0, 44)" not in js_body and "function smartTruncate(" in js_body
+
+        # 43g. Cold-start wake-up UX, realistic progress, refresh persistence & client-side citation dedup
+        assert 'id="gate-wakeup-notice"' in html_body
+        assert "restoreWorkspaceSessionState" in js_body and "persistWorkspaceSessionState" in js_body
+        assert "withColdStartNotice" in js_body and "deduplicateCitationsClientSide" in js_body
+        print("  [PASS] v2.1.0 All 8 User-Testing Fixes verified (Privacy 401/403, Non-Repetitive Quizzes, Rule-Matched Explanations, Safety-First Order, K-12 Citations, Word-Boundary Truncation, Refresh Persistence & Cold-Start UX)")
+
     print("\n" + "=" * 78)
-    print("  ALL 42/42 v2.0.8 PER-CHAPTER REFERENCES SLIDE TESTS PASSED!")
+    print("  ALL 43/43 v2.1.0 USER-FEEDBACK HARDENING & PRIVACY TESTS PASSED!")
     print("=" * 78)
 
 

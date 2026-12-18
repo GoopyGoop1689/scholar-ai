@@ -4,9 +4,14 @@ from typing import List, Optional, Set
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 from app.core.database import get_db
-from app.core.security import enforce_course_ownership, get_optional_current_user
+from app.core.security import (
+    enforce_course_ownership,
+    enforce_course_read_access,
+    get_optional_current_user,
+)
 from app.models.entities import Course, CourseModule, ModuleVersion, User, SupplementalAsset
 from app.schemas.database import (
     CourseCreateRequest, CourseSummaryResponse, CourseDetailResponse,
@@ -313,17 +318,34 @@ def list_courses(
     published_only: bool = Query(False, description="Filter for Community Library courses"),
     user_id: Optional[int] = Query(None, description="Filter courses belonging to a specific educator user_id"),
     search: Optional[str] = Query(None, description="Search course titles (< 1.0s target)"),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: Optional[User] = Depends(get_optional_current_user)
 ):
     """
-    Lists courses with optional per-user isolation (user_id), Community Library filtering (published_only),
-    and indexed title search.
+    Lists courses with strict privacy enforcement (v2.1.0):
+      - Unauthenticated callers ALWAYS receive ONLY published Community Library courses (is_published == 1).
+      - Authenticated educators see published courses plus their OWN private drafts, never another educator's private drafts.
     """
     query = db.query(Course)
+
     if published_only:
         query = query.filter(Course.is_published == 1)
-    if user_id is not None:
-        query = query.filter(Course.user_id == user_id)
+        if user_id is not None:
+            query = query.filter(Course.user_id == user_id)
+    elif current_user is None:
+        # Strict privacy: unauthenticated callers can NEVER see private/unpublished courses
+        query = query.filter(Course.is_published == 1)
+        if user_id is not None:
+            query = query.filter(Course.user_id == user_id)
+    else:
+        if user_id is not None:
+            query = query.filter(Course.user_id == user_id)
+            if user_id != current_user.user_id:
+                query = query.filter(Course.is_published == 1)
+        else:
+            query = query.filter(
+                or_(Course.is_published == 1, Course.user_id == current_user.user_id)
+            )
 
     if search:
         query = query.filter(Course.course_title.ilike(f"%{search}%"))
@@ -360,7 +382,8 @@ def check_duplicate_course_or_topic(
     topic: str = Query(..., description="Topic being entered by the educator"),
     target_complexity: str = Query("Foundational", description="Selected academic level"),
     course_id: Optional[int] = Query(None, description="Optional existing course_id if adding a new topic to a course"),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: Optional[User] = Depends(get_optional_current_user)
 ):
     """
     Detects whether the educator has already generated a course or module covering the same topic.
@@ -384,6 +407,7 @@ def check_duplicate_course_or_topic(
         course = db.query(Course).filter(Course.course_id == course_id).first()
         if not course:
             raise HTTPException(status_code=404, detail=f"Course with ID {course_id} not found.")
+        enforce_course_read_access(current_user, course.user_id, bool(course.is_published))
         mod_matches = []
         for m in sorted(course.modules, key=lambda x: x.sequence_order):
             sim = _compute_topic_similarity(clean_topic, m.module_title)
@@ -414,8 +438,11 @@ def check_duplicate_course_or_topic(
             "matches": mod_matches[:5]
         }
 
-    # Case 2: Checking against all courses owned by this educator
-    user_courses = db.query(Course).filter(Course.user_id == user_id).order_by(Course.created_at.desc()).all()
+    # Case 2: Checking against courses owned by this educator (private courses only visible to authenticated owner)
+    user_courses_q = db.query(Course).filter(Course.user_id == user_id)
+    if current_user is None or current_user.user_id != user_id:
+        user_courses_q = user_courses_q.filter(Course.is_published == 1)
+    user_courses = user_courses_q.order_by(Course.created_at.desc()).all()
     matches = []
     for c in user_courses:
         title_sim = _compute_topic_similarity(clean_topic, c.course_title)
@@ -481,13 +508,19 @@ def check_duplicate_course_or_topic(
 
 
 @router.get("/{course_id}", response_model=CourseDetailResponse)
-def get_course_detail(course_id: int, db: Session = Depends(get_db)):
+def get_course_detail(
+    course_id: int,
+    db: Session = Depends(get_db),
+    current_user: Optional[User] = Depends(get_optional_current_user)
+):
     """
     Retrieves full course detail with all 4-tier modules in sequence_order.
+    Private/unpublished courses require the authenticated owner's Bearer JWT token.
     """
     course = db.query(Course).filter(Course.course_id == course_id).first()
     if not course:
         raise HTTPException(status_code=404, detail=f"Course with ID {course_id} not found.")
+    enforce_course_read_access(current_user, course.user_id, bool(course.is_published))
 
     return CourseDetailResponse(
         course_id=course.course_id,
@@ -508,7 +541,8 @@ def get_course_detail(course_id: int, db: Session = Depends(get_db)):
 def clone_course_to_user(
     course_id: int,
     target_user_id: int = Query(..., description="User ID of the educator cloning the course"),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: Optional[User] = Depends(get_optional_current_user)
 ):
     """
     Clones a published Community Library course (and all of its 4-tier modules) into the target
@@ -517,6 +551,7 @@ def clone_course_to_user(
     source_course = db.query(Course).filter(Course.course_id == course_id).first()
     if not source_course:
         raise HTTPException(status_code=404, detail="Source course not found.")
+    enforce_course_read_access(current_user, source_course.user_id, bool(source_course.is_published))
 
     target_user = db.query(User).filter(User.user_id == target_user_id).first()
     if not target_user:
@@ -970,7 +1005,8 @@ def delete_course_module(
 def list_module_versions(
     course_id: int,
     module_id: int,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: Optional[User] = Depends(get_optional_current_user)
 ):
     """
     Returns non-destructive version history snapshots for a module (newest first, Proposal Page 15).
@@ -982,6 +1018,8 @@ def list_module_versions(
     ).first()
     if not db_mod:
         raise HTTPException(status_code=404, detail="Module not found in this course.")
+    if db_mod.course:
+        enforce_course_read_access(current_user, db_mod.course.user_id, bool(db_mod.course.is_published))
 
     versions = db.query(ModuleVersion).filter(
         ModuleVersion.module_id == module_id
@@ -1083,7 +1121,8 @@ def export_full_course_package(
     format_type: str = Query("zip", description="'zip' (Complete Bundle), 'pptx' (Master Course Deck), or 'pdf' (Course Handbook)"),
     slides_per_chapter: int = Query(5, ge=3, le=10),
     template_id: Optional[str] = Query(None, description="Optional uploaded .pptx slide template_id"),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    current_user: Optional[User] = Depends(get_optional_current_user)
 ):
     """
     Multi-Module Course Combined Export (Proposal Page 15):
@@ -1091,10 +1130,12 @@ def export_full_course_package(
       - `zip`  : Complete Teaching Bundle (Handbook PDF + Master PPTX + per-module slides/quizzes/Google Forms/CSV)
       - `pptx` : Combined Master Course PowerPoint Deck
       - `pdf`  : Complete Multi-Module Course Handbook PDF
+    Private/unpublished courses require the authenticated owner's Bearer JWT token.
     """
     course = db.query(Course).filter(Course.course_id == course_id).first()
     if not course:
         raise HTTPException(status_code=404, detail=f"Course with ID {course_id} not found.")
+    enforce_course_read_access(current_user, course.user_id, bool(course.is_published))
 
     sorted_db_mods = sorted(course.modules, key=lambda x: x.sequence_order)
     if not sorted_db_mods:

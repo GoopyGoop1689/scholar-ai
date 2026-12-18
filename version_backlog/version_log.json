@@ -1087,5 +1087,31 @@
       "Each chapter with N teaching slides now appends slide (N+1) crediting original sources",
       "Verified 3x(4+1)=16 multi-chapter slides and (4+1)=6 single-chapter slides in Test 42 (42/42 passing)"
     ]
+  },
+  {
+    "version": "v2.1.0",
+    "folder": "version_backlog/v2.1.0_privacy_guard_chapter_alignment_safety_and_ux_fixes",
+    "timestamp": "2026-12-18 22:12:21",
+    "summary": "Privacy auth guard (401/403 on private courses), semantic chapter alignment & non-templated quizzes, rule-matched slide explanations, safety-first ordering, K-12 citation filtering & compact PDFs, realistic countdown & cold-start UX, page refresh persistence, and word-boundary title truncation.",
+    "changed_files": [
+      "backend/app/core/security.py",
+      "backend/app/api/courses.py",
+      "backend/app/services/exporter.py",
+      "backend/app/services/synthesizer.py",
+      "backend/app/services/validator.py",
+      "backend/app/core/acm_ieee_resources.py",
+      "backend/app/services/retrieval.py",
+      "frontend/app.js",
+      "frontend/index.html",
+      "backend/test_frontend_dashboard.py",
+      "CHANGELOG.md"
+    ],
+    "details": [
+      "Enforced strict private-course auth on GET /api/courses/, GET /api/courses/{id}, /export, /versions, /clone, and /check-duplicate.",
+      "Replaced blind modulo chapter mapping with semantic token matching, unique base question assignment, plausible distractors, and genuine safety-chapter content.",
+      "Matched slide Why It Works explanations directly to each slide rule and added Safety-First ordering across Stage 2, auto-polish, and Stage 3A validator.",
+      "Added K-12/pupil citation level filtering (NGSS/NASA instead of ABET/ASME, rejecting surveillance/RL papers), client-side citation dedup, and compact 8pt PDF references.",
+      "Added realistic generation ETA + elapsed timer, cold-start wake-up banner, sessionStorage refresh persistence, and word-boundary smartTruncate."
+    ]
   }
 ]

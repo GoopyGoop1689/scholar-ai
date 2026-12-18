@@ -22,6 +22,7 @@ const state = {
   activeSlideTemplateName: "",
   isSavingCourse: false,
   isAppendingModule: false,
+  isGenerating: false,
   evaluationSummary: null,
   revealAllQuizAnswers: false,
   acmPresets: [],
@@ -34,6 +35,136 @@ function getAuthHeaders(extra = {}) {
     headers["Authorization"] = `Bearer ${state.authToken}`;
   }
   return headers;
+}
+
+/**
+ * Word-boundary truncation helper (v2.1.0): never cuts mid-word or leaves an unclosed '('
+ * such as 'Battery (st'.
+ */
+function smartTruncate(text, maxLen = 85) {
+  const clean = String(text || "").replace(/\*\*/g, "").replace(/\s+/g, " ").trim();
+  if (!clean || clean.length <= maxLen) return clean;
+  let cut = clean.slice(0, maxLen);
+  const lastSpace = cut.lastIndexOf(" ");
+  if (lastSpace > Math.floor(maxLen * 0.4)) {
+    cut = cut.slice(0, lastSpace);
+  }
+  const openParens = (cut.match(/\(/g) || []).length;
+  const closeParens = (cut.match(/\)/g) || []).length;
+  if (openParens > closeParens) {
+    cut = cut.slice(0, cut.lastIndexOf("("));
+  }
+  cut = cut.replace(/[\s\-—:;,/\(\[]+$/, "").trim();
+  return cut || clean.slice(0, maxLen).trim();
+}
+
+/**
+ * Client-side citation deduplicator mirroring backend DOI/URL/title canonicalization
+ * so both new and legacy saved modules display zero duplicate sources.
+ */
+function deduplicateCitationsClientSide(citations) {
+  const unique = [];
+  const seenDois = new Set();
+  const seenUrls = new Set();
+  const seenTitles = new Set();
+  for (const c of citations || []) {
+    if (!c || !String(c.title || "").trim()) continue;
+    const rawUrl = String(c.url || "").trim();
+    const doiMatch = rawUrl.match(/(10\.\d{4,9}\/[^\s"'<>]+)/i);
+    const normDoi = doiMatch ? doiMatch[1].replace(/[.,;)]+$/, "").toLowerCase() : "";
+    let normUrl = "";
+    if (rawUrl) {
+      const cleaned = rawUrl
+        .toLowerCase()
+        .replace(/^https?:\/\/(www\.|dx\.)?/, "")
+        .split("?")[0]
+        .replace(/\/+$/, "");
+      if (!["openalex.org", "search.crossref.org", "dl.acm.org", "ieeexplore.ieee.org"].includes(cleaned)) {
+        normUrl = cleaned;
+      }
+    }
+    const coreTitle = String(c.title || "")
+      .trim()
+      .replace(/^(?:journal\/study paper|crossref peer-reviewed journal\/book|perplexity academic reference)\s*:\s*/i, "")
+      .replace(/\s*\([^)]*\)\s*(?:—.*)?$/, "");
+    const normTitle = coreTitle.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+
+    if ((normDoi && seenDois.has(normDoi)) || (normUrl && seenUrls.has(normUrl)) || (normTitle && seenTitles.has(normTitle))) {
+      continue;
+    }
+    if (normDoi) seenDois.add(normDoi);
+    if (normUrl) seenUrls.add(normUrl);
+    if (normTitle) seenTitles.add(normTitle);
+    unique.push(c);
+  }
+  return unique;
+}
+
+const WORKSPACE_SESSION_KEY = "scholar_workspace_nav_v1";
+
+function persistWorkspaceSessionState(extra = {}) {
+  if (!state.currentUserId) return;
+  try {
+    const prevRaw = sessionStorage.getItem(WORKSPACE_SESSION_KEY);
+    const prev = prevRaw ? JSON.parse(prevRaw) : {};
+    const snapshot = {
+      userId: state.currentUserId,
+      view: extra.view ?? state.activeView ?? "studio",
+      tier: extra.tier ?? state.activeTier ?? "tier-1",
+      courseDetailId:
+        extra.courseDetailId !== undefined
+          ? extra.courseDetailId
+          : state.activeView === "courses" && state.selectedCourseDetail
+          ? state.selectedCourseDetail.course_id
+          : null,
+      activeCourseId: state.activeCourseId ?? null,
+      activeModuleId: state.activeModuleId ?? null,
+      draftModule:
+        !state.activeCourseId && state.currentModule
+          ? state.currentModule
+          : prev.draftModule && !state.activeCourseId
+          ? prev.draftModule
+          : null
+    };
+    sessionStorage.setItem(WORKSPACE_SESSION_KEY, JSON.stringify(snapshot));
+  } catch (_) {
+    // Ignore storage quota / private-browsing restrictions
+  }
+}
+
+function clearWorkspaceSessionState() {
+  try {
+    sessionStorage.removeItem(WORKSPACE_SESSION_KEY);
+  } catch (_) {}
+}
+
+function readWorkspaceSessionState() {
+  try {
+    const raw = sessionStorage.getItem(WORKSPACE_SESSION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed && parsed.userId && state.currentUserId && parsed.userId !== state.currentUserId) {
+      return null;
+    }
+    return parsed;
+  } catch (_) {
+    return null;
+  }
+}
+
+async function withColdStartNotice(asyncFn, delayMs = 3000) {
+  const notice = document.getElementById("gate-wakeup-notice");
+  let shown = false;
+  const timer = setTimeout(() => {
+    shown = true;
+    notice?.classList.remove("hidden");
+  }, delayMs);
+  try {
+    return await asyncFn();
+  } finally {
+    clearTimeout(timer);
+    if (shown) notice?.classList.add("hidden");
+  }
 }
 
 /**
@@ -197,6 +328,7 @@ function activateLessonTierTab(targetTier, { pushHistory = false } = {}) {
   if (pushHistory && state.activeView === "viewer") {
     pushAppHistoryState("viewer", { tier: targetTier });
   }
+  persistWorkspaceSessionState({ tier: targetTier });
 }
 
 function bindNavigation() {
@@ -239,9 +371,9 @@ function bindNavigation() {
     }
   });
 
-  // Warn user before leaving or closing the tab while signed in
+  // Warn only if an active generation is still running so normal page refreshes restore seamlessly
   window.addEventListener("beforeunload", (e) => {
-    if (state.currentUserId) {
+    if (state.isGenerating) {
       e.preventDefault();
       e.returnValue = "";
     }
@@ -275,6 +407,10 @@ function switchWorkspaceView(viewName, { pushHistory = true, skipResetStage = fa
   if (pushHistory) {
     pushAppHistoryState(viewName, { courseDetailId: null });
   }
+  persistWorkspaceSessionState({
+    view: viewName,
+    courseDetailId: viewName === "courses" && skipResetStage ? state.selectedCourseDetail?.course_id ?? null : null
+  });
 }
 
 // ============================================================================
@@ -424,7 +560,9 @@ function bindStudioControls() {
     ?.addEventListener("click", async () => {
       const top = state.lastDuplicateReport?.matches?.[0];
       if (!top) return;
-      const res = await fetch(`/api/courses/${top.course_id}`);
+      const res = await fetch(`/api/courses/${top.course_id}`, {
+        headers: getAuthHeaders()
+      });
       if (!res.ok) return;
       const course = await res.json();
       const topicVal = document.getElementById("topic-input")?.value.trim() || "";
@@ -1502,7 +1640,8 @@ async function checkDuplicateCourseTopic() {
         state.currentUserId
       )}&topic=${encodeURIComponent(topic)}&target_complexity=${encodeURIComponent(
         complexity
-      )}`
+      )}`,
+      { headers: getAuthHeaders() }
     );
     if (!res.ok) return null;
     const rep = await res.json();
@@ -1645,7 +1784,9 @@ async function openModuleTargetModal(topicText) {
   // Fetch up-to-date list of this educator's modules
   let courses = [];
   try {
-    const res = await fetch(`/api/courses/?user_id=${state.currentUserId}`);
+    const res = await fetch(`/api/courses/?user_id=${state.currentUserId}`, {
+      headers: getAuthHeaders()
+    });
     if (res.ok) courses = await res.json();
   } catch (err) {
     courses = state.myCoursesCache || [];
@@ -1706,17 +1847,18 @@ async function openModuleTargetModal(topicText) {
 
 function getEstimatedGenerationSeconds(modelId = "") {
   const m = (modelId || "").toLowerCase();
-  if (m.includes("flash-lite")) return 12;
-  if (m.includes("qwen")) return 14;
-  if (m.includes("gpt-oss")) return 18;
-  if (m.includes("gemini-3-flash")) return 22;
-  if (m.includes("gemma")) return 45;
-  if (m.includes("nemotron")) return 90;
-  return 20;
+  if (m.includes("flash-lite")) return 32;
+  if (m.includes("qwen")) return 38;
+  if (m.includes("gpt-oss")) return 42;
+  if (m.includes("gemini-3-flash")) return 48;
+  if (m.includes("gemma")) return 65;
+  if (m.includes("nemotron")) return 95;
+  return 45;
 }
 
 function startGenerationLoadingScreen({ topic, model, targetLabel }) {
   stopGenerationLoadingScreen();
+  state.isGenerating = true;
   const studioPanel = document.getElementById("studio-control-panel");
   const loadingBanner = document.getElementById("loading-banner");
   const errEl = document.getElementById("error-banner");
@@ -1735,39 +1877,53 @@ function startGenerationLoadingScreen({ topic, model, targetLabel }) {
 
   if (targetBadge) targetBadge.textContent = targetLabel || "Saving to Module";
   if (titleEl) {
-    const shortTopic = (topic || "New Topic").slice(0, 62);
-    titleEl.textContent = `Generating "${shortTopic}${topic.length > 62 ? "..." : ""}"`;
+    const shortTopic = smartTruncate(topic || "New Topic", 64);
+    titleEl.textContent = `Generating "${shortTopic}"`;
   }
 
   const totalEst = getEstimatedGenerationSeconds(model);
+  const estLow = Math.max(20, Math.round(totalEst * 0.75));
+  const estHigh = Math.round(totalEst * 1.35);
   let elapsed = 0;
 
   const updateTick = () => {
-    const remaining = Math.max(0, totalEst - elapsed);
-    const pct = Math.min(94, Math.max(6, Math.round((elapsed / totalEst) * 92) + 6));
+    // Smooth asymptotic progress curve that never freezes prematurely at 10s
+    const pct =
+      elapsed <= totalEst
+        ? Math.min(88, Math.max(5, Math.round((elapsed / totalEst) * 82) + 5))
+        : Math.min(96, 88 + Math.round((1 - Math.exp(-(elapsed - totalEst) / 35)) * 8));
     if (progressEl) progressEl.style.width = `${pct}%`;
 
     if (countdownEl) {
       countdownEl.textContent =
-        remaining > 0 ? `~${remaining}s` : `Finalizing... (${elapsed}s elapsed)`;
+        elapsed <= totalEst
+          ? `${elapsed}s elapsed • typical ${estLow}–${estHigh}s`
+          : `${elapsed}s elapsed • finishing quality checks...`;
     }
 
     const ratio = elapsed / totalEst;
-    if (ratio < 0.25) {
-      if (stepEl) stepEl.textContent = "Checking your topic and gathering reliable syllabus references...";
+    if (ratio < 0.28) {
+      if (stepEl) stepEl.textContent = "Step 1 of 3: Checking your topic and finding suitable teaching sources...";
       s1?.classList.add("active");
       s1?.classList.remove("done");
       s2?.classList.remove("active", "done");
       s3?.classList.remove("active", "done");
-    } else if (ratio < 0.72) {
-      if (stepEl) stepEl.textContent = "Drafting your slides, practical lab, problem challenge, and quiz...";
+    } else if (ratio < 0.78) {
+      if (stepEl) stepEl.textContent = "Step 2 of 3: Writing your slides, practical activity, challenge, and quiz...";
       s1?.classList.remove("active");
       s1?.classList.add("done");
       s2?.classList.add("active");
       s2?.classList.remove("done");
       s3?.classList.remove("active", "done");
+    } else if (elapsed <= totalEst + 25) {
+      if (stepEl) stepEl.textContent = "Step 3 of 3: Cross-checking lesson facts, safety order, and saving...";
+      s1?.classList.remove("active");
+      s1?.classList.add("done");
+      s2?.classList.remove("active");
+      s2?.classList.add("done");
+      s3?.classList.add("active");
     } else {
-      if (stepEl) stepEl.textContent = "Reviewing lesson quality and saving to My Courses...";
+      if (stepEl) stepEl.textContent = "Still working — the AI review step is taking a little longer than usual. Thank you for waiting...";
       s1?.classList.remove("active");
       s1?.classList.add("done");
       s2?.classList.remove("active");
@@ -1784,6 +1940,7 @@ function startGenerationLoadingScreen({ topic, model, targetLabel }) {
 }
 
 function stopGenerationLoadingScreen() {
+  state.isGenerating = false;
   if (state.loadingCountdownTimer) {
     clearInterval(state.loadingCountdownTimer);
     state.loadingCountdownTimer = null;
@@ -2195,8 +2352,8 @@ function renderModuleIntoStudio(module, telemetry = {}) {
   renderQuizSection(module.mini_assessment);
   renderChapterMiniQuizzes(module);
 
-  // Citations
-  const cits = module.citations || [];
+  // Citations (strictly deduplicated client-side as well so legacy saved modules show zero duplicates)
+  const cits = deduplicateCitationsClientSide(module.citations || []);
   document.getElementById("citation-count-badge").textContent = cits.length;
   document.getElementById("citations-list").innerHTML = cits
     .map(
@@ -2221,6 +2378,7 @@ function renderModuleIntoStudio(module, telemetry = {}) {
 
   // Supplemental Study Assets (Proposal Page 20 ERD Table #4: supplemental_assets)
   renderSupplementalAssetsSection(module);
+  persistWorkspaceSessionState();
 }
 
 const SEMESTER_CHAPTER_THEMES = [
@@ -2237,6 +2395,139 @@ const SEMESTER_CHAPTER_THEMES = [
   "Cross-Topic Connections & Synthesis",
   "Comprehensive Review & Mastery Check"
 ];
+
+const _JS_SEMANTIC_STOPWORDS = new Set([
+  "the", "and", "for", "with", "from", "into", "that", "this", "how", "what", "why", "when",
+  "where", "which", "chapter", "slide", "unit", "week", "lesson", "module", "using", "about",
+  "your", "their", "over", "under", "through", "apply", "applying", "core", "key", "rule",
+  "rules", "principle", "principles", "concept", "concepts", "introduction", "intro", "basics",
+  "basic", "overview", "part", "step", "steps", "student", "students", "learners", "pupils",
+  "understand", "understanding", "explain", "explaining", "works", "work", "real", "world"
+]);
+
+const _JS_SAFETY_CHAPTER_RE =
+  /\b(safety|safe|hazard|hazards|pre-?flight|preflight|checklist|protect|protection|guard|guards|emergency|caution|warning|warnings|risk|risks|ppe|goggles|lab\s+rules)\b/i;
+
+function _jsSemanticTokens(text) {
+  const words = String(text || "").toLowerCase().match(/[a-z0-9]{3,}/g) || [];
+  return new Set(words.filter((w) => !_JS_SEMANTIC_STOPWORDS.has(w)));
+}
+
+function _jsSemanticOverlapScore(queryText, candText) {
+  const qToks = _jsSemanticTokens(queryText);
+  const cToks = _jsSemanticTokens(candText);
+  if (!qToks.size || !cToks.size) return 0;
+  let exact = 0;
+  for (const w of qToks) {
+    if (cToks.has(w)) exact += 1;
+  }
+  const qStems = new Set([...qToks].filter((w) => w.length >= 5).map((w) => w.slice(0, 5)));
+  const cStems = new Set([...cToks].filter((w) => w.length >= 5).map((w) => w.slice(0, 5)));
+  let stemHits = 0;
+  for (const st of qStems) {
+    if (cStems.has(st)) stemHits += 1;
+  }
+  return exact * 2 + stemHits;
+}
+
+function _jsMatchBestIndex(queryText, candidates, fallbackIdx, usedSet = null) {
+  if (!candidates || !candidates.length) return 0;
+  let bestIdx = fallbackIdx % candidates.length;
+  let bestScore = -1;
+  for (let idx = 0; idx < candidates.length; idx++) {
+    let score = _jsSemanticOverlapScore(queryText, candidates[idx]);
+    if (usedSet && usedSet.has(idx) && score > 0) score -= 0.15;
+    if (score > bestScore) {
+      bestScore = score;
+      bestIdx = idx;
+    }
+  }
+  return bestScore <= 0 ? fallbackIdx % candidates.length : bestIdx;
+}
+
+function _jsResolveChapterAlignment(chIdx, rawNotes, concepts, rules, steps, moduleTitle, usedConcepts, usedRules) {
+  let chTitle;
+  let chFocus;
+  let chKey;
+  if (chIdx < rawNotes.length) {
+    const cleanNote = String(rawNotes[chIdx] || "")
+      .replace(/\*\*/g, "")
+      .replace(/^(Slide|Unit|Chapter|Week)\s*\d+\s*[:\-—]\s*/i, "")
+      .trim();
+    chTitle = smartTruncate(cleanNote, 85);
+    chFocus = String(rawNotes[chIdx] || "").replace(/\*\*/g, "").trim();
+    chKey = rawNotes[chIdx];
+  } else {
+    const fbConcept = concepts[chIdx % concepts.length];
+    const theme = SEMESTER_CHAPTER_THEMES[chIdx % SEMESTER_CHAPTER_THEMES.length];
+    chTitle = smartTruncate(`${fbConcept} — ${theme}`, 85);
+    chFocus = `Exploring ${fbConcept} through ${theme.toLowerCase()} in ${moduleTitle}.`;
+    chKey = chTitle;
+  }
+
+  const queryStr = `${chTitle} ${chFocus}`;
+  const isSafety = _JS_SAFETY_CHAPTER_RE.test(queryStr);
+
+  const cIdx = _jsMatchBestIndex(queryStr, concepts, chIdx, usedConcepts);
+  let concept = String(concepts[cIdx] || "").replace(/\*\*/g, "").trim();
+  const cScore = _jsSemanticOverlapScore(queryStr, concept);
+
+  const rIdx = _jsMatchBestIndex(`${queryStr} ${concept}`, rules, cIdx < rules.length ? cIdx : chIdx, usedRules);
+  let rule = String(rules[rIdx] || "").replace(/\*\*/g, "").trim();
+  const rScore = _jsSemanticOverlapScore(`${queryStr} ${concept}`, rule);
+
+  if (isSafety) {
+    if (!_JS_SAFETY_CHAPTER_RE.test(concept) && cScore <= 0) {
+      concept = chTitle.length <= 55 ? chTitle : "Safety Rules & Pre-Operation Checks";
+    }
+    if (!_JS_SAFETY_CHAPTER_RE.test(rule) && rScore <= 0) {
+      rule = `Always complete safety checks, clear the area, and verify protective controls before operating or testing equipment in ${moduleTitle}.`;
+    }
+  } else if (cScore <= 0 && chIdx < rawNotes.length) {
+    const shortHead = smartTruncate(chTitle.split(/[:\-—]/)[0].trim(), 55);
+    if (shortHead.length >= 4) concept = shortHead;
+  }
+
+  usedConcepts?.add(cIdx);
+  usedRules?.add(rIdx);
+
+  const nextConcept = String(concepts[(cIdx + 1) % concepts.length] || "").replace(/\*\*/g, "").trim();
+  const altRule = String(rules[(rIdx + 1) % rules.length] || "").replace(/\*\*/g, "").trim();
+
+  let step = null;
+  let altStep = null;
+  if (steps && steps.length) {
+    const stepTexts = steps.map((st) => `${st.instruction || ""} ${st.expected_outcome || ""}`);
+    const sIdx = _jsMatchBestIndex(`${queryStr} ${concept} ${rule}`, stepTexts, chIdx);
+    step = steps[sIdx];
+    altStep = steps[(sIdx + 1) % steps.length];
+  }
+
+  return { chTitle, chFocus, chKey, concept, nextConcept, rule, altRule, step, altStep, isSafety };
+}
+
+function _jsMatchRuleExplanation(rule, concept, chTitle, sentences, matchedQuizQ = null) {
+  const candidates = [];
+  if (matchedQuizQ && matchedQuizQ.explanation) {
+    const qExp = String(matchedQuizQ.explanation).replace(/\*\*/g, "").trim();
+    if (_jsSemanticOverlapScore(`${rule} ${concept}`, qExp) >= 2) {
+      return qExp;
+    }
+    candidates.push(qExp);
+  }
+  candidates.push(...(sentences || []));
+  let bestSent = "";
+  let bestScore = 0;
+  for (const sent of candidates) {
+    const sc = _jsSemanticOverlapScore(`${rule} ${concept}`, sent);
+    if (sc > bestScore) {
+      bestScore = sc;
+      bestSent = sent;
+    }
+  }
+  if (bestSent && bestScore >= 2) return bestSent;
+  return `Applying this rule ensures ${concept} works reliably and helps learners predict what will happen during ${chTitle}.`;
+}
 
 function buildChapterSlideSetsClientSide(
   mod,
@@ -2266,60 +2557,86 @@ function buildChapterSlideSetsClientSide(
   }
 
   const numSlides = Math.max(1, Math.min(10, parseInt(slidesPerChapter, 10) || 5));
+  const usedConcepts = new Set();
+  const usedRules = new Set();
+  const alignments = [];
+  for (let i = 0; i < numChapters; i++) {
+    alignments.push(
+      _jsResolveChapterAlignment(i, rawNotes, concepts, rules, steps, mod.module_title, usedConcepts, usedRules)
+    );
+  }
+
+  // Assign each base assessment question at most once to its single best-matching chapter
+  const assignedQuizByCh = new Map();
+  for (const q of questions) {
+    const qText = `${q.prompt || ""} ${q.explanation || ""}`;
+    let bestCh = -1;
+    let bestSc = 0;
+    for (let idx = 0; idx < alignments.length; idx++) {
+      if (assignedQuizByCh.has(idx)) continue;
+      const al = alignments[idx];
+      const sc = _jsSemanticOverlapScore(`${al.chTitle} ${al.concept} ${al.rule}`, qText);
+      if (sc > bestSc) {
+        bestSc = sc;
+        bestCh = idx;
+      }
+    }
+    if (bestCh >= 0 && bestSc >= 2) {
+      assignedQuizByCh.set(bestCh, q);
+    }
+  }
+
   const chapterSets = [];
 
   for (let i = 0; i < numChapters; i++) {
     const chNum = i + 1;
-    const concept = concepts[i % concepts.length];
-    const nextConcept = concepts[(i + 1) % concepts.length];
-    const rule = rules[i % rules.length];
-    const altRule = rules[(i + 1) % rules.length];
-    const step = steps.length ? steps[i % steps.length] : null;
-    const altStep = steps.length ? steps[(i + 1) % steps.length] : null;
-    const quizQ = questions.length ? questions[i % questions.length] : null;
-    const hint = hints[i % hints.length];
+    const al = alignments[i];
+    const { chTitle, chFocus, chKey, concept, nextConcept, rule, altRule, step, altStep, isSafety } = al;
+    const quizQ = assignedQuizByCh.get(i) || null;
+    const hint = hints[_jsMatchBestIndex(`${chTitle} ${concept} ${rule}`, hints, i)];
 
-    let chTitle;
-    let chFocus;
-    if (i < rawNotes.length) {
-      chTitle = rawNotes[i]
-        .replace(/^(Slide|Unit|Chapter|Week)\s*\d+\s*[:\-—]\s*/i, "")
-        .trim()
-        .slice(0, 85);
-      chFocus = rawNotes[i];
+    const sIdx = _jsMatchBestIndex(`${chTitle} ${concept} ${rule}`, sentences, i);
+    const s1 = sentences[sIdx];
+    const s2 = sentences[(sIdx + 1) % sentences.length];
+    const s3 = sentences[(sIdx + 2) % sentences.length];
+    const s4 = sentences[(sIdx + 3) % sentences.length];
+    const ruleWhy = _jsMatchRuleExplanation(rule, concept, chTitle, sentences, quizQ);
+
+    let labBullets;
+    if (isSafety) {
+      labBullets = [
+        `Safety Activity: ${smartTruncate(chTitle, 70)}`,
+        `Pre-Operation Check: ${rule}`,
+        `Checklist Verification: Inspect workspace, equipment, and emergency stop steps before proceeding.`,
+        `Expected Result: Every learner completes the safety check accurately before hands-on operation.`
+      ];
     } else {
-      const theme = SEMESTER_CHAPTER_THEMES[i % SEMESTER_CHAPTER_THEMES.length];
-      chTitle = `${concept} — ${theme}`;
-      chFocus = `Exploring ${concept} through ${theme.toLowerCase()} in ${mod.module_title}.`;
+      labBullets = [
+        `Activity: ${mod.practical_application?.project_title || "Guided Practical Activity"}`,
+        `Guided Step: ${step ? step.instruction : `Work through a structured example applying ${concept}.`}`
+      ];
+      if (step && step.code_or_command && step.code_or_command.trim()) {
+        labBullets.push(`Method / Example: ${smartTruncate(step.code_or_command, 160)}`);
+      }
+      labBullets.push(
+        `Expected Result: ${step ? step.expected_outcome : `Clear demonstration of ${concept} in practice.`}`
+      );
     }
-
-    const s1 = sentences[i % sentences.length];
-    const s2 = sentences[(i + 1) % sentences.length];
-    const s3 = sentences[(i + 2) % sentences.length];
-    const s4 = sentences[(i + 3) % sentences.length];
-    const qExplanation = (quizQ && quizQ.explanation) ? quizQ.explanation : s2;
-
-    const labBullets = [
-      `Activity: ${mod.practical_application?.project_title || "Guided Practical Activity"}`,
-      `Guided Step: ${step ? step.instruction : `Work through a structured example applying ${concept}.`}`
-    ];
-    if (step && step.code_or_command && step.code_or_command.trim()) {
-      labBullets.push(`Method / Example: ${step.code_or_command.slice(0, 160)}`);
-    }
-    labBullets.push(
-      `Expected Result: ${step ? step.expected_outcome : `Clear demonstration of ${concept} in practice.`}`
-    );
 
     const extLabBullets = [
       `Follow-Up Task: ${altStep ? altStep.instruction : `Connect ${concept} with ${nextConcept} in a second worked example.`}`
     ];
     if (altStep && altStep.code_or_command && altStep.code_or_command.trim()) {
-      extLabBullets.push(`Worked Method: ${altStep.code_or_command.slice(0, 160)}`);
+      extLabBullets.push(`Worked Method: ${smartTruncate(altStep.code_or_command, 160)}`);
     }
     extLabBullets.push(
       `Expected Outcome: ${altStep ? altStep.expected_outcome : `Accurate application of both ${concept} and ${nextConcept}.`}`,
       `Key Tip: ${hint}`
     );
+
+    const checkQuestion = quizQ ? quizQ.prompt : `How should you apply "${concept}" during ${chTitle}?`;
+    const checkAnsLabel = quizQ ? quizQ.correct_answer : concept;
+    const checkExplanation = quizQ && quizQ.explanation ? quizQ.explanation : `${rule} — ${ruleWhy}`;
 
     const candidatePool = [
       {
@@ -2327,15 +2644,17 @@ function buildChapterSlideSetsClientSide(
         bullets: [
           `Topic Focus: ${chFocus}`,
           `Key Concept: ${concept} (${mod.target_complexity || "Foundational"} Level)`,
-          `Learning Goal 1: Define ${concept} clearly and explain how it works.`,
+          `Learning Goal 1: Explain ${concept} clearly in your own words.`,
           `Learning Goal 2: Apply the key principle — ${rule}`
         ]
       },
       {
         slide_title: `Understanding ${concept}`,
         bullets: [
-          s1,
-          s2 !== s1 ? s2 : `${concept} is a foundational idea within ${mod.theory?.title || mod.module_title}.`,
+          _jsSemanticOverlapScore(`${chTitle} ${concept}`, s1) > 0
+            ? s1
+            : `${concept} is the core focus of ${chTitle} in ${mod.module_title}.`,
+          s2 !== s1 && _jsSemanticOverlapScore(`${chTitle} ${concept}`, s2) > 0 ? s2 : ruleWhy,
           `How It Connects: Understanding ${concept} prepares learners for ${nextConcept}.`,
           `Key Rule to Remember: ${rule}`
         ]
@@ -2344,8 +2663,12 @@ function buildChapterSlideSetsClientSide(
         slide_title: `Key Principles & Worked Explanation: ${concept}`,
         bullets: [
           `Core Rule / Principle: ${rule}`,
-          `Why It Works: ${qExplanation}`,
-          altRule !== rule ? `Supporting Principle: ${altRule}` : `Further Detail: ${s3}`,
+          `Why It Works: ${ruleWhy}`,
+          altRule !== rule && _jsSemanticOverlapScore(`${chTitle} ${concept} ${rule}`, altRule) > 0
+            ? `Supporting Principle: ${altRule}`
+            : step && step.instruction && !isSafety
+            ? `In Practice: ${smartTruncate(step.instruction, 150)}`
+            : `Key Focus: ${chFocus}`,
           `Study Tip: ${hint}`
         ]
       },
@@ -2356,8 +2679,8 @@ function buildChapterSlideSetsClientSide(
       {
         slide_title: `Concept Check & Worked Answer`,
         bullets: [
-          `Question: ${quizQ ? quizQ.prompt : `Explain how ${concept} relates to: ${rule}`}`,
-          `Answer (${quizQ ? quizQ.correct_answer : concept}): ${qExplanation}`,
+          `Question: ${checkQuestion}`,
+          `Answer (${checkAnsLabel}): ${checkExplanation}`,
           `Practical Clue: ${hint}`,
           `Up Next: Moving from ${concept} into ${nextConcept}.`
         ]
@@ -2379,7 +2702,7 @@ function buildChapterSlideSetsClientSide(
         slide_title: `Common Misconceptions & How to Avoid Them`,
         bullets: [
           `Common Mistake: Overlooking the core principle — ${rule}`,
-          `Accurate Explanation: ${qExplanation}`,
+          `Accurate Explanation: ${ruleWhy}`,
           `How to Check Your Work: ${hint}`,
           `Remember: Distinguish clearly between ${concept} and ${nextConcept}.`
         ]
@@ -2387,8 +2710,8 @@ function buildChapterSlideSetsClientSide(
       {
         slide_title: `Real-World Application: ${mod.problem_solving_scenario?.scenario_title || chTitle}`,
         bullets: [
-          `Context: ${(mod.problem_solving_scenario?.background_context || s1).slice(0, 200)}`,
-          `Problem to Solve: ${(mod.problem_solving_scenario?.unguided_challenge || chFocus).slice(0, 200)}`,
+          `Context: ${smartTruncate(mod.problem_solving_scenario?.background_context || s1, 200)}`,
+          `Problem to Solve: ${smartTruncate(mod.problem_solving_scenario?.unguided_challenge || chFocus, 200)}`,
           `Applying ${concept}: Use "${rule}" to analyze and justify your answer.`
         ]
       },
@@ -2397,13 +2720,12 @@ function buildChapterSlideSetsClientSide(
         bullets: [
           `Key Concept Covered: ${concept}`,
           `Core Rule / Takeaway: ${rule}`,
-          `Explanation to Remember: ${qExplanation.slice(0, 180)}`,
+          `Explanation to Remember: ${smartTruncate(ruleWhy, 180)}`,
           `Next Topic Preview: ${nextConcept}`
         ]
       }
     ];
 
-    const chKey = i < rawNotes.length ? rawNotes[i] : chTitle;
     const overrides = mod.theory?.chapter_overrides || {};
     const customSlides = overrides[chKey]?.slides;
 
@@ -2458,7 +2780,7 @@ function renderChapterSlideSets(module) {
   const container = document.getElementById("theory-slides");
   if (!container) return;
 
-  const refList = (module.citations || []).slice(0, 8);
+  const refList = deduplicateCitationsClientSide(module.citations || []).slice(0, 8);
   const buildChapterRefSlideCard = (chNum, refSlideIdx, isLastChapter) => `
     <div class="slide-card final-ref-slide-card"${isLastChapter ? ' id="final-references-slide-preview"' : ""} style="margin-top:0;">
       <div class="slide-num" style="color:var(--primary-hover);">Slide ${chNum}.${refSlideIdx} • References &amp; Source Credits</div>
@@ -2549,35 +2871,17 @@ function buildChapterPracticalLabsClientSide(mod, numChapters = 12) {
     : ["Core Concept"];
   const rules = mod.theory?.core_syntax_or_rules?.length
     ? mod.theory.core_syntax_or_rules
-    : ["Enforce formal boundaries"];
+    : ["Apply the core principle accurately."];
   const steps = mod.practical_application?.steps || [];
-  const criteria = mod.problem_solving_scenario?.evaluation_criteria?.length
-    ? mod.problem_solving_scenario.evaluation_criteria
-    : ["Verify boundary invariants"];
   const overrides = mod.theory?.chapter_overrides || {};
 
+  const usedConcepts = new Set();
+  const usedRules = new Set();
   const labs = [];
   for (let i = 0; i < numChapters; i++) {
     const chNum = i + 1;
-    const concept = concepts[i % concepts.length];
-    const rule = rules[i % rules.length];
-    const step1 = steps.length ? steps[i % steps.length] : null;
-    const step2 = steps.length ? steps[(i + 1) % steps.length] : null;
-    const criterion = criteria[i % criteria.length];
-
-    let chTitle;
-    let chKey;
-    if (i < rawNotes.length) {
-      chTitle = rawNotes[i]
-        .replace(/^(Slide|Unit|Chapter|Week)\s*\d+\s*[:\-—]\s*/i, "")
-        .trim()
-        .slice(0, 85);
-      chKey = rawNotes[i];
-    } else {
-      const theme = SEMESTER_CHAPTER_THEMES[i % SEMESTER_CHAPTER_THEMES.length];
-      chTitle = `${concept} — ${theme}`;
-      chKey = chTitle;
-    }
+    const al = _jsResolveChapterAlignment(i, rawNotes, concepts, rules, steps, mod.module_title, usedConcepts, usedRules);
+    const { chTitle, chKey, concept, rule, step: step1, altStep: step2, isSafety } = al;
 
     const customLab = overrides[chKey]?.lab;
     if (customLab && typeof customLab === "object") {
@@ -2596,40 +2900,58 @@ function buildChapterPracticalLabsClientSide(mod, numChapters = 12) {
       continue;
     }
 
+    const labSteps = isSafety
+      ? [
+          {
+            step_number: 1,
+            instruction: `Complete a pre-operation safety inspection for ${chTitle}: check equipment, clear the workspace, and confirm emergency stop procedures.`,
+            code_or_command: "",
+            expected_outcome: "All safety hazards are identified and cleared before any power-on or hands-on operation."
+          },
+          {
+            step_number: 2,
+            instruction: `Verify and sign off the safety rule: ${rule}`,
+            code_or_command: "",
+            expected_outcome: "Learners demonstrate safe setup habits and explain what to do if an unsafe condition occurs."
+          }
+        ]
+      : [
+          {
+            step_number: 1,
+            instruction: step1
+              ? step1.instruction
+              : `Complete the guided activity for ${concept} applying: ${rule}`,
+            code_or_command: (step1 && step1.code_or_command) || "",
+            expected_outcome: step1
+              ? step1.expected_outcome
+              : `Clear demonstration and observation of ${concept}.`
+          },
+          {
+            step_number: 2,
+            instruction: `Apply "${concept}" using the rule: ${rule}${
+              step2 ? ` — next: ${step2.instruction}` : "."
+            }`,
+            code_or_command: (step2 && step2.code_or_command) || "",
+            expected_outcome:
+              (step2 && step2.expected_outcome) ||
+              `Verified result showing accurate application of ${concept}.`
+          }
+        ];
+
     labs.push({
       chapter_number: chNum,
       chapter_index: i,
       chapter_key: chKey,
       chapter_title: `Chapter ${chNum}: ${chTitle}`,
       concept_focus: concept,
-      lab_title: `Chapter ${chNum} Hands-On Lab: Implementing ${concept}`,
+      lab_title: `Chapter ${chNum} Practical Activity: ${concept}`,
       duration_mins: "20–30 min",
       prerequisites: [concept],
-      steps: [
-        {
-          step_number: 1,
-          instruction: step1
-            ? step1.instruction
-            : `Complete the guided activity for ${concept} applying: ${rule}`,
-          code_or_command: (step1 && step1.code_or_command) || "",
-          expected_outcome: step1
-            ? step1.expected_outcome
-            : `Clear demonstration and observation of ${concept}.`
-        },
-        {
-          step_number: 2,
-          instruction: `Apply "${concept}" using the rule: ${rule}${
-            step2 ? ` — next: ${step2.instruction}` : "."
-          }`,
-          code_or_command: (step2 && step2.code_or_command) || "",
-          expected_outcome:
-            (step2 && step2.expected_outcome) ||
-            `Verified result showing accurate application of ${concept}.`
-        }
-      ],
-      reference_code:
-        (step1 && step1.code_or_command) ||
-        (mod.practical_application?.complete_solution_code || "").slice(0, 500)
+      steps: labSteps,
+      reference_code: isSafety
+        ? ""
+        : (step1 && step1.code_or_command) ||
+          (mod.practical_application?.complete_solution_code || "").slice(0, 500)
     });
   }
   return labs;
@@ -2723,39 +3045,24 @@ function buildChapterMiniChallengesClientSide(mod, numChapters = 12) {
     : ["Core Concept"];
   const rules = mod.theory?.core_syntax_or_rules?.length
     ? mod.theory.core_syntax_or_rules
-    : ["Enforce formal boundaries"];
+    : ["Apply the core principle accurately."];
   const steps = mod.practical_application?.steps || [];
   const hints = mod.problem_solving_scenario?.hints?.length
     ? mod.problem_solving_scenario.hints
-    : ["Decompose state transitions carefully."];
+    : ["Break the task into clear steps."];
   const criteria = mod.problem_solving_scenario?.evaluation_criteria?.length
     ? mod.problem_solving_scenario.evaluation_criteria
-    : ["Verify all boundary invariants."];
+    : ["Explain your reasoning clearly."];
 
+  const usedConcepts = new Set();
+  const usedRules = new Set();
   const list = [];
   for (let i = 0; i < numChapters; i++) {
     const chNum = i + 1;
-    const concept = concepts[i % concepts.length];
-    const rule = rules[i % rules.length];
-    const step = steps.length ? steps[i % steps.length] : null;
-    const h1 = hints[i % hints.length];
-    const h2 = hints[(i + 1) % hints.length];
-    const c1 = criteria[i % criteria.length];
-    const c2 = criteria[(i + 1) % criteria.length];
-
-    let chTitle;
-    let chKey;
-    if (i < rawNotes.length) {
-      chTitle = rawNotes[i]
-        .replace(/^(Slide|Unit|Chapter|Week)\s*\d+\s*[:\-—]\s*/i, "")
-        .trim()
-        .slice(0, 85);
-      chKey = rawNotes[i];
-    } else {
-      const theme = SEMESTER_CHAPTER_THEMES[i % SEMESTER_CHAPTER_THEMES.length];
-      chTitle = `${concept} — ${theme}`;
-      chKey = chTitle;
-    }
+    const al = _jsResolveChapterAlignment(i, rawNotes, concepts, rules, steps, mod.module_title, usedConcepts, usedRules);
+    const { chTitle, chKey, concept, rule, step, isSafety } = al;
+    const h1 = hints[_jsMatchBestIndex(`${chTitle} ${concept} ${rule}`, hints, i)];
+    const c1 = criteria[_jsMatchBestIndex(`${chTitle} ${concept} ${rule}`, criteria, i)];
 
     const customChallenge = mod.theory?.chapter_overrides?.[chKey]?.challenge;
     if (customChallenge && typeof customChallenge === "object") {
@@ -2774,26 +3081,43 @@ function buildChapterMiniChallengesClientSide(mod, numChapters = 12) {
       continue;
     }
 
-    list.push({
-      chapter_number: chNum,
-      chapter_index: i,
-      chapter_key: chKey,
-      chapter_title: `Chapter ${chNum}: ${chTitle}`,
-      concept_focus: concept,
-      duration_mins: "10–15 min",
-      mini_scenario: `Following the Chapter ${chNum} lecture on "${concept}", learners apply the chapter's rule ("${rule}") to a focused sub-problem from "${mod.problem_solving_scenario?.scenario_title || mod.module_title}".`,
-      prompt: `Design or diagnose a compact solution demonstrating "${concept}" that strictly enforces "${rule}"${
-        step ? ` while extending: ${step.instruction}` : "."
-      }`,
-      hints: [
-        h1,
-        `Double-check that your solution satisfies "${rule}" (${h2}).`
-      ],
-      rubric_criteria: [
-        `Correctly applies "${concept}" without violating "${rule}".`,
-        `Meets verification target: ${c1} (${c2}).`
-      ]
-    });
+    if (isSafety) {
+      list.push({
+        chapter_number: chNum,
+        chapter_index: i,
+        chapter_key: chKey,
+        chapter_title: `Chapter ${chNum}: ${chTitle}`,
+        concept_focus: concept,
+        duration_mins: "10–15 min",
+        mini_scenario: `Before starting hands-on work in "${mod.module_title}", a student team rushes through setup and skips the checklist covered in Chapter ${chNum} (${chTitle}).`,
+        prompt: `Spot at least 3 safety risks a rushed team could miss during ${chTitle}, and write a short step-by-step safety check that enforces: ${rule}`,
+        hints: [
+          "Check the surrounding space, moving parts or hazards, and emergency stop steps before starting.",
+          `Make sure your checklist clearly applies: ${rule}`
+        ],
+        rubric_criteria: [
+          `Identifies realistic hazards linked to ${chTitle}.`,
+          `Provides clear, actionable prevention steps enforcing: ${rule}`
+        ]
+      });
+    } else {
+      const stepNote = step ? ` Build on what you observed in: ${smartTruncate(step.instruction, 110)}.` : "";
+      list.push({
+        chapter_number: chNum,
+        chapter_index: i,
+        chapter_key: chKey,
+        chapter_title: `Chapter ${chNum}: ${chTitle}`,
+        concept_focus: concept,
+        duration_mins: "10–15 min",
+        mini_scenario: `In Chapter ${chNum} (${chTitle}), learners apply "${concept}" to a focused real-world situation connected to "${mod.problem_solving_scenario?.scenario_title || mod.module_title}".`,
+        prompt: `Predict what would go wrong if someone ignored "${rule}" while working on "${chTitle}", and explain how to fix it using "${concept}".${stepNote}`,
+        hints: [h1, `Refer back to the key rule for Chapter ${chNum}: ${rule}`],
+        rubric_criteria: [
+          `Accurately connects "${concept}" to "${rule}" in the context of ${chTitle}.`,
+          `Satisfies quality check: ${c1}`
+        ]
+      });
+    }
   }
   return list;
 }
@@ -2889,35 +3213,81 @@ function buildChapterMiniQuizzesClientSide(mod, numChapters = 12) {
     : ["Core Concept"];
   const rules = mod.theory?.core_syntax_or_rules?.length
     ? mod.theory.core_syntax_or_rules
-    : ["Enforce formal boundaries"];
+    : ["Apply the core principle accurately."];
+  const steps = mod.practical_application?.steps || [];
   const questions = mod.mini_assessment?.questions || [];
-  const criteria = mod.problem_solving_scenario?.evaluation_criteria?.length
-    ? mod.problem_solving_scenario.evaluation_criteria
-    : ["Verify boundary invariants"];
+
+  const usedConcepts = new Set();
+  const usedRules = new Set();
+  const alignments = [];
+  for (let i = 0; i < numChapters; i++) {
+    alignments.push(
+      _jsResolveChapterAlignment(i, rawNotes, concepts, rules, steps, mod.module_title, usedConcepts, usedRules)
+    );
+  }
+
+  // Assign each base module question ONCE to its single best-matching chapter (never rotating across all 12)
+  const assignedBaseQ = new Map();
+  for (const q of questions) {
+    const qText = `${q.prompt || ""} ${q.explanation || ""}`;
+    let bestCh = -1;
+    let bestSc = 0;
+    for (let idx = 0; idx < alignments.length; idx++) {
+      if (assignedBaseQ.has(idx)) continue;
+      const al = alignments[idx];
+      const sc = _jsSemanticOverlapScore(`${al.chTitle} ${al.concept} ${al.rule}`, qText);
+      if (sc > bestSc) {
+        bestSc = sc;
+        bestCh = idx;
+      }
+    }
+    if (bestCh >= 0 && bestSc >= 2) {
+      assignedBaseQ.set(bestCh, q);
+    }
+  }
+
+  const buildShuffledOptions = (correctText, distractors, shift) => {
+    const cleanCorr = String(correctText || "").replace(/\*\*/g, "").trim();
+    const uniqDist = [];
+    const seen = new Set([cleanCorr.toLowerCase()]);
+    for (const d of distractors || []) {
+      const cd = String(d || "").replace(/\*\*/g, "").trim();
+      if (cd && !seen.has(cd.toLowerCase())) {
+        seen.add(cd.toLowerCase());
+        uniqDist.push(cd);
+      }
+      if (uniqDist.length >= 3) break;
+    }
+    const fallbacks = [
+      `Focus only on recording final outputs without checking ${mod.module_title} conditions first.`,
+      `Skip verification steps once the initial setup in ${mod.module_title} looks complete.`,
+      `Adjust multiple variables at the same time instead of testing one change carefully.`
+    ];
+    for (const fb of fallbacks) {
+      if (uniqDist.length >= 3) break;
+      if (!seen.has(fb.toLowerCase())) {
+        seen.add(fb.toLowerCase());
+        uniqDist.push(fb);
+      }
+    }
+    const pool = [cleanCorr, ...uniqDist.slice(0, 3)];
+    const pos = ((shift % 4) + 4) % 4;
+    const ordered = [...pool.slice(1, pos + 1), pool[0], ...pool.slice(pos + 1)];
+    const keys = ["A", "B", "C", "D"];
+    return {
+      options: keys.map((k, idx) => ({ key: k, text: ordered[idx] })),
+      correct_answer: keys[pos]
+    };
+  };
+
+  const allRulesClean = rules.map((r) => String(r || "").replace(/\*\*/g, "").trim()).filter(Boolean);
+  const allConceptsClean = concepts.map((c) => String(c || "").replace(/\*\*/g, "").trim()).filter(Boolean);
 
   const quizzes = [];
   for (let i = 0; i < numChapters; i++) {
     const chNum = i + 1;
-    const concept = concepts[i % concepts.length];
-    const nextConcept = concepts[(i + 1) % concepts.length];
-    const rule = rules[i % rules.length];
-    const altRule = rules[(i + 1) % rules.length];
-    const criterion = criteria[i % criteria.length];
-    const baseQ = questions.length ? questions[i % questions.length] : null;
-
-    let chTitle;
-    let chKey;
-    if (i < rawNotes.length) {
-      chTitle = rawNotes[i]
-        .replace(/^(Slide|Unit|Chapter|Week)\s*\d+\s*[:\-—]\s*/i, "")
-        .trim()
-        .slice(0, 85);
-      chKey = rawNotes[i];
-    } else {
-      const theme = SEMESTER_CHAPTER_THEMES[i % SEMESTER_CHAPTER_THEMES.length];
-      chTitle = `${concept} — ${theme}`;
-      chKey = chTitle;
-    }
+    const al = alignments[i];
+    const { chTitle, chKey, concept, rule, step, isSafety } = al;
 
     const customQuiz = mod.theory?.chapter_overrides?.[chKey]?.quiz;
     if (Array.isArray(customQuiz) && customQuiz.length > 0) {
@@ -2933,6 +3303,7 @@ function buildChapterMiniQuizzesClientSide(mod, numChapters = 12) {
     }
 
     const chQuestions = [];
+    const baseQ = assignedBaseQ.get(i) || null;
     if (baseQ) {
       chQuestions.push({
         question_id: 1,
@@ -2942,40 +3313,96 @@ function buildChapterMiniQuizzesClientSide(mod, numChapters = 12) {
         correct_answer: baseQ.correct_answer,
         explanation: baseQ.explanation
       });
+    } else if (isSafety) {
+      const built = buildShuffledOptions(
+        "Inspect the equipment, clear the workspace, and confirm the emergency stop procedure before starting.",
+        [
+          "Test full-power operation immediately and check for loose parts afterward.",
+          "Begin the practical task right away as long as at least one person watches nearby.",
+          "Skip the pre-check whenever the equipment worked properly during the previous session."
+        ],
+        i
+      );
+      chQuestions.push({
+        question_id: 1,
+        question_type: "multiple_choice",
+        prompt: `Before beginning any hands-on task in Chapter ${chNum} (${chTitle}), what is the most important first step?`,
+        options: built.options,
+        correct_answer: built.correct_answer,
+        explanation: `In ${chTitle}, completing a pre-operation safety check prevents accidents and equipment damage before powering on.`
+      });
+    } else {
+      const otherConcepts = allConceptsClean.filter((c) => c.toLowerCase() !== concept.toLowerCase());
+      const stepOutcome =
+        step && step.expected_outcome
+          ? smartTruncate(step.expected_outcome, 120)
+          : `Apply ${concept} accurately using the guiding rule for ${chTitle}.`;
+      const built = buildShuffledOptions(
+        stepOutcome,
+        otherConcepts.slice(0, 3).map(
+          (oc) => `Use ${oc} as the main rule even when the task specifically asks about ${chTitle}.`
+        ),
+        i
+      );
+      chQuestions.push({
+        question_id: 1,
+        question_type: "multiple_choice",
+        prompt: `When applying "${concept}" in Chapter ${chNum} (${chTitle}), what outcome should learners verify?`,
+        options: built.options,
+        correct_answer: built.correct_answer,
+        explanation: `Chapter ${chNum} (${chTitle}) centers on ${concept}: ${stepOutcome}`
+      });
     }
+
+    // Q2: Chapter-specific principle MCQ using REAL contrasting rules from other chapters
+    const otherRules = allRulesClean.filter((r) => r.toLowerCase() !== rule.toLowerCase());
+    const q2Distractors = isSafety
+      ? [...otherRules.slice(0, 2), "Perform safety checks only after completing the main trial run to save class time."]
+      : [
+          ...otherRules.slice(0, 3),
+          ...(otherRules.length < 3
+            ? [`Rely on trial-and-error guesses rather than checking how ${concept} behaves in ${chTitle}.`]
+            : [])
+        ];
+    const builtQ2 = buildShuffledOptions(rule, q2Distractors, i + 1);
     chQuestions.push({
       question_id: chQuestions.length + 1,
       question_type: "multiple_choice",
-      prompt: `In Chapter ${chNum} (${concept}), which statement accurately describes the key principle?`,
-      options: [
-        { key: "A", text: rule },
-        {
-          key: "B",
-          text: `${concept} operates independently of any governing rules or evidence in ${mod.module_title}.`
-        },
-        {
-          key: "C",
-          text: `${concept} and ${nextConcept} are always identical and can be used interchangeably in every situation.`
-        },
-        {
-          key: "D",
-          text: `None of the concepts in ${mod.module_title} apply to ${concept}.`
-        }
-      ],
-      correct_answer: "A",
-      explanation: `Chapter ${chNum} focuses on "${concept}", governed by the key principle: ${rule}.`
+      prompt: `Which rule or guideline best governs Chapter ${chNum}: ${chTitle}?`,
+      options: builtQ2.options,
+      correct_answer: builtQ2.correct_answer,
+      explanation: `Chapter ${chNum} (${chTitle}) focuses on "${concept}", which is governed by: ${rule}`
     });
-    chQuestions.push({
-      question_id: chQuestions.length + 1,
-      question_type: "fill_in_blank",
-      prompt: `Short Answer: In your own words, explain how "${concept}" applies to "${mod.practical_application?.project_title || mod.module_title}".`,
-      options: [],
-      correct_answer: `${concept} applies the principle: ${rule}`,
-      explanation: `Strong answers clearly explain "${concept}" using the rule "${rule}" and connect it to the real example in "${mod.practical_application?.project_title || mod.module_title}".`
-    });
+
+    // Q3: Chapter-specific short-answer exit ticket
+    if (isSafety) {
+      chQuestions.push({
+        question_id: chQuestions.length + 1,
+        question_type: "fill_in_blank",
+        prompt: `Short Answer: List two safety checks from Chapter ${chNum} (${chTitle}) that must happen before starting hands-on work, and explain why each matters.`,
+        options: [],
+        correct_answer: `Verify workspace/equipment safety and follow: ${rule}`,
+        explanation: `Complete answers name concrete pre-operation checks from ${chTitle} and explain how they prevent injury or damage.`
+      });
+    } else {
+      const targetCtx =
+        step && step.instruction
+          ? smartTruncate(step.instruction, 80)
+          : mod.practical_application?.project_title || mod.module_title;
+      chQuestions.push({
+        question_id: chQuestions.length + 1,
+        question_type: "fill_in_blank",
+        prompt: `Short Answer: In your own words, explain how "${concept}" (Chapter ${chNum}: ${chTitle}) guides this step: "${targetCtx}".`,
+        options: [],
+        correct_answer: `${concept} guides this step through the principle: ${rule}`,
+        explanation: `Strong answers connect "${concept}" directly to "${rule}" and explain what changes during "${targetCtx}".`
+      });
+    }
 
     quizzes.push({
       chapter_number: chNum,
+      chapter_index: i,
+      chapter_key: chKey,
       chapter_title: `Chapter ${chNum}: ${chTitle}`,
       concept_focus: concept,
       questions: chQuestions
@@ -3591,7 +4018,78 @@ async function fetchUsers() {
   }
 }
 
-async function enterAuthenticatedWorkspace(userObj) {
+async function restoreWorkspaceSessionState() {
+  const saved = readWorkspaceSessionState();
+  const hashRaw = (window.location.hash || "").replace(/^#/, "").trim();
+  let targetView = saved?.view || "studio";
+  let targetCourseDetailId = saved?.courseDetailId || null;
+  let targetTier = saved?.tier || "tier-1";
+
+  if (hashRaw.startsWith("courses/")) {
+    const parsedId = parseInt(hashRaw.split("/")[1], 10);
+    if (!Number.isNaN(parsedId)) {
+      targetView = "courses";
+      targetCourseDetailId = parsedId;
+    }
+  } else if (["studio", "viewer", "courses", "library", "benchmarks"].includes(hashRaw)) {
+    targetView = hashRaw;
+  }
+
+  if (targetView === "viewer") {
+    if (saved?.activeCourseId && saved?.activeModuleId) {
+      const ok = await window.openSavedModuleInStudio(saved.activeCourseId, saved.activeModuleId, {
+        pushHistory: false
+      });
+      if (ok) {
+        if (targetTier) activateLessonTierTab(targetTier, { pushHistory: false });
+        try {
+          window.history.replaceState({ view: "viewer", courseDetailId: null, tier: targetTier }, "", "#viewer");
+        } catch (_) {}
+        return true;
+      }
+    } else if (saved?.draftModule) {
+      renderModuleIntoStudio(saved.draftModule, {
+        provider_used: "Restored Session Draft",
+        model_used: "Session Cache",
+        validator_model_used: "Stage 3A Verified",
+        latency_seconds: 0.01,
+        retry_count: 0
+      });
+      switchWorkspaceView("viewer", { pushHistory: false });
+      if (targetTier) activateLessonTierTab(targetTier, { pushHistory: false });
+      try {
+        window.history.replaceState({ view: "viewer", courseDetailId: null, tier: targetTier }, "", "#viewer");
+      } catch (_) {}
+      return true;
+    }
+    targetView = "courses";
+  }
+
+  if (targetView === "courses" && targetCourseDetailId) {
+    switchWorkspaceView("courses", { pushHistory: false, skipResetStage: true });
+    await window.inspectCourseDetail(targetCourseDetailId, { pushHistory: false });
+    try {
+      window.history.replaceState(
+        { view: "courses", courseDetailId: targetCourseDetailId, tier: "tier-1" },
+        "",
+        `#courses/${targetCourseDetailId}`
+      );
+    } catch (_) {}
+    return true;
+  }
+
+  if (["courses", "library", "benchmarks"].includes(targetView)) {
+    switchWorkspaceView(targetView, { pushHistory: false });
+    try {
+      window.history.replaceState({ view: targetView, courseDetailId: null, tier: "tier-1" }, "", `#${targetView}`);
+    } catch (_) {}
+    return true;
+  }
+
+  return false;
+}
+
+async function enterAuthenticatedWorkspace(userObj, { restorePreviousState = false } = {}) {
   state.currentUserId = userObj.user_id;
   state.currentUserName = userObj.name;
   state.currentUserEmail = userObj.email;
@@ -3611,6 +4109,14 @@ async function enterAuthenticatedWorkspace(userObj) {
     loadMyCourses(),
     loadCommunityLibrary()
   ]);
+
+  if (restorePreviousState) {
+    const restored = await restoreWorkspaceSessionState();
+    if (restored) {
+      checkDuplicateCourseTopic();
+      return;
+    }
+  }
 
   try {
     window.history.replaceState({ view: "studio", courseDetailId: null, tier: "tier-1" }, "", "#studio");
@@ -3632,6 +4138,7 @@ function signOutToAuthGate() {
   localStorage.removeItem("scholar_jwt_token");
   localStorage.removeItem("scholar_active_user_id");
   localStorage.removeItem("scholar_active_user_name");
+  clearWorkspaceSessionState();
 
   const modal = document.getElementById("user-modal");
   if (modal && modal.open) modal.close();
@@ -3647,13 +4154,15 @@ async function bootstrapAuthSession() {
     return;
   }
   try {
-    const res = await fetch("/api/users/me", { headers: getAuthHeaders() });
+    const res = await withColdStartNotice(() =>
+      fetch("/api/users/me", { headers: getAuthHeaders() })
+    );
     if (!res.ok) {
       signOutToAuthGate();
       return;
     }
     const me = await res.json();
-    await enterAuthenticatedWorkspace(me);
+    await enterAuthenticatedWorkspace(me, { restorePreviousState: true });
   } catch (err) {
     showAuthGateScreen("login");
   }
@@ -3698,11 +4207,13 @@ function bindAuthGateScreen() {
     if (btn) btn.disabled = true;
 
     try {
-      const res = await fetch("/api/users/login", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, password })
-      });
+      const res = await withColdStartNotice(() =>
+        fetch("/api/users/login", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email, password })
+        })
+      );
       const data = await safeParseJsonResponse(res);
       if (!res.ok) throw new Error(data.detail || "Invalid email or password.");
       if (data.access_token) {
@@ -3746,11 +4257,13 @@ function bindAuthGateScreen() {
     if (btn) btn.disabled = true;
 
     try {
-      const res = await fetch("/api/users/register", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, email, password })
-      });
+      const res = await withColdStartNotice(() =>
+        fetch("/api/users/register", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name, email, password })
+        })
+      );
       const data = await safeParseJsonResponse(res);
       if (!res.ok) throw new Error(data.detail || "Account registration failed.");
       if (data.access_token) {
@@ -4178,7 +4691,10 @@ async function loadMyCourses() {
     if (headingEl) {
       headingEl.textContent = `My Modules — ${state.currentUserName}`;
     }
-    const res = await fetch(`/api/courses/?user_id=${state.currentUserId}`);
+    const res = await fetch(`/api/courses/?user_id=${state.currentUserId}`, {
+      headers: getAuthHeaders()
+    });
+    if (!res.ok) return;
     const courses = await res.json();
     state.myCoursesCache = courses;
 
@@ -4191,7 +4707,7 @@ async function loadMyCourses() {
           .map(
             (c) =>
               `<option value="${c.course_id}">#${c.course_id}: ${escapeHtml(
-                c.course_title.slice(0, 38)
+                smartTruncate(c.course_title, 48)
               )} (${c.module_count} topics)</option>`
           )
           .join("");
@@ -4317,7 +4833,9 @@ window.deleteModuleById = async function (courseId, moduleId) {
 };
 
 window.inspectCourseDetail = async function (courseId, { pushHistory = true } = {}) {
-  const res = await fetch(`/api/courses/${courseId}`);
+  const res = await fetch(`/api/courses/${courseId}`, {
+    headers: getAuthHeaders()
+  });
   if (!res.ok) return;
   const course = await res.json();
   state.activeCourseId = course.course_id;
@@ -4327,6 +4845,7 @@ window.inspectCourseDetail = async function (courseId, { pushHistory = true } = 
   if (pushHistory) {
     pushAppHistoryState("courses", { courseDetailId: course.course_id });
   }
+  persistWorkspaceSessionState({ view: "courses", courseDetailId: course.course_id });
 
   const srcBadge = document.getElementById("selected-module-source-badge");
   if (srcBadge) {
@@ -5118,10 +5637,10 @@ window.openRegenSectionModal = function (sectionName, chapterNumber = "") {
     checklistEl.innerHTML = notes
       .map((n, i) => {
         const chNum = i + 1;
-        const clean = n
-          .replace(/^(Slide|Unit|Chapter|Week)\s*\d+\s*[:\-—]\s*/i, "")
-          .trim()
-          .slice(0, 44);
+        const clean = smartTruncate(
+          n.replace(/^(Slide|Unit|Chapter|Week)\s*\d+\s*[:\-—]\s*/i, "").trim(),
+          72
+        );
         const isChecked = preselectNum === chNum ? "checked" : "";
         return `
           <label class="regen-chapter-check-item">
@@ -5222,7 +5741,8 @@ function bindAddTopicModal() {
             state.currentUserId
           )}&course_id=${encodeURIComponent(
             targetCourse.course_id
-          )}&topic=${encodeURIComponent(val)}`
+          )}&topic=${encodeURIComponent(val)}`,
+          { headers: getAuthHeaders() }
         );
         if (!res.ok) return;
         const rep = await res.json();
@@ -5324,7 +5844,7 @@ function openAddTopicModal(course, prefillTopic = "") {
         .map(
           (m) =>
             `<option value="${m.sequence_order}">Insert after Module ${m.sequence_order}: ${escapeHtml(
-              m.module_title.slice(0, 42)
+              smartTruncate(m.module_title, 56)
             )}</option>`
         )
         .join("");
@@ -5342,7 +5862,10 @@ function openAddTopicModal(course, prefillTopic = "") {
 }
 
 window.moveModuleSequence = async function (courseId, index, direction) {
-  const res = await fetch(`/api/courses/${courseId}`);
+  const res = await fetch(`/api/courses/${courseId}`, {
+    headers: getAuthHeaders()
+  });
+  if (!res.ok) return;
   const course = await res.json();
   const mods = (course.modules || []).sort(
     (a, b) => a.sequence_order - b.sequence_order
@@ -5379,11 +5902,14 @@ window.toggleCoursePublish = async function (courseId) {
   }
 };
 
-window.openSavedModuleInStudio = async function (courseId, moduleId) {
-  const res = await fetch(`/api/courses/${courseId}`);
+window.openSavedModuleInStudio = async function (courseId, moduleId, { pushHistory = true } = {}) {
+  const res = await fetch(`/api/courses/${courseId}`, {
+    headers: getAuthHeaders()
+  });
+  if (!res.ok) return false;
   const course = await res.json();
   const mod = (course.modules || []).find((m) => m.module_id === moduleId);
-  if (!mod) return;
+  if (!mod) return false;
 
   state.activeCourseId = courseId;
   state.activeModuleId = moduleId;
@@ -5393,14 +5919,15 @@ window.openSavedModuleInStudio = async function (courseId, moduleId) {
       target_complexity: course.target_complexity
     },
     {
-      provider_used: "SQLite Course Repository",
+      provider_used: "Course Repository",
       model_used: `Course #${courseId} / Module #${moduleId}`,
       validator_model_used: "Stage 3A + 3B Verified",
       latency_seconds: 0.01,
       retry_count: 0
     }
   );
-  switchWorkspaceView("viewer");
+  switchWorkspaceView("viewer", { pushHistory });
+  return true;
 };
 
 async function loadCommunityLibrary(searchQuery = "") {
@@ -5479,7 +6006,7 @@ window.cloneCourseToMyWorkspace = async function (courseId) {
   try {
     const res = await fetch(
       `/api/courses/${courseId}/clone?target_user_id=${state.currentUserId}`,
-      { method: "POST" }
+      { method: "POST", headers: getAuthHeaders() }
     );
     if (!res.ok) return;
     const cloned = await res.json();
@@ -5493,7 +6020,9 @@ window.cloneCourseToMyWorkspace = async function (courseId) {
 };
 
 window.loadPublishedCourseFirstModule = async function (courseId) {
-  const res = await fetch(`/api/courses/${courseId}`);
+  const res = await fetch(`/api/courses/${courseId}`, {
+    headers: getAuthHeaders()
+  });
   if (!res.ok) return;
   const course = await res.json();
   if (course.modules && course.modules.length > 0) {
@@ -6018,7 +6547,7 @@ async function handleSaveChapterManualEdit() {
 // v1.0.6: MULTI-MODULE COURSE COMBINED EXPORTS & MODULE VERSION HISTORY
 // ============================================================================
 
-window.exportFullCourse = function (formatType = "zip") {
+window.exportFullCourse = async function (formatType = "zip") {
   const courseId = state.selectedCourseDetail?.course_id || state.activeCourseId;
   if (!courseId) return;
   const slidesPerCh = typeof getSelectedSlidesPerChapter === "function" ? getSelectedSlidesPerChapter() : 5;
@@ -6028,12 +6557,28 @@ window.exportFullCourse = function (formatType = "zip") {
   const url = `/api/courses/${courseId}/export?format_type=${encodeURIComponent(
     formatType
   )}&slides_per_chapter=${slidesPerCh}${tplParam}`;
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = "";
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
+  try {
+    const res = await fetch(url, { headers: getAuthHeaders() });
+    if (!res.ok) {
+      const errData = await safeParseJsonResponse(res, "Could not export course.");
+      showError(errData.detail || "Could not export course.");
+      return;
+    }
+    const blob = await res.blob();
+    const disp = res.headers.get("Content-Disposition") || "";
+    const match = disp.match(/filename="?([^"]+)"?/i);
+    const filename = match ? match[1] : `course_${courseId}.${formatType}`;
+    const objUrl = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = objUrl;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(objUrl), 5000);
+  } catch (err) {
+    showError(err.message || "Course export failed.");
+  }
 };
 
 function bindVersionHistoryModal() {
@@ -6082,7 +6627,8 @@ window.openVersionHistoryModal = async function (overrideCourseId = null, overri
 
   try {
     const res = await fetch(
-      `/api/courses/${targetCourseId}/modules/${targetModuleId}/versions`
+      `/api/courses/${targetCourseId}/modules/${targetModuleId}/versions`,
+      { headers: getAuthHeaders() }
     );
     const versions = await res.json();
     if (!res.ok) throw new Error(versions.detail || "Unable to load version history.");

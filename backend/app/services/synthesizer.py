@@ -459,7 +459,63 @@ class SynthesizerService:
         if module.citations:
             from app.services.retrieval import deduplicate_citations
             module.citations = deduplicate_citations(module.citations)
+        cls._enforce_safety_first_ordering(module)
         return module
+
+    @staticmethod
+    def _enforce_safety_first_ordering(module: CourseModuleSchema) -> None:
+        """
+        Deterministic Safety-First Pedagogical Ordering Guard (v2.1.0):
+        For physical, hardware, drone, robotics, electronics, mechanical, or lab topics,
+        if a Safety / Pre-Flight / Hazard chapter appears AFTER an active Flight / Launch /
+        Hands-On Operation chapter in `slide_breakdown_notes`, move the Safety chapter
+        immediately BEFORE the first active Operation chapter and renumber cleanly.
+        """
+        if not module or not module.theory or not module.theory.slide_breakdown_notes:
+            return
+        notes = list(module.theory.slide_breakdown_notes)
+        if len(notes) < 2:
+            return
+
+        safety_re = re.compile(
+            r"\b(safety|safe|pre-?flight|preflight|hazard|hazards|checklist|ppe|protective|lab\s+rules|emergency)\b",
+            flags=re.IGNORECASE
+        )
+        operation_re = re.compile(
+            r"\b(fly|flying|flight|takeoff|take-off|launch|hover|hovering|pilot|piloting|"
+            r"maneuver|manoeuvre|operate|operating|operation|power\s+on|wire|wiring|solder|soldering|heat|heating|titrat)\b",
+            flags=re.IGNORECASE
+        )
+
+        safety_indices = [i for i, n in enumerate(notes) if safety_re.search(n or "")]
+        op_indices = [
+            i for i, n in enumerate(notes)
+            if operation_re.search(n or "") and not safety_re.search(n or "")
+        ]
+        if not safety_indices or not op_indices:
+            return
+
+        first_op = op_indices[0]
+        late_safety = [i for i in safety_indices if i > first_op]
+        if not late_safety:
+            return
+
+        # Pull late safety chapters immediately ahead of the first hands-on operation chapter
+        late_set = set(late_safety)
+        moved_items = [notes[i] for i in late_safety]
+        remaining = [n for idx, n in enumerate(notes) if idx not in late_set]
+        reordered = remaining[:first_op] + moved_items + remaining[first_op:]
+
+        # Cleanly renumber any leading 'Chapter N:', 'Unit N:', or 'Slide N:' labels to match the new sequence
+        prefix_re = re.compile(r"^(Slide|Unit|Chapter|Week)\s*\d+(\s*[:\-—]\s*)", flags=re.IGNORECASE)
+        renumbered: List[str] = []
+        for idx, item in enumerate(reordered, start=1):
+            m = prefix_re.match(item or "")
+            if m:
+                renumbered.append(f"{m.group(1)} {idx}{m.group(2)}{item[m.end():]}")
+            else:
+                renumbered.append(item)
+        module.theory.slide_breakdown_notes = renumbered
 
     async def generate_course_module(
         self,
@@ -525,6 +581,9 @@ class SynthesizerService:
             "  - Tier 4 (Mini-Assessment): 3 to 5 diagnostic questions (multiple_choice or fill_in_the_blank) with answer keys and detailed pedagogical rationales.\n\n"
             "CRITICAL PEDAGOGICAL RULE: The Practical project must NEVER introduce complex concepts untaught in the Theory section. "
             "Every string in practical_application.prerequisites_covered MUST exactly match one of the strings in theory.foundational_concepts.\n"
+            "CRITICAL SAFETY-FIRST & CHAPTER ALIGNMENT RULE: For any physical, hardware, drone, robotics, electronics, mechanical, workshop, or laboratory science topic, "
+            "ALWAYS place Safety Rules, Pre-Flight/Pre-Operation Checks, and Hazard Prevention BEFORE any chapter or practical step that instructs learners to fly, launch, power on, wire, heat, or operate equipment. "
+            "Ensure `foundational_concepts`, `core_syntax_or_rules`, and `slide_breakdown_notes` align directly with each other so every chapter (including Safety chapters) has matching concepts and rules.\n"
             "CRITICAL WRITING, GRAMMAR & SYNTAX RULE: Write every title, explanation, bullet, hint, and quiz item in fluent, grammatically correct, "
             "publication-ready English with accurate spelling, subject-verb agreement, and clean punctuation (no fragmented sentences, typos, or doubled punctuation). "
             "Write `detailed_explanation` in clean, well-spaced paragraphs WITHOUT raw Markdown clutter like `**`, `__`, or `###` symbols. "

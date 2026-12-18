@@ -43,6 +43,209 @@ def _strip_markdown_and_polish(text: Optional[str]) -> str:
     return s.strip()
 
 
+def _smart_truncate(text: Optional[str], max_len: int = 85) -> str:
+    """
+    Truncates a heading or label strictly on a word boundary without ever cutting mid-word
+    or leaving an unclosed opening parenthesis (e.g., never outputs 'Battery (st').
+    """
+    s = _strip_markdown_and_polish(text or "")
+    if not s or len(s) <= max_len:
+        return s
+    cut = s[:max_len]
+    if " " in cut:
+        cut = cut.rsplit(" ", 1)[0]
+    # Remove any trailing unclosed parenthetical fragment like 'Battery (st'
+    if cut.count("(") > cut.count(")"):
+        cut = cut.rsplit("(", 1)[0]
+    cut = re.sub(r"[\s\-—:;,/\(\[]+$", "", cut).strip()
+    return cut or s[:max_len].strip()
+
+
+_SEMANTIC_STOPWORDS = {
+    "the", "and", "for", "with", "from", "into", "that", "this", "how", "what", "why", "when",
+    "where", "which", "chapter", "slide", "unit", "week", "lesson", "module", "using", "about",
+    "your", "their", "over", "under", "through", "apply", "applying", "core", "key", "rule",
+    "rules", "principle", "principles", "concept", "concepts", "introduction", "intro", "basics",
+    "basic", "overview", "part", "step", "steps", "student", "students", "learners", "pupils",
+    "understand", "understanding", "explain", "explaining", "works", "work", "real", "world"
+}
+
+_SAFETY_CHAPTER_RE = re.compile(
+    r"\b(safety|safe|hazard|hazards|pre-?flight|preflight|checklist|protect|protection|guard|guards|"
+    r"emergency|caution|warning|warnings|risk|risks|ppe|goggles|lab\s+rules)\b",
+    flags=re.IGNORECASE
+)
+
+
+def _semantic_tokens(text: Optional[str]) -> set:
+    if not text:
+        return set()
+    words = re.findall(r"[a-z0-9]{3,}", str(text).lower())
+    return {w for w in words if w not in _SEMANTIC_STOPWORDS}
+
+
+def _semantic_overlap_score(query_text: str, candidate_text: str) -> float:
+    q_toks = _semantic_tokens(query_text)
+    c_toks = _semantic_tokens(candidate_text)
+    if not q_toks or not c_toks:
+        return 0.0
+    exact = len(q_toks & c_toks)
+    # Stem prefix overlap catches plural/verb variants (e.g. 'propellers' <-> 'propeller', 'flying' <-> 'flight')
+    stem_hits = 0
+    q_stems = {w[:5] for w in q_toks if len(w) >= 5}
+    c_stems = {w[:5] for w in c_toks if len(w) >= 5}
+    if q_stems and c_stems:
+        stem_hits = len(q_stems & c_stems)
+    return float(exact * 2 + stem_hits)
+
+
+def _match_best_index(
+    query_text: str,
+    candidates: List[str],
+    fallback_idx: int,
+    used_indices: Optional[set] = None
+) -> int:
+    """Returns the index of the candidate semantically closest to `query_text`."""
+    if not candidates:
+        return 0
+    best_idx = fallback_idx % len(candidates)
+    best_score = -1.0
+    for idx, cand in enumerate(candidates):
+        score = _semantic_overlap_score(query_text, cand)
+        if used_indices is not None and idx in used_indices and score > 0:
+            score -= 0.15  # Soft tie-breaker favoring unused items
+        if score > best_score:
+            best_score = score
+            best_idx = idx
+    if best_score <= 0:
+        return fallback_idx % len(candidates)
+    return best_idx
+
+
+def _resolve_chapter_alignment(
+    ch_idx: int,
+    raw_notes: List[str],
+    concepts: List[str],
+    rules: List[str],
+    steps: List[Any],
+    module_title: str,
+    used_concepts: Optional[set] = None,
+    used_rules: Optional[set] = None
+) -> Dict[str, Any]:
+    """
+    Semantically aligns each chapter's title, key concept, governing rule, and practical step
+    so a chapter like 'Safety First' always gets safety concepts & rules rather than blind modulo hits.
+    """
+    if ch_idx < len(raw_notes):
+        raw_note = _strip_markdown_and_polish(raw_notes[ch_idx])
+        clean_note = re.sub(
+            r"^(Slide|Unit|Chapter|Week)\s*\d+\s*[:\-—]\s*", "", raw_note, flags=re.IGNORECASE
+        ).strip()
+        ch_title = _smart_truncate(clean_note, 85)
+        ch_focus = raw_note
+        ch_key = raw_notes[ch_idx]
+    else:
+        fallback_concept = _strip_markdown_and_polish(concepts[ch_idx % len(concepts)])
+        theme = SEMESTER_CHAPTER_PROGRESSION[ch_idx % len(SEMESTER_CHAPTER_PROGRESSION)]
+        ch_title = _smart_truncate(f"{fallback_concept} — {theme}", 85)
+        ch_focus = f"Exploring {fallback_concept} through {theme.lower()} in {module_title}."
+        ch_key = ch_title
+
+    query_str = f"{ch_title} {ch_focus}"
+    is_safety = bool(_SAFETY_CHAPTER_RE.search(query_str))
+
+    c_idx = _match_best_index(query_str, concepts, ch_idx, used_concepts)
+    concept = _strip_markdown_and_polish(concepts[c_idx])
+    c_score = _semantic_overlap_score(query_str, concept)
+
+    r_idx = _match_best_index(f"{query_str} {concept}", rules, c_idx if c_idx < len(rules) else ch_idx, used_rules)
+    rule = _strip_markdown_and_polish(rules[r_idx])
+    r_score = _semantic_overlap_score(f"{query_str} {concept}", rule)
+
+    if is_safety:
+        if not _SAFETY_CHAPTER_RE.search(concept) and c_score <= 0:
+            concept = ch_title if len(ch_title) <= 55 else "Safety Rules & Pre-Operation Checks"
+        if not _SAFETY_CHAPTER_RE.search(rule) and r_score <= 0:
+            rule = (
+                f"Always complete safety checks, clear the area, and verify protective controls "
+                f"before operating or testing equipment in {module_title}."
+            )
+    elif c_score <= 0 and ch_idx < len(raw_notes):
+        # Chapter heading introduces a sub-topic not verbatim in foundational_concepts; keep concept aligned to heading
+        short_head = _smart_truncate(re.split(r"[:\-—]", ch_title)[0].strip(), 55)
+        if len(short_head) >= 4:
+            concept = short_head
+
+    if used_concepts is not None:
+        used_concepts.add(c_idx)
+    if used_rules is not None:
+        used_rules.add(r_idx)
+
+    next_concept = _strip_markdown_and_polish(concepts[(c_idx + 1) % len(concepts)])
+    alt_rule = _strip_markdown_and_polish(rules[(r_idx + 1) % len(rules)])
+
+    step = None
+    alt_step = None
+    if steps:
+        step_texts = [
+            f"{getattr(st, 'instruction', '')} {getattr(st, 'expected_outcome', '')}"
+            for st in steps
+        ]
+        s_idx = _match_best_index(f"{query_str} {concept} {rule}", step_texts, ch_idx)
+        step = steps[s_idx]
+        alt_step = steps[(s_idx + 1) % len(steps)]
+
+    return {
+        "ch_title": ch_title,
+        "ch_focus": ch_focus,
+        "ch_key": ch_key,
+        "concept": concept,
+        "next_concept": next_concept,
+        "rule": rule,
+        "alt_rule": alt_rule,
+        "step": step,
+        "alt_step": alt_step,
+        "is_safety": is_safety,
+        "concept_idx": c_idx,
+        "rule_idx": r_idx,
+    }
+
+
+def _match_rule_explanation(
+    rule: str,
+    concept: str,
+    ch_title: str,
+    sentences: List[str],
+    matched_quiz_q: Optional[Any] = None
+) -> str:
+    """
+    Finds a genuinely matching 'Why It Works' explanation for `rule` — never blindly reusing
+    an unrelated quiz explanation (e.g., explaining 'Thrust > Drag' with motor torque).
+    """
+    candidates: List[str] = []
+    if matched_quiz_q and getattr(matched_quiz_q, "explanation", None):
+        q_exp = _strip_markdown_and_polish(matched_quiz_q.explanation)
+        if _semantic_overlap_score(f"{rule} {concept}", q_exp) >= 2.0:
+            return q_exp
+        candidates.append(q_exp)
+    candidates.extend(sentences or [])
+
+    best_sent = ""
+    best_score = 0.0
+    for sent in candidates:
+        sc = _semantic_overlap_score(f"{rule} {concept}", sent)
+        if sc > best_score:
+            best_score = sc
+            best_sent = sent
+
+    if best_sent and best_score >= 2.0:
+        return best_sent
+    return (
+        f"Applying this rule ensures {concept} works reliably and helps learners predict "
+        f"what will happen during {ch_title}."
+    )
+
+
 def _sanitize_pdf_text(text: Optional[str]) -> str:
     """
     Strips raw markdown symbols and normalizes Unicode punctuation/symbols to clean ASCII/Latin-1
@@ -407,55 +610,103 @@ class LessonResourceExporter:
         num_chapters = max(1, min(target_chapters or len(raw_notes) or 5, 16))
         num_slides = max(1, min(int(slides_per_chapter or 5), 10))
 
+        # Pre-compute semantically aligned metadata per chapter
+        used_concepts: set = set()
+        used_rules: set = set()
+        alignments = [
+            _resolve_chapter_alignment(
+                ch_idx=idx,
+                raw_notes=raw_notes,
+                concepts=concepts,
+                rules=rules,
+                steps=steps,
+                module_title=module.module_title,
+                used_concepts=used_concepts,
+                used_rules=used_rules,
+            )
+            for idx in range(num_chapters)
+        ]
+
+        # Assign each base quiz question at most once to its single best-matching chapter
+        assigned_quiz_by_ch: Dict[int, Any] = {}
+        for q in questions:
+            q_text = f"{q.prompt} {q.explanation or ''}"
+            best_ch = -1
+            best_sc = 0.0
+            for idx, al in enumerate(alignments):
+                if idx in assigned_quiz_by_ch:
+                    continue
+                sc = _semantic_overlap_score(f"{al['ch_title']} {al['concept']} {al['rule']}", q_text)
+                if sc > best_sc:
+                    best_sc = sc
+                    best_ch = idx
+            if best_ch >= 0 and best_sc >= 2.0:
+                assigned_quiz_by_ch[best_ch] = q
+
         chapter_sets: List[Dict[str, Any]] = []
         for ch_idx in range(num_chapters):
             ch_num = ch_idx + 1
-            concept = _strip_markdown_and_polish(concepts[ch_idx % len(concepts)])
-            next_concept = _strip_markdown_and_polish(concepts[(ch_idx + 1) % len(concepts)])
-            rule = _strip_markdown_and_polish(rules[ch_idx % len(rules)])
-            alt_rule = _strip_markdown_and_polish(rules[(ch_idx + 1) % len(rules)])
-            step = steps[ch_idx % len(steps)] if steps else None
-            alt_step = steps[(ch_idx + 1) % len(steps)] if steps else None
-            quiz_q = questions[ch_idx % len(questions)] if questions else None
-            hint = _strip_markdown_and_polish(hints[ch_idx % len(hints)])
+            al = alignments[ch_idx]
+            concept = al["concept"]
+            next_concept = al["next_concept"]
+            rule = al["rule"]
+            alt_rule = al["alt_rule"]
+            step = al["step"]
+            alt_step = al["alt_step"]
+            ch_title = al["ch_title"]
+            ch_focus = al["ch_focus"]
+            quiz_q = assigned_quiz_by_ch.get(ch_idx)
+            h_idx = _match_best_index(f"{ch_title} {concept} {rule}", hints, ch_idx)
+            hint = _strip_markdown_and_polish(hints[h_idx])
 
-            if ch_idx < len(raw_notes):
-                clean_note = re.sub(
-                    r"^(Slide|Unit|Chapter|Week)\s*\d+\s*[:\-—]\s*", "", raw_notes[ch_idx], flags=re.IGNORECASE
-                ).strip()
-                ch_title = _strip_markdown_and_polish(clean_note)[:85]
-                ch_focus = _strip_markdown_and_polish(raw_notes[ch_idx])
-            else:
-                theme = SEMESTER_CHAPTER_PROGRESSION[ch_idx % len(SEMESTER_CHAPTER_PROGRESSION)]
-                ch_title = f"{concept} — {theme}"
-                ch_focus = f"Exploring {concept} through {theme.lower()} in {module.module_title}."
-
-            s1 = sentences[ch_idx % len(sentences)]
-            s2 = sentences[(ch_idx + 1) % len(sentences)]
-            s3 = sentences[(ch_idx + 2) % len(sentences)]
-            s4 = sentences[(ch_idx + 3) % len(sentences)]
-            q_explanation = _strip_markdown_and_polish(quiz_q.explanation) if (quiz_q and quiz_q.explanation) else s2
+            s_idx = _match_best_index(f"{ch_title} {concept} {rule}", sentences, ch_idx)
+            s1 = sentences[s_idx]
+            s2 = sentences[(s_idx + 1) % len(sentences)]
+            s3 = sentences[(s_idx + 2) % len(sentences)]
+            s4 = sentences[(s_idx + 3) % len(sentences)]
+            # Always match 'Why It Works' specifically to THIS slide's rule & concept
+            rule_why = _match_rule_explanation(rule, concept, ch_title, sentences, quiz_q)
 
             # Build Step 4 (Guided Activity) bullets without fake code placeholders on non-CS topics
-            lab_bullets = [
-                f"Activity: {_strip_markdown_and_polish(module.practical_application.project_title)}",
-                f"Guided Step: {_strip_markdown_and_polish(step.instruction) if step else f'Work through a structured example applying {concept}.'}",
-            ]
-            if step and step.code_or_command and step.code_or_command.strip():
-                lab_bullets.append(f"Method / Example: {_strip_markdown_and_polish(step.code_or_command)[:180]}")
-            lab_bullets.append(
-                f"Expected Result: {_strip_markdown_and_polish(step.expected_outcome) if step else f'Clear demonstration of {concept} in practice.'}"
-            )
+            if al["is_safety"]:
+                lab_bullets = [
+                    f"Safety Activity: {_smart_truncate(ch_title, 70)}",
+                    f"Pre-Operation Check: {rule}",
+                    f"Checklist Verification: Inspect workspace, equipment, and emergency stop steps before proceeding.",
+                    f"Expected Result: Every learner completes the safety check accurately before hands-on operation."
+                ]
+            else:
+                lab_bullets = [
+                    f"Activity: {_strip_markdown_and_polish(module.practical_application.project_title)}",
+                    f"Guided Step: {_strip_markdown_and_polish(step.instruction) if step else f'Work through a structured example applying {concept}.'}",
+                ]
+                if step and step.code_or_command and step.code_or_command.strip():
+                    lab_bullets.append(f"Method / Example: {_smart_truncate(step.code_or_command, 180)}")
+                lab_bullets.append(
+                    f"Expected Result: {_strip_markdown_and_polish(step.expected_outcome) if step else f'Clear demonstration of {concept} in practice.'}"
+                )
 
             ext_lab_bullets = [
                 f"Follow-Up Task: {_strip_markdown_and_polish(alt_step.instruction) if alt_step else f'Connect {concept} with {next_concept} in a second example.'}",
             ]
             if alt_step and alt_step.code_or_command and alt_step.code_or_command.strip():
-                ext_lab_bullets.append(f"Worked Method: {_strip_markdown_and_polish(alt_step.code_or_command)[:180]}")
+                ext_lab_bullets.append(f"Worked Method: {_smart_truncate(alt_step.code_or_command, 180)}")
             ext_lab_bullets.extend([
                 f"Expected Outcome: {_strip_markdown_and_polish(alt_step.expected_outcome) if alt_step else f'Accurate application of both {concept} and {next_concept}.'}",
                 f"Key Tip: {hint}"
             ])
+
+            check_question = (
+                _strip_markdown_and_polish(quiz_q.prompt)
+                if quiz_q
+                else f"How should you apply '{concept}' during {ch_title}?"
+            )
+            check_answer_label = _strip_markdown_and_polish(quiz_q.correct_answer) if quiz_q else concept
+            check_explanation = (
+                _strip_markdown_and_polish(quiz_q.explanation)
+                if (quiz_q and quiz_q.explanation)
+                else f"{rule} — {rule_why}"
+            )
 
             candidate_pool = [
                 {
@@ -464,9 +715,9 @@ class LessonResourceExporter:
                     "bullets": [
                         f"Topic Focus: {ch_focus}",
                         f"Key Concept: {concept} ({module.target_complexity} Level)",
-                        f"Learning Goal 1: Define {concept} clearly and explain how it works.",
+                        f"Learning Goal 1: Explain {concept} clearly in your own words.",
                         f"Learning Goal 2: Apply the key principle — {rule}",
-                        f"Learning Goal 3: Practice {concept} through '{_strip_markdown_and_polish(module.practical_application.project_title)}'."
+                        f"Learning Goal 3: Practice {concept} safely through '{_strip_markdown_and_polish(module.practical_application.project_title)}'."
                     ],
                     "speaker_notes": f"Introduce Chapter {ch_num}: {ch_title}. Focus students on {concept} and how it connects to the lesson."
                 },
@@ -474,43 +725,51 @@ class LessonResourceExporter:
                     "slide_title": f"Understanding {concept}",
                     "tag": "Core Concept Explanation",
                     "bullets": [
-                        s1,
-                        s2 if s2 != s1 else f"{concept} is a foundational idea within {module.theory.title}.",
-                        f"How It Connects: Understanding {concept} directly prepares learners for {next_concept}.",
+                        s1 if _semantic_overlap_score(f"{ch_title} {concept}", s1) > 0 else f"{concept} is the core focus of {ch_title} in {module.module_title}.",
+                        s2 if (s2 != s1 and _semantic_overlap_score(f"{ch_title} {concept}", s2) > 0) else rule_why,
+                        f"How It Connects: Understanding {concept} prepares learners for {next_concept}.",
                         f"Key Rule to Remember: {rule}"
                     ],
-                    "speaker_notes": f"{s1} {s2}"
+                    "speaker_notes": f"{s1} {rule_why}"
                 },
                 {
                     "slide_title": f"Key Principles & Worked Explanation: {concept}",
                     "tag": "Rules, Principles & Explanation",
                     "bullets": [
                         f"Core Rule / Principle: {rule}",
-                        f"Why It Works: {q_explanation}",
-                        f"Supporting Principle: {alt_rule}" if alt_rule != rule else f"Further Detail: {s3}",
+                        f"Why It Works: {rule_why}",
+                        (
+                            f"Supporting Principle: {alt_rule}"
+                            if (alt_rule != rule and _semantic_overlap_score(f"{ch_title} {concept} {rule}", alt_rule) > 0)
+                            else (
+                                f"In Practice: {_smart_truncate(step.instruction, 150)}"
+                                if (step and step.instruction and not al["is_safety"])
+                                else f"Key Focus: {ch_focus}"
+                            )
+                        ),
                         f"Study Tip: {hint}"
                     ],
-                    "speaker_notes": f"Walk through the rule '{rule}' and explain why: {q_explanation}"
+                    "speaker_notes": f"Walk through the rule '{rule}' and explain why: {rule_why}"
                 },
                 {
                     "slide_title": f"Guided Activity: Applying {concept}",
                     "tag": "Guided Practical Activity",
                     "bullets": lab_bullets,
                     "speaker_notes": (
-                        step.code_or_command if (step and step.code_or_command)
-                        else f"Guide students step-by-step through {module.practical_application.project_title}."
+                        step.code_or_command if (step and step.code_or_command and not al["is_safety"])
+                        else f"Guide students step-by-step through {ch_title}."
                     )
                 },
                 {
-                    "slide_title": f"Concept Check & Worked Answer",
+                    "slide_title": "Concept Check & Worked Answer",
                     "tag": "Review Question & Explanation",
                     "bullets": [
-                        f"Question: {_strip_markdown_and_polish(quiz_q.prompt) if quiz_q else f'Explain how {concept} relates to: {rule}'}",
-                        f"Answer ({_strip_markdown_and_polish(quiz_q.correct_answer) if quiz_q else concept}): {q_explanation}",
+                        f"Question: {check_question}",
+                        f"Answer ({check_answer_label}): {check_explanation}",
                         f"Practical Clue: {hint}",
                         f"Up Next: Moving from {concept} into {next_concept}."
                     ],
-                    "speaker_notes": f"Discuss the question with the class before revealing the explanation: {q_explanation}"
+                    "speaker_notes": f"Discuss the question with the class before revealing the explanation: {check_explanation}"
                 },
                 {
                     "slide_title": f"Closer Look: Linking {concept} & {next_concept}",
@@ -530,11 +789,11 @@ class LessonResourceExporter:
                     "speaker_notes": f"Use this extended practice task to reinforce {concept}."
                 },
                 {
-                    "slide_title": f"Common Misconceptions & How to Avoid Them",
+                    "slide_title": "Common Misconceptions & How to Avoid Them",
                     "tag": "Misconceptions & Study Tips",
                     "bullets": [
                         f"Common Mistake: Overlooking the core principle — {rule}",
-                        f"Accurate Explanation: {q_explanation}",
+                        f"Accurate Explanation: {rule_why}",
                         f"How to Check Your Work: {hint}",
                         f"Remember: Always distinguish clearly between {concept} and {next_concept}."
                     ],
@@ -544,8 +803,8 @@ class LessonResourceExporter:
                     "slide_title": f"Real-World Application: {_strip_markdown_and_polish(module.problem_solving_scenario.scenario_title)}",
                     "tag": "Applied Case Study",
                     "bullets": [
-                        f"Context: {_strip_markdown_and_polish(module.problem_solving_scenario.background_context or s1)[:220]}",
-                        f"Problem to Solve: {_strip_markdown_and_polish(module.problem_solving_scenario.unguided_challenge or ch_focus)[:220]}",
+                        f"Context: {_smart_truncate(module.problem_solving_scenario.background_context or s1, 220)}",
+                        f"Problem to Solve: {_smart_truncate(module.problem_solving_scenario.unguided_challenge or ch_focus, 220)}",
                         f"Applying {concept}: Use '{rule}' to analyze and justify your answer.",
                         f"Helpful Hint: {hint}"
                     ],
@@ -557,7 +816,7 @@ class LessonResourceExporter:
                     "bullets": [
                         f"Key Concept Covered: {concept}",
                         f"Core Rule / Takeaway: {rule}",
-                        f"Explanation to Remember: {q_explanation[:200]}",
+                        f"Explanation to Remember: {_smart_truncate(rule_why, 200)}",
                         f"Next Topic Preview: {next_concept}"
                     ],
                     "speaker_notes": f"Recap the core takeaways of Chapter {ch_num} and preview {next_concept}."
@@ -565,7 +824,7 @@ class LessonResourceExporter:
             ]
 
             selected_pool = candidate_pool[:num_slides]
-            ch_key = raw_notes[ch_idx] if ch_idx < len(raw_notes) else ch_title
+            ch_key = al["ch_key"]
             override_entry = (module.theory.chapter_overrides or {}).get(ch_key) or {}
             custom_slides = override_entry.get("slides") if isinstance(override_entry, dict) else None
 
@@ -1274,9 +1533,10 @@ class LessonResourceExporter:
                 write_paragraph(f"   Answer Key ({q.correct_answer}): {q.explanation}")
 
             if module.citations:
-                write_subheading("Verified Peer-Reviewed Citations & References")
-                for i, c in enumerate(module.citations, start=1):
-                    write_paragraph(f"[{i}] {c.title} ({c.url or ''}) — {c.snippet}")
+                write_subheading("References (Compact Educator List)", size=10)
+                compact_refs = cls._format_reference_bullets(module.citations, max_items=5)
+                for ref_line in compact_refs:
+                    write_paragraph(_smart_truncate(ref_line, 155), bold=False, size=8)
 
         return bytes(pdf.output())
 
@@ -1298,25 +1558,27 @@ class LessonResourceExporter:
         num_chapters = max(1, min(target_chapters or len(raw_notes) or 5, 16))
         overrides = module.theory.chapter_overrides or {}
 
+        used_concepts: set = set()
+        used_rules: set = set()
         labs: List[Dict[str, Any]] = []
         for ch_idx in range(num_chapters):
             ch_num = ch_idx + 1
-            concept = concepts[ch_idx % len(concepts)]
-            rule = rules[ch_idx % len(rules)]
-            step1 = steps[ch_idx % len(steps)] if steps else None
-            step2 = steps[(ch_idx + 1) % len(steps)] if steps else None
-            criterion = criteria[ch_idx % len(criteria)]
-
-            if ch_idx < len(raw_notes):
-                clean_note = re.sub(
-                    r"^(Slide|Unit|Chapter|Week)\s*\d+\s*[:\-—]\s*", "", raw_notes[ch_idx], flags=re.IGNORECASE
-                ).strip()
-                ch_title = clean_note[:85]
-                ch_key = raw_notes[ch_idx]
-            else:
-                theme = SEMESTER_CHAPTER_PROGRESSION[ch_idx % len(SEMESTER_CHAPTER_PROGRESSION)]
-                ch_title = f"{concept} — {theme}"
-                ch_key = ch_title
+            al = _resolve_chapter_alignment(
+                ch_idx=ch_idx,
+                raw_notes=raw_notes,
+                concepts=concepts,
+                rules=rules,
+                steps=steps,
+                module_title=module.module_title,
+                used_concepts=used_concepts,
+                used_rules=used_rules,
+            )
+            concept = al["concept"]
+            rule = al["rule"]
+            step1 = al["step"]
+            step2 = al["alt_step"]
+            ch_title = al["ch_title"]
+            ch_key = al["ch_key"]
 
             custom_lab = (overrides.get(ch_key) or {}).get("lab") if isinstance(overrides.get(ch_key), dict) else None
             if custom_lab and isinstance(custom_lab, dict):
@@ -1333,39 +1595,55 @@ class LessonResourceExporter:
                 })
                 continue
 
-            lab_steps = [
-                {
-                    "step_number": 1,
-                    "instruction": step1.instruction if step1 else f"Complete the guided activity for {concept} applying: {rule}",
-                    "code_or_command": (step1.code_or_command or "") if step1 else "",
-                    "expected_outcome": step1.expected_outcome if step1 else f"Clear demonstration and observation of {concept}."
-                },
-                {
-                    "step_number": 2,
-                    "instruction": (
-                        f"Apply '{concept}' using the rule: {rule}"
-                        + (f" — next: {step2.instruction}" if step2 else ".")
-                    ),
-                    "code_or_command": (step2.code_or_command or "") if step2 else "",
-                    "expected_outcome": (
-                        step2.expected_outcome
-                        if (step2 and step2.expected_outcome)
-                        else f"Verified result showing accurate application of {concept}."
-                    )
-                }
-            ]
+            if al["is_safety"]:
+                lab_steps = [
+                    {
+                        "step_number": 1,
+                        "instruction": f"Complete a pre-operation safety inspection for {ch_title}: inspect equipment, clear the workspace, and confirm emergency stop procedures.",
+                        "code_or_command": "",
+                        "expected_outcome": "All safety hazards are identified and mitigated before any power-on or hands-on operation."
+                    },
+                    {
+                        "step_number": 2,
+                        "instruction": f"Verify and sign off the safety rule: {rule}",
+                        "code_or_command": "",
+                        "expected_outcome": "Learners demonstrate safe setup habits and explain what to do if an unsafe condition occurs."
+                    }
+                ]
+            else:
+                lab_steps = [
+                    {
+                        "step_number": 1,
+                        "instruction": step1.instruction if step1 else f"Complete the guided activity for {concept} applying: {rule}",
+                        "code_or_command": (step1.code_or_command or "") if step1 else "",
+                        "expected_outcome": step1.expected_outcome if step1 else f"Clear demonstration and observation of {concept}."
+                    },
+                    {
+                        "step_number": 2,
+                        "instruction": (
+                            f"Apply '{concept}' using the rule: {rule}"
+                            + (f" — next: {step2.instruction}" if step2 else ".")
+                        ),
+                        "code_or_command": (step2.code_or_command or "") if step2 else "",
+                        "expected_outcome": (
+                            step2.expected_outcome
+                            if (step2 and step2.expected_outcome)
+                            else f"Verified result showing accurate application of {concept}."
+                        )
+                    }
+                ]
             labs.append({
                 "chapter_number": ch_num,
                 "chapter_key": ch_key,
                 "chapter_title": f"Chapter {ch_num}: {ch_title}",
                 "concept_focus": concept,
-                "lab_title": f"Chapter {ch_num} Hands-On Lab: Implementing {concept}",
+                "lab_title": f"Chapter {ch_num} Practical Activity: {concept}",
                 "duration_mins": "20-30 min",
                 "prerequisites": [concept],
                 "steps": lab_steps,
                 "reference_code": (
-                    (step1.code_or_command if (step1 and step1.code_or_command) else "")
-                    or (module.practical_application.complete_solution_code or "")[:600]
+                    (step1.code_or_command if (step1 and step1.code_or_command and not al["is_safety"]) else "")
+                    or ("" if al["is_safety"] else (module.practical_application.complete_solution_code or "")[:600])
                 )
             })
         return labs
@@ -1377,38 +1655,42 @@ class LessonResourceExporter:
         target_chapters: int = 12
     ) -> List[Dict[str, Any]]:
         """
-        Generates 1 focused 10-15 minute formative mini problem-solving challenge for each chapter.
+        Generates 1 focused, chapter-aligned 10-15 minute mini problem-solving challenge per chapter.
         """
         raw_notes = list(module.theory.slide_breakdown_notes or [])
         concepts = list(module.theory.foundational_concepts or ["Core Concept"])
-        rules = list(module.theory.core_syntax_or_rules or ["Enforce formal boundaries"])
+        rules = list(module.theory.core_syntax_or_rules or ["Apply the core principle accurately."])
         steps = list(module.practical_application.steps or [])
-        hints = list(module.problem_solving_scenario.hints or ["Decompose state transitions carefully."])
-        criteria = list(module.problem_solving_scenario.evaluation_criteria or ["Verify all boundary invariants."])
+        hints = list(module.problem_solving_scenario.hints or ["Break the task into clear steps."])
+        criteria = list(module.problem_solving_scenario.evaluation_criteria or ["Explain your reasoning clearly."])
         num_chapters = max(1, min(target_chapters or len(raw_notes) or 5, 16))
         overrides = module.theory.chapter_overrides or {}
 
+        used_concepts: set = set()
+        used_rules: set = set()
         challenges: List[Dict[str, Any]] = []
         for ch_idx in range(num_chapters):
             ch_num = ch_idx + 1
-            concept = concepts[ch_idx % len(concepts)]
-            rule = rules[ch_idx % len(rules)]
-            step = steps[ch_idx % len(steps)] if steps else None
-            hint_primary = hints[ch_idx % len(hints)]
-            hint_secondary = hints[(ch_idx + 1) % len(hints)]
-            crit_primary = criteria[ch_idx % len(criteria)]
-            crit_secondary = criteria[(ch_idx + 1) % len(criteria)]
+            al = _resolve_chapter_alignment(
+                ch_idx=ch_idx,
+                raw_notes=raw_notes,
+                concepts=concepts,
+                rules=rules,
+                steps=steps,
+                module_title=module.module_title,
+                used_concepts=used_concepts,
+                used_rules=used_rules,
+            )
+            concept = al["concept"]
+            rule = al["rule"]
+            step = al["step"]
+            ch_title = al["ch_title"]
+            ch_key = al["ch_key"]
 
-            if ch_idx < len(raw_notes):
-                clean_note = re.sub(
-                    r"^(Slide|Unit|Chapter|Week)\s*\d+\s*[:\-—]\s*", "", raw_notes[ch_idx], flags=re.IGNORECASE
-                ).strip()
-                ch_title = clean_note[:85]
-                ch_key = raw_notes[ch_idx]
-            else:
-                theme = SEMESTER_CHAPTER_PROGRESSION[ch_idx % len(SEMESTER_CHAPTER_PROGRESSION)]
-                ch_title = f"{concept} — {theme}"
-                ch_key = ch_title
+            h_idx = _match_best_index(f"{ch_title} {concept} {rule}", hints, ch_idx)
+            c_idx = _match_best_index(f"{ch_title} {concept} {rule}", criteria, ch_idx)
+            hint_primary = _strip_markdown_and_polish(hints[h_idx])
+            crit_primary = _strip_markdown_and_polish(criteria[c_idx])
 
             custom_ch = (overrides.get(ch_key) or {}).get("challenge") if isinstance(overrides.get(ch_key), dict) else None
             if custom_ch and isinstance(custom_ch, dict):
@@ -1425,28 +1707,55 @@ class LessonResourceExporter:
                 })
                 continue
 
+            if al["is_safety"]:
+                mini_scenario = (
+                    f"Before starting hands-on work in '{module.module_title}', a student team rushes through "
+                    f"setup and skips the checklist covered in Chapter {ch_num} ({ch_title})."
+                )
+                ch_prompt = (
+                    f"Spot at least 3 safety risks a rushed team could miss during {ch_title}, and write a "
+                    f"short step-by-step safety check that enforces: {rule}"
+                )
+                ch_hints = [
+                    "Check the surrounding space, moving parts or hazards, and emergency stop steps before starting.",
+                    f"Make sure your checklist clearly applies: {rule}"
+                ]
+                ch_rubric = [
+                    f"Identifies realistic hazards linked to {ch_title}.",
+                    f"Provides clear, actionable prevention steps enforcing: {rule}"
+                ]
+            else:
+                step_note = (
+                    f" Build on what you observed in: {_smart_truncate(step.instruction, 110)}."
+                    if step else ""
+                )
+                mini_scenario = (
+                    f"In Chapter {ch_num} ({ch_title}), learners apply '{concept}' to a focused real-world "
+                    f"situation connected to '{module.problem_solving_scenario.scenario_title}'."
+                )
+                ch_prompt = (
+                    f"Predict what would go wrong if someone ignored '{rule}' while working on '{ch_title}', "
+                    f"and explain how to fix it using '{concept}'.{step_note}"
+                )
+                ch_hints = [
+                    hint_primary,
+                    f"Refer back to the key rule for Chapter {ch_num}: {rule}"
+                ]
+                ch_rubric = [
+                    f"Accurately connects '{concept}' to '{rule}' in the context of {ch_title}.",
+                    f"Satisfies quality check: {crit_primary}"
+                ]
+
             challenges.append({
                 "chapter_number": ch_num,
                 "chapter_key": ch_key,
                 "chapter_title": f"Chapter {ch_num}: {ch_title}",
                 "concept_focus": concept,
                 "duration_mins": "10-15 min",
-                "mini_scenario": (
-                    f"Following the Chapter {ch_num} lecture on '{concept}', learners apply the chapter's rule "
-                    f"('{rule}') to a focused sub-problem from '{module.problem_solving_scenario.scenario_title}'."
-                ),
-                "prompt": (
-                    f"Design or diagnose a compact solution demonstrating '{concept}' that strictly enforces '{rule}'"
-                    + (f" while extending: {step.instruction}" if step else ".")
-                ),
-                "hints": [
-                    hint_primary,
-                    f"Double-check that your implementation satisfies '{rule}' ({hint_secondary})."
-                ],
-                "rubric_criteria": [
-                    f"Correctly applies '{concept}' without violating '{rule}'.",
-                    f"Meets verification target: {crit_primary} ({crit_secondary})."
-                ]
+                "mini_scenario": mini_scenario,
+                "prompt": ch_prompt,
+                "hints": ch_hints,
+                "rubric_criteria": ch_rubric
             })
         return challenges
 
@@ -1457,37 +1766,94 @@ class LessonResourceExporter:
         target_chapters: int = 12
     ) -> List[Dict[str, Any]]:
         """
-        Generates 1 formative mini exit-ticket quiz (3 questions: 2 MCQs + 1 Short Answer) per chapter.
+        Generates 1 non-repetitive, chapter-aligned mini exit-ticket quiz (3 questions: 2 MCQs + 1 Short Answer)
+        per chapter:
+          - Each base assessment question is assigned to at most ONE semantically matching chapter (never rotated blindly).
+          - All MCQ distractors are plausible domain statements drawn from other rules/concepts in the module
+            (never obviously-wrong boilerplate like 'None of the concepts apply').
+          - Correct answer keys rotate deterministically across A/B/C/D rather than always being A.
         """
         raw_notes = list(module.theory.slide_breakdown_notes or [])
         concepts = list(module.theory.foundational_concepts or ["Core Concept"])
-        rules = list(module.theory.core_syntax_or_rules or ["Enforce formal boundaries"])
+        rules = list(module.theory.core_syntax_or_rules or ["Apply the core principle accurately."])
+        steps = list(module.practical_application.steps or [])
         questions = list(module.mini_assessment.questions or [])
-        criteria = list(module.problem_solving_scenario.evaluation_criteria or ["Verify boundary invariants"])
         num_chapters = max(1, min(target_chapters or len(raw_notes) or 5, 16))
+        overrides = module.theory.chapter_overrides or {}
+
+        used_concepts: set = set()
+        used_rules: set = set()
+        alignments = [
+            _resolve_chapter_alignment(
+                ch_idx=idx,
+                raw_notes=raw_notes,
+                concepts=concepts,
+                rules=rules,
+                steps=steps,
+                module_title=module.module_title,
+                used_concepts=used_concepts,
+                used_rules=used_rules,
+            )
+            for idx in range(num_chapters)
+        ]
+
+        # Assign each base question ONCE to its single strongest-matching chapter
+        assigned_base_q: Dict[int, Any] = {}
+        for q in questions:
+            q_text = f"{q.prompt} {q.explanation or ''}"
+            best_ch = -1
+            best_sc = 0.0
+            for idx, al in enumerate(alignments):
+                if idx in assigned_base_q:
+                    continue
+                sc = _semantic_overlap_score(f"{al['ch_title']} {al['concept']} {al['rule']}", q_text)
+                if sc > best_sc:
+                    best_sc = sc
+                    best_ch = idx
+            if best_ch >= 0 and best_sc >= 2.0:
+                assigned_base_q[best_ch] = q
+
+        def _build_shuffled_options(correct_text: str, distractors: List[str], shift: int) -> Tuple[List[Dict[str, str]], str]:
+            clean_corr = _strip_markdown_and_polish(correct_text)
+            uniq_dist: List[str] = []
+            seen = {clean_corr.lower()}
+            for d in distractors:
+                cd = _strip_markdown_and_polish(d)
+                if cd and cd.lower() not in seen:
+                    seen.add(cd.lower())
+                    uniq_dist.append(cd)
+                if len(uniq_dist) >= 3:
+                    break
+            fallback_plausible = [
+                f"Focus only on recording final outputs without checking {module.module_title} conditions first.",
+                f"Skip verification steps once the initial setup in {module.module_title} looks complete.",
+                f"Adjust multiple variables at the same time instead of testing one change carefully."
+            ]
+            for fb in fallback_plausible:
+                if len(uniq_dist) >= 3:
+                    break
+                if fb.lower() not in seen:
+                    seen.add(fb.lower())
+                    uniq_dist.append(fb)
+            pool = [clean_corr] + uniq_dist[:3]
+            pos = shift % 4
+            ordered = pool[1:pos + 1] + [pool[0]] + pool[pos + 1:]
+            keys = ["A", "B", "C", "D"]
+            return [{"key": keys[k], "text": ordered[k]} for k in range(4)], keys[pos]
+
+        all_rules_clean = [_strip_markdown_and_polish(r) for r in rules if _strip_markdown_and_polish(r)]
+        all_concepts_clean = [_strip_markdown_and_polish(c) for c in concepts if _strip_markdown_and_polish(c)]
 
         chapter_quizzes: List[Dict[str, Any]] = []
         for ch_idx in range(num_chapters):
             ch_num = ch_idx + 1
-            concept = concepts[ch_idx % len(concepts)]
-            next_concept = concepts[(ch_idx + 1) % len(concepts)]
-            rule = rules[ch_idx % len(rules)]
-            alt_rule = rules[(ch_idx + 1) % len(rules)]
-            criterion = criteria[ch_idx % len(criteria)]
-            base_q = questions[ch_idx % len(questions)] if questions else None
+            al = alignments[ch_idx]
+            concept = al["concept"]
+            rule = al["rule"]
+            step = al["step"]
+            ch_title = al["ch_title"]
+            ch_key = al["ch_key"]
 
-            if ch_idx < len(raw_notes):
-                clean_note = re.sub(
-                    r"^(Slide|Unit|Chapter|Week)\s*\d+\s*[:\-—]\s*", "", raw_notes[ch_idx], flags=re.IGNORECASE
-                ).strip()
-                ch_title = clean_note[:85]
-                ch_key = raw_notes[ch_idx]
-            else:
-                theme = SEMESTER_CHAPTER_PROGRESSION[ch_idx % len(SEMESTER_CHAPTER_PROGRESSION)]
-                ch_title = f"{concept} — {theme}"
-                ch_key = ch_title
-
-            overrides = module.theory.chapter_overrides or {}
             custom_quiz = (overrides.get(ch_key) or {}).get("quiz") if isinstance(overrides.get(ch_key), dict) else None
             if custom_quiz and isinstance(custom_quiz, list):
                 chapter_quizzes.append({
@@ -1500,6 +1866,9 @@ class LessonResourceExporter:
                 continue
 
             ch_questions: List[Dict[str, Any]] = []
+            base_q = assigned_base_q.get(ch_idx)
+
+            # Q1: Either uniquely matched base assessment question OR a chapter-specific application MCQ
             if base_q:
                 ch_questions.append({
                     "question_id": 1,
@@ -1509,40 +1878,94 @@ class LessonResourceExporter:
                     "correct_answer": base_q.correct_answer,
                     "explanation": base_q.explanation
                 })
+            elif al["is_safety"]:
+                q1_opts, q1_ans = _build_shuffled_options(
+                    "Inspect the equipment, clear the workspace, and confirm the emergency stop procedure before starting.",
+                    [
+                        "Test full-power operation immediately and check for loose parts afterward.",
+                        "Begin the practical task right away as long as at least one person watches nearby.",
+                        "Skip the pre-check whenever the equipment worked properly during the previous session."
+                    ],
+                    shift=ch_idx
+                )
+                ch_questions.append({
+                    "question_id": 1,
+                    "question_type": "multiple_choice",
+                    "prompt": f"Before beginning any hands-on task in Chapter {ch_num} ({ch_title}), what is the most important first step?",
+                    "options": q1_opts,
+                    "correct_answer": q1_ans,
+                    "explanation": f"In {ch_title}, completing a pre-operation safety check prevents accidents and equipment damage before powering on."
+                })
+            else:
+                other_concepts = [c for c in all_concepts_clean if c.lower() != concept.lower()]
+                step_action = (
+                    _smart_truncate(step.expected_outcome, 120)
+                    if (step and step.expected_outcome)
+                    else f"Apply {concept} accurately using the guiding rule for {ch_title}."
+                )
+                q1_distractors = [
+                    f"Use {oc} as the main rule even when the task specifically asks about {ch_title}."
+                    for oc in other_concepts[:3]
+                ]
+                q1_opts, q1_ans = _build_shuffled_options(step_action, q1_distractors, shift=ch_idx)
+                ch_questions.append({
+                    "question_id": 1,
+                    "question_type": "multiple_choice",
+                    "prompt": f"When applying '{concept}' in Chapter {ch_num} ({ch_title}), what outcome should learners verify?",
+                    "options": q1_opts,
+                    "correct_answer": q1_ans,
+                    "explanation": f"Chapter {ch_num} ({ch_title}) centers on {concept}: {step_action}"
+                })
 
-            # Q2: Chapter-specific subject-neutral MCQ on the key rule / principle
+            # Q2: Chapter-specific principle MCQ using REAL contrasting rules from other chapters as plausible distractors
+            other_rules = [r for r in all_rules_clean if r.lower() != rule.lower()]
+            if al["is_safety"]:
+                q2_distractors = other_rules[:2] + [
+                    "Perform safety checks only after completing the main trial run to save class time."
+                ]
+            else:
+                q2_distractors = other_rules[:3]
+                if len(q2_distractors) < 3:
+                    q2_distractors.append(
+                        f"Rely on trial-and-error guesses rather than checking how {concept} behaves in {ch_title}."
+                    )
+            q2_opts, q2_ans = _build_shuffled_options(rule, q2_distractors, shift=ch_idx + 1)
             ch_questions.append({
                 "question_id": len(ch_questions) + 1,
                 "question_type": "multiple_choice",
-                "prompt": f"In Chapter {ch_num} ({concept}), which statement accurately describes the key principle?",
-                "options": [
-                    {"key": "A", "text": rule},
-                    {"key": "B", "text": f"{concept} operates independently of any governing rules or evidence in {module.module_title}."},
-                    {"key": "C", "text": f"{concept} and {next_concept} are always identical and can be used interchangeably in every situation."},
-                    {"key": "D", "text": f"None of the concepts in {module.module_title} apply to {concept}."}
-                ],
-                "correct_answer": "A",
-                "explanation": f"Chapter {ch_num} focuses on '{concept}', governed by the key principle: {rule}."
+                "prompt": f"Which rule or guideline best governs Chapter {ch_num}: {ch_title}?",
+                "options": q2_opts,
+                "correct_answer": q2_ans,
+                "explanation": f"Chapter {ch_num} ({ch_title}) focuses on '{concept}', which is governed by: {rule}"
             })
 
-            # Q3: Short-answer exit ticket question
+            # Q3: Chapter-specific short-answer exit ticket
+            if al["is_safety"]:
+                q3_prompt = f"Short Answer: List two safety checks from Chapter {ch_num} ({ch_title}) that must happen before starting hands-on work, and explain why each matters."
+                q3_ans = f"Verify workspace/equipment safety and follow: {rule}"
+                q3_exp = f"Complete answers name concrete pre-operation checks from {ch_title} and explain how they prevent injury or damage."
+            else:
+                target_ctx = (
+                    _smart_truncate(step.instruction, 80)
+                    if (step and step.instruction)
+                    else _strip_markdown_and_polish(module.practical_application.project_title)
+                )
+                q3_prompt = f"Short Answer: In your own words, explain how '{concept}' (Chapter {ch_num}: {ch_title}) guides this step: '{target_ctx}'."
+                q3_ans = f"{concept} guides this step through the principle: {rule}"
+                q3_exp = f"Strong answers connect '{concept}' directly to '{rule}' and explain what changes during '{target_ctx}'."
+
             ch_questions.append({
                 "question_id": len(ch_questions) + 1,
                 "question_type": "fill_in_blank",
-                "prompt": (
-                    f"Short Answer: In your own words, explain how '{concept}' applies to "
-                    f"'{module.practical_application.project_title}'."
-                ),
+                "prompt": q3_prompt,
                 "options": [],
-                "correct_answer": f"{concept} applies the principle: {rule}",
-                "explanation": (
-                    f"Strong answers clearly explain '{concept}' using the rule '{rule}' "
-                    f"and connect it to the real example in '{module.practical_application.project_title}'."
-                )
+                "correct_answer": q3_ans,
+                "explanation": q3_exp
             })
 
             chapter_quizzes.append({
                 "chapter_number": ch_num,
+                "chapter_key": ch_key,
                 "chapter_title": f"Chapter {ch_num}: {ch_title}",
                 "concept_focus": concept,
                 "questions": ch_questions
@@ -1843,15 +2266,16 @@ class LessonResourceExporter:
             mod_ref_bullets = cls._format_reference_bullets(mod.citations, max_items=6)
             for ch in sets:
                 shown_slides = ch["slides"][:3]
+                safe_ch_sub = _smart_truncate(ch["chapter_title"], 64)
                 for sl in shown_slides:  # Keep combined master deck crisp & teachable
                     _add_content_slide(
                         sl.get("slide_title") or sl.get("title") or ch["chapter_title"],
-                        f"Module {m_idx} • Chapter {ch['chapter_number']}: {ch['chapter_title'][:60]}",
+                        f"Module {m_idx} • Chapter {ch['chapter_number']}: {safe_ch_sub}",
                         sl.get("bullets") or []
                     )
                 _add_content_slide(
                     f"Chapter {ch['chapter_number']} References & Source Credits",
-                    f"Module {m_idx} • {ch['chapter_title'][:60]} • Original Sources",
+                    f"Module {m_idx} • {safe_ch_sub} • Original Sources",
                     mod_ref_bullets
                 )
 
@@ -1955,9 +2379,9 @@ class LessonResourceExporter:
                 _body(f"   Answer: {q.correct_answer} — {q.explanation}")
 
             if mod.citations:
-                _heading("Verified Academic References", size=11)
-                for cit in mod.citations[:6]:
-                    _body(f"  - {cit.title}" + (f" ({cit.url})" if cit.url else ""))
+                _heading("References (Compact List)", size=10)
+                for ref_line in cls._format_reference_bullets(mod.citations, max_items=5):
+                    _body(_smart_truncate(ref_line, 155), size=8.5)
 
         raw_pdf = pdf.output()
         return bytes(raw_pdf) if isinstance(raw_pdf, (bytes, bytearray)) else raw_pdf.encode("latin-1")

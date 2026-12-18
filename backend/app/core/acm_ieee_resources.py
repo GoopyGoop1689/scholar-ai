@@ -560,10 +560,39 @@ def _has_any_term(text_lower: str, terms: List[str]) -> bool:
     return False
 
 
-def _resolve_stem_domain_standard(topic: str) -> Dict[str, Any]:
+def is_k12_or_pupil_level(
+    topic: str,
+    target_complexity: Optional[str] = None,
+    custom_outline: str = ""
+) -> bool:
+    """
+    Detects K-12, school-pupil, or introductory/beginner learner contexts so Scholar.AI
+    never injects university accreditation bodies (ABET/ASME) or graduate research papers
+    into pupil or beginner STEM courses.
+    """
+    combined = f"{topic or ''} {custom_outline or ''}".lower()
+    pupil_cues = [
+        "pupil", "pupils", "kid", "kids", "children", "child", "primary", "elementary",
+        "middle school", "high school", "secondary", "k-12", "k12", "school club",
+        "grade 4", "grade 5", "grade 6", "grade 7", "grade 8", "grade 9", "grade 10",
+        "year 4", "year 5", "year 6", "year 7", "year 8", "year 9", "year 10",
+        "igcse", "gcse", "spm", "key stage", "young learners", "beginner", "beginners",
+        "for students", "for teens", "maker club"
+    ]
+    if any(cue in combined for cue in pupil_cues):
+        return True
+    if (target_complexity or "").strip().lower() == "foundational":
+        intro_hw_cues = ["drone", "diy", "recycle", "maker", "craft", "toy", "simple machine", "robot kit", "scratch"]
+        if any(cue in combined for cue in intro_hw_cues):
+            return True
+    return False
+
+
+def _resolve_stem_domain_standard(topic: str, is_k12_or_beginner: bool = False) -> Dict[str, Any]:
     """
     Maps any STEM topic without a specified exam syllabus to its own discipline's authoritative
-    standard & references (zero ACM/IEEE CS2023 leakage into Chemistry, Biology, Physics, Math, etc.).
+    standard & references (zero ACM/IEEE CS2023 leakage into Chemistry, Biology, Physics, Math, etc.,
+    and age/level-appropriate school standards instead of ABET/ASME for K-12/pupil topics).
     """
     t = (topic or "").lower()
 
@@ -724,23 +753,21 @@ def _resolve_stem_domain_standard(topic: str) -> Dict[str, Any]:
         "arduino", "signal processing", "transistor", "op-amp", "voltage", "resistor",
         "fpga", "vhdl", "verilog", "embedded", "sensor", "pid", "control system"
     ]):
-        return {
-            "discipline_label": "Electrical & Electronic Engineering (IEEE & ABET)",
-            "ku_code": "STEM-EE (Electrical & Electronic Engineering)",
-            "standard_ref": "IEEE Educational Activities & ABET Electrical Engineering Program Criteria",
-            "outline": [
-                f"Unit 1: Fundamental Electrical/Logical Principles & Signal Representation in {topic}",
-                f"Unit 2: Formal Circuit Laws, Boolean/Transfer Equations & Design Rules for {topic}",
-                f"Unit 3: Guided Benchtop / Simulation Lab & Timing/Measurement Verification for {topic}",
-                f"Unit 4: Noise, Timing Hazards, Power Budgets & Fault Tolerance in {topic}",
-                f"Unit 5: Real-World Hardware System Design Challenge & Diagnostic Mastery of {topic}"
-            ],
-            "learning_outcomes": [
-                f"LO1 (Understand): Explain the electrical laws, logical invariants, and system schematics governing {topic}.",
-                f"LO2 (Apply): Design, simulate, or wire a verified working prototype applying {topic}.",
-                f"LO3 (Analyze & Evaluate): Debug signal/timing anomalies and optimize hardware constraints in {topic}."
-            ],
-            "citations": [
+        ee_citations = (
+            [
+                Citation(
+                    title="Next Generation Science Standards (NGSS) — Energy, Waves & Engineering Design",
+                    url="https://www.nextgenscience.org/",
+                    snippet=f"School-level STEM engineering standards guiding safe hands-on electrical inquiry for {topic}."
+                ),
+                Citation(
+                    title="Institute of Physics (IOP) Spark — Classroom Electricity & Circuits Guide",
+                    url="https://spark.iop.org/",
+                    snippet=f"Accessible teacher and student guide explaining circuits, voltage, and safe classroom experiments for {topic}."
+                ),
+            ]
+            if is_k12_or_beginner
+            else [
                 Citation(
                     title="IEEE Educational Activities — Electrical & Electronic Engineering Curriculum Standards",
                     url="https://www.ieee.org/education/",
@@ -752,31 +779,56 @@ def _resolve_stem_domain_standard(topic: str) -> Dict[str, Any]:
                     snippet=f"Defines engineering design, experimentation, and analytical problem-solving outcomes for {topic}."
                 ),
             ]
+        )
+        return {
+            "discipline_label": "School Electronics & STEM Design (NGSS & IOP Spark)" if is_k12_or_beginner else "Electrical & Electronic Engineering (IEEE & ABET)",
+            "ku_code": "STEM-EE (Electrical & Electronic Engineering)",
+            "standard_ref": "NGSS Engineering Design & IOP Spark Classroom Standards" if is_k12_or_beginner else "IEEE Educational Activities & ABET Electrical Engineering Program Criteria",
+            "outline": [
+                f"Unit 1: Fundamental Electrical/Logical Principles & Signal Representation in {topic}",
+                f"Unit 2: Electrical Safety, Component Ratings & Pre-Power Checklist for {topic}",
+                f"Unit 3: Formal Circuit Laws, Rules & Design Calculations for {topic}",
+                f"Unit 4: Guided Benchtop / Simulation Lab & Measurement Verification for {topic}",
+                f"Unit 5: Real-World Hardware Problem-Solving & Diagnostic Mastery of {topic}"
+            ],
+            "learning_outcomes": [
+                f"LO1 (Understand): Explain the electrical laws, safety precautions, and schematics governing {topic}.",
+                f"LO2 (Apply): Safely build, simulate, or test a verified working prototype applying {topic}.",
+                f"LO3 (Analyze & Evaluate): Debug circuit/signal anomalies and evaluate hardware trade-offs in {topic}."
+            ],
+            "citations": ee_citations
         }
 
-    # 6. Mechanical / Materials / Civil / Maker Engineering
+    # 6. Mechanical / Materials / Civil / Maker / Drone Engineering
     if _has_any_term(t, [
         "statics", "free-body", "rigid bod", "fluid mechanics", "solid mechanics", "cad",
         "material", "heat transfer", "robot", "drone", "solar", "vehicle", "diy", "recycle",
         "aerodynamic", "structural", "beam", "truss", "stress", "strain", "mechanical"
     ]):
-        return {
-            "discipline_label": "Mechanical & Applied Engineering (ASME & ABET)",
-            "ku_code": "STEM-ME (Mechanical, Materials & Applied Engineering)",
-            "standard_ref": "ASME Engineering Standards & ABET Mechanical Engineering Program Criteria",
-            "outline": [
-                f"Unit 1: Physical Principles, Free-Body/System Modeling & Design Constraints of {topic}",
-                f"Unit 2: Governing Equations, Material Properties & Equilibrium/Conservation Rules for {topic}",
-                f"Unit 3: Guided Physical Build / Engineering Lab & Prototype Testing for {topic}",
-                f"Unit 4: Safety Factors, Tolerance Analysis & Failure Modes in {topic}",
-                f"Unit 5: Applied Engineering Design Optimization Challenge & Diagnostic Mastery of {topic}"
-            ],
-            "learning_outcomes": [
-                f"LO1 (Understand): Formulate the mechanical principles, diagrams, and governing equations of {topic}.",
-                f"LO2 (Apply): Build, model, or test a structured engineering prototype applying {topic}.",
-                f"LO3 (Analyze & Evaluate): Evaluate load limits, safety margins, and design trade-offs in {topic}."
-            ],
-            "citations": [
+        is_drone_or_flight = _has_any_term(t, ["drone", "uav", "quadcopter", "aerodynamic", "flight"])
+        if is_k12_or_beginner:
+            me_citations = [
+                Citation(
+                    title="Next Generation Science Standards (NGSS) — Forces, Motion & Engineering Design",
+                    url="https://www.nextgenscience.org/",
+                    snippet=f"Age-appropriate K-12 STEM standards covering forces, safe prototyping, and hands-on engineering for {topic}."
+                ),
+                Citation(
+                    title=(
+                        "NASA STEM Engagement — Beginner's Guide to Aeronautics & Flight"
+                        if is_drone_or_flight
+                        else "TeachEngineering (University of Colorado Boulder) — K-12 Hands-On Engineering Curriculum"
+                    ),
+                    url=(
+                        "https://www1.grc.nasa.gov/beginners-guide-to-aeronautics/"
+                        if is_drone_or_flight
+                        else "https://www.teachengineering.org/"
+                    ),
+                    snippet=f"Accessible classroom explanations of forces, motion, and safe engineering practice for {topic}."
+                ),
+            ]
+        else:
+            me_citations = [
                 Citation(
                     title="ASME (American Society of Mechanical Engineers) — Engineering Design & Education Standards",
                     url="https://www.asme.org/",
@@ -788,6 +840,23 @@ def _resolve_stem_domain_standard(topic: str) -> Dict[str, Any]:
                     snippet=f"Establishes quantitative modeling, hands-on experimentation, and safety-factor outcomes for {topic}."
                 ),
             ]
+        return {
+            "discipline_label": "School Engineering & Applied STEM (NGSS & NASA/TeachEngineering)" if is_k12_or_beginner else "Mechanical & Applied Engineering (ASME & ABET)",
+            "ku_code": "STEM-ME (Mechanical, Materials & Applied Engineering)",
+            "standard_ref": "Next Generation Science Standards (NGSS) & NASA/TeachEngineering STEM Guides" if is_k12_or_beginner else "ASME Engineering Standards & ABET Mechanical Engineering Program Criteria",
+            "outline": [
+                f"Unit 1: Core Components, Forces & Physical Principles of {topic}",
+                f"Unit 2: Safety Rules, Pre-Operation / Pre-Flight Checks & Hazard Prevention for {topic}",
+                f"Unit 3: Governing Rules, Balance, Stability & Control Mechanisms in {topic}",
+                f"Unit 4: Guided Hands-On Build, Safe Trial & Observation Lab for {topic}",
+                f"Unit 5: Troubleshooting, Design Improvements & Applied Challenge for {topic}"
+            ],
+            "learning_outcomes": [
+                f"LO1 (Understand): Explain the core components, physical forces, and mandatory safety checks for {topic}.",
+                f"LO2 (Apply): Follow pre-operation safety protocols to build or test a working setup for {topic}.",
+                f"LO3 (Analyze & Evaluate): Diagnose performance issues, safety margins, and design trade-offs in {topic}."
+            ],
+            "citations": me_citations
         }
 
     # 7. Computer Science, Software Engineering, AI & Cybersecurity (ACM/IEEE CS2023)
@@ -899,7 +968,8 @@ def get_curriculum_resource(
         base_res["citations"] = list(ACM_IEEE_CURRICULUM_BANK["data_structures"]["citations"])
         base_res["course_outline_weeks"] = list(ACM_IEEE_CURRICULUM_BANK["data_structures"]["course_outline_weeks"])
     else:
-        domain_std = _resolve_stem_domain_standard(topic)
+        is_k12 = is_k12_or_pupil_level(topic, target_complexity, custom_outline)
+        domain_std = _resolve_stem_domain_standard(topic, is_k12_or_beginner=is_k12)
         words = [
             w for w in re.findall(r"[a-zA-Z0-9_-]{3,}", t_lower)
             if w not in {"introduction", "using", "focusing", "with", "from", "into", "that", "this", "for", "and", "the", "how", "design", "designing"}
@@ -933,7 +1003,8 @@ def get_curriculum_resource(
                 )
             )
 
-        citations_list.append(bloom_citation)
+        if not is_k12:
+            citations_list.append(bloom_citation)
 
         base_res = {
             "discipline_label": discipline_label,

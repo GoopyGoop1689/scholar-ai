@@ -77,6 +77,30 @@ class PedagogicalValidator:
                     "Fix the syntax so the reference solution is 100% valid, runnable Python."
                 )
 
+        # 4b. Safety-First Pedagogical Sequencing Check (v2.1.0)
+        # Ensures physical/hardware/lab modules never instruct flying/launching/operating BEFORE a Safety chapter
+        safety_re = re.compile(
+            r"\b(safety|safe|pre-?flight|preflight|hazard|hazards|checklist|ppe|protective|lab\s+rules|emergency)\b",
+            flags=re.IGNORECASE
+        )
+        operation_re = re.compile(
+            r"\b(fly|flying|flight|takeoff|take-off|launch|hover|hovering|pilot|piloting|"
+            r"maneuver|manoeuvre|operate|operating|operation|power\s+on|solder|soldering)\b",
+            flags=re.IGNORECASE
+        )
+        notes = list(theory.slide_breakdown_notes or [])
+        safety_positions = [i for i, n in enumerate(notes) if safety_re.search(n or "")]
+        op_positions = [
+            i for i, n in enumerate(notes)
+            if operation_re.search(n or "") and not safety_re.search(n or "")
+        ]
+        if safety_positions and op_positions and min(safety_positions) > min(op_positions):
+            errors.append(
+                f"Safety-First Ordering Violation: Chapter {min(op_positions) + 1} instructs hands-on flight/operation "
+                f"before Safety Chapter {min(safety_positions) + 1}. Move safety rules and pre-operation checks "
+                "before any chapter that operates or flies the equipment."
+            )
+
         # 5. Problem-Solving Scenario
         problem = module.problem_solving_scenario
         if not problem.unguided_challenge or len(problem.unguided_challenge.strip()) < 20:

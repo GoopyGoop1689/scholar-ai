@@ -253,6 +253,32 @@ def enforce_course_ownership(current_user: Optional[User], course_owner_id: int)
         )
 
 
+def enforce_course_read_access(
+    current_user: Optional[User],
+    course_owner_id: int,
+    is_published: bool
+) -> None:
+    """
+    Strict read-privacy guard for private/unpublished courses (v2.1.0):
+      - Published courses (is_published=True) are readable by everyone in the Community Library.
+      - Private/unpublished courses (is_published=False) are NEVER visible without a valid
+        owner Bearer JWT session (401 if unauthenticated, 403 if signed in as another educator).
+    """
+    if is_published:
+        return
+    if current_user is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Sign in required: this course is private and only visible to its owner.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    if current_user.user_id != course_owner_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access denied: this course is private and belongs to another educator."
+        )
+
+
 # ---------------------------------------------------------------------------
 # 3. AES-256-GCM Encrypted API Key Vault (Proposal Page 17)
 # ---------------------------------------------------------------------------
