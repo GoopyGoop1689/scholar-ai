@@ -1406,8 +1406,46 @@ def run_v08_frontend_tests():
             "Insufficient Sources Prompt (HTTP 409 -> Refine/Upload/Proceed Modal) verified"
         )
 
+        # 42. Verify v2.0.8 Per-Chapter Final References Slide (e.g., 4 teaching slides -> 5th slide is References per chapter)
+        per_ch_dl = client.post(
+            "/api/export/download",
+            data={
+                "module_json": _json.dumps(sample_mod),
+                "format_type": "pptx",
+                "doc_type": "slides",
+                "target_chapters": "3",
+                "slides_per_chapter": "4"
+            }
+        )
+        assert per_ch_dl.status_code == 200 and per_ch_dl.content.startswith(b"PK")
+        per_ch_prs = _Presentation(_io.BytesIO(per_ch_dl.content))
+        # 1 cover + 3 chapters * (4 teaching slides + 1 References slide) = 16 slides
+        assert len(per_ch_prs.slides) == 16, f"Expected 16 slides (1 cover + 3x5), got {len(per_ch_prs.slides)}"
+        for expected_idx, expected_code in [(5, "1.5"), (10, "2.5"), (15, "3.5")]:
+            stitle = (per_ch_prs.slides[expected_idx].shapes.title.text or "") if per_ch_prs.slides[expected_idx].shapes.title else ""
+            assert expected_code in stitle and "References & Source Credits" in stitle, f"Slide {expected_idx} title mismatch: {stitle}"
+
+        single_ch_dl = client.post(
+            "/api/export/download",
+            data={
+                "module_json": _json.dumps(sample_mod),
+                "format_type": "pptx",
+                "doc_type": "slides",
+                "target_chapters": "3",
+                "chapter_index": "2",
+                "slides_per_chapter": "4"
+            }
+        )
+        assert single_ch_dl.status_code == 200 and single_ch_dl.content.startswith(b"PK")
+        single_ch_prs = _Presentation(_io.BytesIO(single_ch_dl.content))
+        # 1 cover + 4 teaching slides + 1 References slide = 6 slides
+        assert len(single_ch_prs.slides) == 6, f"Expected 6 slides for single 4-slide chapter, got {len(single_ch_prs.slides)}"
+        s_last = (single_ch_prs.slides[5].shapes.title.text or "") if single_ch_prs.slides[5].shapes.title else ""
+        assert "2.5" in s_last and "References & Source Credits" in s_last
+        print("  [PASS] v2.0.8 Per-Chapter Final References Slide verified (3x[4+1]=16 slides & single-chapter [4+1]=6 slides)")
+
     print("\n" + "=" * 78)
-    print("  ALL 41/41 v2.0.6 VERIFIED CITATIONS & INSUFFICIENT SOURCES PROMPT TESTS PASSED!")
+    print("  ALL 42/42 v2.0.8 PER-CHAPTER REFERENCES SLIDE TESTS PASSED!")
     print("=" * 78)
 
 

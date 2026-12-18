@@ -9,6 +9,21 @@ This document tracks **every code or structural change** across the **Scholar.AI
 
 ---
 
+## 📦 Version `v2.0.8` — Per-Chapter Final References & Source Credits Slide
+- **Backlog Archive**: [`version_backlog/v2.0.8_per_chapter_references_slide/`](file:///C:/Users/goowe/.gemini/antigravity/scratch/scholar-ai/version_backlog/v2.0.8_per_chapter_references_slide)
+- **Summary**:
+  - Updated lecture `.pptx` (`generate_pptx_bytes`), Course Master `.pptx` (`generate_course_master_pptx_bytes`), slides `.pdf` (`generate_pdf_bytes`), and the Lesson Viewer UI (`renderChapterSlideSets()`) so **every individual chapter** automatically ends with its own dedicated `+1` **References & Source Credits** slide (e.g., 4 teaching slides → 5th slide `1.5`, `2.5`, `3.5` crediting the original sources for that chapter).
+
+### Modified Files in `v2.0.8`:
+| File Path | Action | Change Description | Backlog Snapshot |
+| :--- | :---: | :--- | :--- |
+| [`backend/app/services/exporter.py`](file:///C:/Users/goowe/.gemini/antigravity/scratch/scholar-ai/backend/app/services/exporter.py) | **Modified** | Appended `{ch_num}.{N+1} References & Source Credits` after every individual chapter in `.pptx`, Course Master `.pptx`, and slides `.pdf`. | [`v2.0.8/exporter.py`](file:///C:/Users/goowe/.gemini/antigravity/scratch/scholar-ai/version_backlog/v2.0.8_per_chapter_references_slide/backend/app/services/exporter.py) |
+| [`frontend/app.js`](file:///C:/Users/goowe/.gemini/antigravity/scratch/scholar-ai/frontend/app.js) | **Modified** | Rendered a `Slide {ch}.{N+1} • References & Source Credits` card at the end of every chapter accordion in `renderChapterSlideSets()`. | [`v2.0.8/app.js`](file:///C:/Users/goowe/.gemini/antigravity/scratch/scholar-ai/version_backlog/v2.0.8_per_chapter_references_slide/frontend/app.js) |
+| [`frontend/index.html`](file:///C:/Users/goowe/.gemini/antigravity/scratch/scholar-ai/frontend/index.html) | **Modified** | Bumped asset versions to `?v=2.0.8`. | [`v2.0.8/index.html`](file:///C:/Users/goowe/.gemini/antigravity/scratch/scholar-ai/version_backlog/v2.0.8_per_chapter_references_slide/frontend/index.html) |
+| [`backend/test_frontend_dashboard.py`](file:///C:/Users/goowe/.gemini/antigravity/scratch/scholar-ai/backend/test_frontend_dashboard.py) | **Modified** | Added Test 42 verifying per-chapter `+1` References slides (`3×[4+1]=16` slides & single-chapter `[4+1]=6` slides; 42/42 passing). | [`v2.0.8/test_frontend_dashboard.py`](file:///C:/Users/goowe/.gemini/antigravity/scratch/scholar-ai/version_backlog/v2.0.8_per_chapter_references_slide/backend/test_frontend_dashboard.py) |
+
+---
+
 ## 📦 Version `v2.0.7` — Red Warning Modal & Plain-English Error Prompts
 - **Backlog Archive**: [`version_backlog/v2.0.7_red_warning_modal_and_plain_error_copy/`](file:///C:/Users/goowe/.gemini/antigravity/scratch/scholar-ai/version_backlog/v2.0.7_red_warning_modal_and_plain_error_copy)
 - **Summary**:

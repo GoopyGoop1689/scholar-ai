@@ -2446,28 +2446,25 @@ function renderChapterSlideSets(module) {
   );
   const headingEl = document.getElementById("chapter-sets-heading");
   if (headingEl) {
-    headingEl.textContent = `Multi-Chapter Presentation Slide Sets (${slidesPerChapter} Slides per Chapter)`;
+    headingEl.textContent = `Multi-Chapter Presentation Slide Sets (${slidesPerChapter} Teaching Slides + 1 References Slide per Chapter)`;
   }
   const subtitleEl = document.getElementById("chapter-sets-subtitle");
   if (subtitleEl) {
-    subtitleEl.textContent = `${sets.length} Chapter Sets × ${slidesPerChapter} Slides per Chapter = ${
-      sets.length * slidesPerChapter
-    } Presentation Slides Total — Drag by ⋮⋮ to rearrange chapters, click any chapter to expand slides, regenerate a chapter, or delete unwanted chapters.`;
+    subtitleEl.textContent = `${sets.length} Chapters × (${slidesPerChapter} slides + 1 References slide) = ${
+      sets.length * (slidesPerChapter + 1)
+    } Slides Total — Drag by ⋮⋮ to rearrange chapters, click any chapter to expand slides, regenerate a chapter, or delete unwanted chapters.`;
   }
 
   const container = document.getElementById("theory-slides");
   if (!container) return;
 
   const refList = (module.citations || []).slice(0, 8);
-  const finalRefSlideHtml = `
-    <div class="final-ref-slide-card" id="final-references-slide-preview">
-      <div class="flex-between" style="margin-bottom:0.45rem; gap:0.5rem; flex-wrap:wrap;">
-        <h4 style="margin:0; font-size:0.9rem; color:var(--primary-hover);">Final Slide (Auto-Included in .pptx &amp; .pdf): References &amp; Source Credits</h4>
-        <span class="badge published" style="margin:0;">${refList.length} Source${refList.length === 1 ? "" : "s"} Credited</span>
-      </div>
+  const buildChapterRefSlideCard = (chNum, refSlideIdx, isLastChapter) => `
+    <div class="slide-card final-ref-slide-card"${isLastChapter ? ' id="final-references-slide-preview"' : ""} style="margin-top:0;">
+      <div class="slide-num" style="color:var(--primary-hover);">Slide ${chNum}.${refSlideIdx} • References &amp; Source Credits</div>
       ${
         refList.length
-          ? `<ol class="rule-list" style="margin:0; font-size:0.8rem;">
+          ? `<ol class="rule-list" style="margin:0.35rem 0 0; font-size:0.78rem;">
               ${refList
                 .map(
                   (c) => `<li><strong>${escapeHtml(c.title)}</strong>${
@@ -2478,14 +2475,13 @@ function renderChapterSlideSets(module) {
                 )
                 .join("")}
             </ol>`
-          : `<p class="muted small" style="margin:0;">Aligned to educator syllabus and peer-reviewed subject standards via Scholar.AI.</p>`
+          : `<p class="muted small" style="margin:0.35rem 0 0;">Grounded in course syllabus and verified academic sources.</p>`
       }
     </div>`;
 
-  container.innerHTML =
-    sets
-      .map(
-        (ch, idx) => `
+  container.innerHTML = sets
+    .map(
+      (ch, idx) => `
       <details class="citation-item expandable-details chapter-draggable" data-chapter-idx="${idx}" style="margin-bottom:0.85rem;">
         <summary class="uniform-card-header expandable-summary">
           <div class="chapter-title-with-handle">
@@ -2534,10 +2530,11 @@ function renderChapterSlideSets(module) {
             </div>`
             )
             .join("")}
+          ${buildChapterRefSlideCard(ch.chapter_number, ch.slides.length + 1, idx === sets.length - 1)}
         </div>
       </details>`
-      )
-      .join("") + finalRefSlideHtml;
+    )
+    .join("");
 
   bindExpandableDetailsArrows(container);
   bindChapterDragAndDrop(container);

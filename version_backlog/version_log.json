@@ -1070,5 +1070,22 @@
       "Styled #low-sources-modal in red warning palette (.warning-red-dialog, .warning-red-header, .error-banner, .btn.danger)",
       "Removed technical details like unreachable link counts and buzzwords from all warning/error prompts"
     ]
+  },
+  {
+    "version": "v2.0.8",
+    "folder": "version_backlog/v2.0.8_per_chapter_references_slide",
+    "timestamp": "2026-12-18 21:15:36",
+    "summary": "Appended a dedicated References & Source Credits slide at the end of each individual chapter across PPTX, PDF, Course Master PPTX & UI preview.",
+    "changed_files": [
+      "backend/app/services/exporter.py",
+      "frontend/app.js",
+      "frontend/index.html",
+      "backend/test_frontend_dashboard.py",
+      "CHANGELOG.md"
+    ],
+    "details": [
+      "Each chapter with N teaching slides now appends slide (N+1) crediting original sources",
+      "Verified 3x(4+1)=16 multi-chapter slides and (4+1)=6 single-chapter slides in Test 42 (42/42 passing)"
+    ]
   }
 ]

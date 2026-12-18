@@ -674,24 +674,26 @@ class LessonResourceExporter:
                 is_cover=True
             )
 
-        # Render all slides for each selected Chapter Set
+        # Render all teaching slides for each selected Chapter Set, followed immediately by that chapter's
+        # dedicated final References & Source Credits slide (e.g., 4 slides -> 5th slide is References).
+        cit_bullets = cls._format_reference_bullets(module.citations)
         for ch_set in selected_sets:
-            for sl in ch_set["slides"]:
+            ch_num = ch_set["chapter_number"]
+            ch_slides = ch_set["slides"]
+            for sl in ch_slides:
                 add_styled_slide(
                     title_text=f"{sl['slide_code']}  {sl['slide_title']}",
                     subtitle_tag=sl["subtitle"],
                     body_bullets=sl["bullets"],
                     speaker_notes=sl["speaker_notes"]
                 )
-
-        # Dedicated Final Slide: References & Author Credits (always included on last slide!)
-        cit_bullets = cls._format_reference_bullets(module.citations)
-        add_styled_slide(
-            title_text="References & Source Credits",
-            subtitle_tag="Author Credits & Academic Sources",
-            body_bullets=cit_bullets,
-            speaker_notes="All lesson content is grounded in the cited academic sources and curriculum standards listed above."
-        )
+            ref_slide_code = f"{ch_num}.{len(ch_slides) + 1}"
+            add_styled_slide(
+                title_text=f"{ref_slide_code}  References & Source Credits",
+                subtitle_tag=f"{ch_set['chapter_title']} • Author Credits & Original Sources",
+                body_bullets=cit_bullets,
+                speaker_notes=f"Citations crediting the original sources used to generate {ch_set['chapter_title']}."
+            )
 
         buf = io.BytesIO()
         prs.save(buf)
@@ -1095,18 +1097,20 @@ class LessonResourceExporter:
             )
             write_heading(f"Multi-Chapter Slide Deck Handout: {module.module_title}")
             write_paragraph(
-                f"Contains {len(selected_sets)} Chapter Set(s) ({len(selected_sets) * num_slides} Presentation Slides)",
+                f"Contains {len(selected_sets)} Chapter Set(s) ({num_slides} teaching slides + 1 References slide per chapter = {len(selected_sets) * (num_slides + 1)} slides total)",
                 bold=True
             )
+            pdf_ref_bullets = cls._format_reference_bullets(module.citations)
             for ch_set in selected_sets:
                 write_heading(ch_set["chapter_title"], size=14)
                 for sl in ch_set["slides"]:
                     write_subheading(f"Slide {sl['slide_code']}: {sl['slide_title']}")
                     for b in sl["bullets"]:
                         write_paragraph(f"• {b}")
-            write_heading("Final Slide: References & Source Credits", size=14)
-            for ref_line in cls._format_reference_bullets(module.citations):
-                write_paragraph(ref_line)
+                ref_code = f"{ch_set['chapter_number']}.{len(ch_set['slides']) + 1}"
+                write_subheading(f"Slide {ref_code}: References & Source Credits")
+                for ref_line in pdf_ref_bullets:
+                    write_paragraph(ref_line)
 
         elif doc_type == "quiz_student":
             quiz_title, q_list = cls._collect_quiz_questions(
@@ -1836,13 +1840,20 @@ class LessonResourceExporter:
 
             ch_count = max(1, min(len(mod.theory.slide_breakdown_notes or []) or 5, 12))
             sets = cls.build_chapter_slide_sets(mod, target_chapters=ch_count, slides_per_chapter=min(slides_per_chapter, 5))
+            mod_ref_bullets = cls._format_reference_bullets(mod.citations, max_items=6)
             for ch in sets:
-                for sl in ch["slides"][:3]:  # Keep combined master deck crisp & teachable
+                shown_slides = ch["slides"][:3]
+                for sl in shown_slides:  # Keep combined master deck crisp & teachable
                     _add_content_slide(
                         sl.get("slide_title") or sl.get("title") or ch["chapter_title"],
                         f"Module {m_idx} • Chapter {ch['chapter_number']}: {ch['chapter_title'][:60]}",
                         sl.get("bullets") or []
                     )
+                _add_content_slide(
+                    f"Chapter {ch['chapter_number']} References & Source Credits",
+                    f"Module {m_idx} • {ch['chapter_title'][:60]} • Original Sources",
+                    mod_ref_bullets
+                )
 
             # Lab & Assessment Summary Slide per Module
             _add_content_slide(
