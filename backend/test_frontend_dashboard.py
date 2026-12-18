@@ -1295,8 +1295,67 @@ def run_v08_frontend_tests():
             f"(Moodle GIFT: {len(gift_txt)} chars | Kahoot CSV: {len(kahoot_txt)} chars | Native PPTX: {len(native_pptx_res.content)}B)"
         )
 
+        # 40. Verify v2.0.5 Non-Academic Topic Guard ('Michael Jordan', 'William Afton'), Citation Deduplication,
+        #     Safe JSON Parsing, Alternating Flashcards PPTX, Python AST Syntax Validator & Educator Storyline
+        from app.services.retrieval import deduplicate_citations as _dedup_cits
+        from app.schemas.curriculum import Citation as _Citation
+        from app.services.validator import PedagogicalValidator as _Validator
+
+        # 40a. Reject celebrity/fictional character prompts cleanly with HTTP 422
+        for bad_topic in ("Michael Jordan", "William Afton"):
+            bad_t_res = client.post(
+                "/api/generate",
+                json={"topic": bad_topic, "target_complexity": "Foundational", "additional_notes": ""}
+            )
+            assert bad_t_res.status_code == 422, f"Expected 422 for '{bad_topic}', got {bad_t_res.status_code}"
+            assert bad_t_res.json().get("detail", {}).get("code") == "unidentifiable_topic"
+
+        # 40b. Strict citation deduplication across OpenAlex/CrossRef/AI prefixes & DOIs
+        dup_list = [
+            _Citation(title="Journal/Study Paper: Organic Chemistry Basics (Smith et al., 2024) — J. Chem.", url="https://doi.org/10.1000/chem1", snippet="a"),
+            _Citation(title="CrossRef Peer-Reviewed Journal/Book: Organic Chemistry Basics (Smith et al., 2024)", url="http://dx.doi.org/10.1000/chem1", snippet="b"),
+            _Citation(title="Organic Chemistry Basics (Smith, 2024)", url="https://doi.org/10.1000/chem1", snippet="c"),
+            _Citation(title="IUPAC Gold Book", url="https://goldbook.iupac.org/", snippet="d"),
+        ]
+        deduped = _dedup_cits(dup_list)
+        assert len(deduped) == 2, f"Expected 2 unique citations, got {len(deduped)}"
+
+        # 40c. Hardened JSON repair handles stray leading/double commas + frontend safeParseJsonResponse
+        rep_json, _ = _SynthSvc._repair_and_parse_json(', {"ok": true,, "count": 4,}')
+        assert rep_json == {"ok": True, "count": 4}
+        assert "safeParseJsonResponse" in js_body
+        assert 'id="educator-storyline-card"' in html_body
+        assert "exportFlashcardsPptx" in js_body
+
+        # 40d. Alternating Flashcards PowerPoint Export (Front Prompt -> Back Answer + Final References Slide)
+        fc_res = client.post(
+            "/api/export/download",
+            data={"module_json": _json.dumps(sample_mod), "format_type": "flashcards_pptx", "doc_type": "flashcard"}
+        )
+        assert fc_res.status_code == 200 and fc_res.content.startswith(b"PK")
+        fc_prs = _Presentation(_io.BytesIO(fc_res.content))
+        assert len(fc_prs.slides) >= 4
+        fc1_q_title = (fc_prs.slides[1].shapes.title.text or "") if fc_prs.slides[1].shapes.title else ""
+        fc1_a_title = (fc_prs.slides[2].shapes.title.text or "") if fc_prs.slides[2].shapes.title else ""
+        fc1_q_txt = " ".join(sh.text for sh in fc_prs.slides[1].shapes if sh.has_text_frame)
+        fc1_a_txt = " ".join(sh.text for sh in fc_prs.slides[2].shapes if sh.has_text_frame)
+        assert "Flashcard 1 of" in fc1_q_title and "Question" in fc1_q_title and "Key Answer:" not in fc1_q_txt
+        assert "Flashcard 1 of" in fc1_a_title and "Answer" in fc1_a_title and "Key Answer:" in fc1_a_txt
+        fc_last_title = (fc_prs.slides[-1].shapes.title.text or "") if fc_prs.slides[-1].shapes.title else ""
+        assert "References & Source Credits" in fc_last_title
+
+        # 40e. Stage 3A Python AST Syntax Verification catches broken Python lab code
+        broken_py_mod = _CourseModuleSchema.model_validate(_json.loads(_json.dumps(sample_mod)))
+        broken_py_mod.practical_application.complete_solution_code = "def broken_func(x:\n    return x + 1\n"
+        ok_py, errs_py = _Validator.validate_module(broken_py_mod)
+        assert not ok_py and any("Python Code Syntax Error" in e for e in errs_py)
+        print(
+            f"  [PASS] v2.0.5 Non-Academic Guard ('Michael Jordan'/'William Afton' -> 422), Citation Dedup, "
+            f"Safe JSON, Flashcards PPTX ({len(fc_prs.slides)} slides), Python AST Check & Storyline verified"
+        )
+
     print("\n" + "=" * 78)
-    print("  ALL 39/39 v2.0.4 AI UNIVERSAL QUIZ FORMAT EXPORTER TESTS PASSED!")
+    print("  ALL 40/40 v2.0.5 FLASHCARDS PPTX, TOPIC GUARD, DEDUP & AST TESTS PASSED!")
     print("=" * 78)
 
 

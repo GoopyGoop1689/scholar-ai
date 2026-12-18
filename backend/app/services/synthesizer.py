@@ -300,7 +300,9 @@ class SynthesizerService:
 
         candidate = "".join(repaired_chars)
 
-        # Step 2: Remove trailing commas before closing '}' or ']'
+        # Step 2: Remove stray leading commas, duplicate commas (,,), and trailing commas before '}' or ']'
+        candidate = re.sub(r"^[,\s]+", "", candidate)
+        candidate = re.sub(r",\s*,+", ",", candidate)
         candidate = re.sub(r",\s*([}\]])", r"\1", candidate)
 
         # Step 3: Insert missing commas between adjacent values/objects/arrays across newlines
@@ -454,6 +456,9 @@ class SynthesizerService:
                 if q.options:
                     for opt in q.options:
                         opt.text = cls._clean_prose_text(opt.text, strip_markdown=True)
+        if module.citations:
+            from app.services.retrieval import deduplicate_citations
+            module.citations = deduplicate_citations(module.citations)
         return module
 
     async def generate_course_module(

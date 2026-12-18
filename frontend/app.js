@@ -36,6 +36,32 @@ function getAuthHeaders(extra = {}) {
   return headers;
 }
 
+/**
+ * Safely parses JSON from a Fetch Response without ever exposing raw browser
+ * syntax errors like "Unexpected token ',' / '<' ... is not valid JSON"
+ * when an upstream server/gateway returns plain text, HTML, or truncated output.
+ */
+async function safeParseJsonResponse(res, fallbackError = "The server returned an unexpected response. Please try again.") {
+  const rawText = await res.text();
+  if (!rawText || !rawText.trim()) {
+    if (!res.ok) {
+      throw new Error(`${fallbackError} (HTTP ${res.status})`);
+    }
+    return {};
+  }
+  try {
+    return JSON.parse(rawText);
+  } catch (_) {
+    if (res.status === 502 || res.status === 503 || res.status === 504) {
+      throw new Error("The server is temporarily busy or waking up (gateway timeout). Please wait a few seconds and try again.");
+    }
+    if (res.status >= 500) {
+      throw new Error("The server encountered a temporary error while generating content. Please try again in a moment.");
+    }
+    throw new Error(fallbackError);
+  }
+}
+
 // Utility: Safe HTML escaping
 function escapeHtml(str) {
   if (str === null || str === undefined) return "";
@@ -257,7 +283,7 @@ function switchWorkspaceView(viewName, { pushHistory = true, skipResetStage = fa
 async function fetchGatewayStatus() {
   try {
     const res = await fetch("/api/status");
-    const data = await res.json();
+    const data = await safeParseJsonResponse(res);
     const configured = data?.providers_configured || {};
     filterModelDropdownsByConfiguredProviders(configured);
   } catch (err) {
@@ -288,7 +314,7 @@ function filterModelDropdownsByConfiguredProviders(configured) {
 async function fetchModelsAndPresets() {
   try {
     const res = await fetch("/api/models");
-    const data = await res.json();
+    const data = await safeParseJsonResponse(res);
     state.acmPresets = data.acm_presets || [];
   } catch (err) {
     console.error("Failed to fetch models:", err);
@@ -809,7 +835,7 @@ async function handleSlideTemplateUpload(e) {
       method: "POST",
       body: formData
     });
-    const data = await res.json();
+    const data = await safeParseJsonResponse(res);
     if (!res.ok) {
       throw new Error(data.detail || "Could not upload slide template.");
     }
@@ -851,7 +877,7 @@ async function handleCourseOutlinePdfUpload(e) {
       method: "POST",
       body: formData
     });
-    const data = await res.json();
+    const data = await safeParseJsonResponse(res);
     if (!res.ok) {
       throw new Error(data.detail || "Failed to extract PDF course outline.");
     }
@@ -1144,6 +1170,10 @@ window.exportQuizBlackboard = function (chapterIndex = "") {
   submitNativeDownloadForm("blackboard", "quiz", "", chapterIndex);
 };
 
+window.exportFlashcardsPptx = function () {
+  submitNativeDownloadForm("flashcards_pptx", "flashcard", "", "");
+};
+
 window.exportGoogleFormsScript = function (chapterIndex = "") {
   submitNativeDownloadForm("gs", "quiz", "", chapterIndex);
 };
@@ -1411,7 +1441,7 @@ window.openGoogleFormsModal = async function (chapterIndex = "") {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(state.currentModule)
     });
-    const data = await res.json();
+    const data = await safeParseJsonResponse(res);
     if (!res.ok) throw new Error(data.detail || "Failed to build Google Forms script.");
     state.activeGFormsScript = data.script || "";
     previewEl.textContent = state.activeGFormsScript;
@@ -1442,7 +1472,7 @@ async function handlePreviewExtract() {
       method: "POST",
       body: formData
     });
-    const data = await res.json();
+    const data = await safeParseJsonResponse(res);
     if (!res.ok) {
       throw new Error(data.detail || "Document extraction failed.");
     }
@@ -1793,7 +1823,7 @@ async function executeTopicGeneration({ mode, newModuleTitle, existingCourseId }
           model
         })
       });
-      const data = await res.json();
+      const data = await safeParseJsonResponse(res);
       if (!res.ok) {
         const detail =
           typeof data.detail === "string"
@@ -1853,7 +1883,7 @@ async function executeTopicGeneration({ mode, newModuleTitle, existingCourseId }
       });
     }
 
-    const data = await res.json();
+    const data = await safeParseJsonResponse(res);
     if (!res.ok) {
       const detail =
         typeof data.detail === "string"
@@ -3113,6 +3143,10 @@ function renderSupplementalAssetsSection(module) {
                 ? `<button type="button" class="btn primary small-btn" onclick="exportCurrentModulePptx()">
                     Download PowerPoint (.pptx)
                   </button>`
+                : a.asset_type === "flashcard"
+                ? `<button type="button" class="btn primary small-btn" onclick="exportFlashcardsPptx()">
+                    Download Flashcards (.pptx — Q&amp;A)
+                  </button>`
                 : ""
             }
             <button type="button" class="btn outline small-btn" onclick="exportCurrentModulePdf('${escapeHtml(
@@ -3601,7 +3635,7 @@ function bindAuthGateScreen() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email, password })
       });
-      const data = await res.json();
+      const data = await safeParseJsonResponse(res);
       if (!res.ok) throw new Error(data.detail || "Invalid email or password.");
       if (data.access_token) {
         state.authToken = data.access_token;
@@ -3649,7 +3683,7 @@ function bindAuthGateScreen() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name, email, password })
       });
-      const data = await res.json();
+      const data = await safeParseJsonResponse(res);
       if (!res.ok) throw new Error(data.detail || "Account registration failed.");
       if (data.access_token) {
         state.authToken = data.access_token;
@@ -3768,7 +3802,7 @@ function bindUserControls() {
         headers: getAuthHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({ current_password, new_password })
       });
-      const data = await res.json();
+      const data = await safeParseJsonResponse(res);
       if (!res.ok) throw new Error(data.detail || "Password update failed.");
       form.reset();
       checkChangePwd();
@@ -3802,7 +3836,7 @@ async function loadVaultKeys() {
     const res = await fetch("/api/users/vault/keys", {
       headers: getAuthHeaders()
     });
-    const data = await res.json();
+    const data = await safeParseJsonResponse(res);
     if (!res.ok) throw new Error(data.detail || "Unable to load encrypted vault.");
     if (!data.length) {
       listEl.innerHTML = `<p class="muted small">No personal BYOK API keys saved yet. Platform default keys remain active.</p>`;
@@ -3860,7 +3894,7 @@ async function saveVaultKey() {
       headers: getAuthHeaders({ "Content-Type": "application/json" }),
       body: JSON.stringify({ provider, api_key: apiKey })
     });
-    const data = await res.json();
+    const data = await safeParseJsonResponse(res);
     if (!res.ok) throw new Error(data.detail || "Failed to encrypt API key.");
     if (apiKeyEl) apiKeyEl.value = "";
     if (okEl) {
@@ -4047,7 +4081,7 @@ async function handleAppendCurrentModule() {
       headers: getAuthHeaders({ "Content-Type": "application/json" }),
       body: JSON.stringify(state.currentModule)
     });
-    const data = await res.json();
+    const data = await safeParseJsonResponse(res);
     if (!res.ok) {
       throw new Error(data.detail || "Failed to add lesson to course.");
     }
@@ -4541,7 +4575,7 @@ function bindRegenSectionModal() {
           preview_only: true
         })
       });
-      const data = await res.json();
+      const data = await safeParseJsonResponse(res);
       if (!res.ok) {
         const msg =
           typeof data.detail === "string"
@@ -5172,7 +5206,7 @@ function bindAddTopicModal() {
           body: JSON.stringify(body)
         }
       );
-      const data = await res.json();
+      const data = await safeParseJsonResponse(res);
       if (!res.ok) {
         throw new Error(data.detail || "Failed to generate and add topic.");
       }
@@ -5497,7 +5531,7 @@ async function fetchAiTestingDecisionLogs() {
   try {
     const res = await fetch("/api/ai-testing-logs");
     if (!res.ok) return;
-    const data = await res.json();
+    const data = await safeParseJsonResponse(res);
 
     const expTbody = document.getElementById("design-decisions-tbody");
     if (expTbody) {
@@ -6042,7 +6076,7 @@ window.restoreModuleVersionById = async function (versionId, versionNumber) {
         headers: getAuthHeaders()
       }
     );
-    const data = await res.json();
+    const data = await safeParseJsonResponse(res);
     if (!res.ok) throw new Error(data.detail || "Failed to restore lesson version.");
 
     state.activeCourseId = targetCourseId;

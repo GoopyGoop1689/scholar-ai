@@ -97,6 +97,18 @@ def download_module_resource_form(
     ch_idx: Optional[int] = int(chapter_index) if (chapter_index and chapter_index.strip().isdigit()) else None
     ch_suffix = f"_chapter_{ch_idx}" if ch_idx else f"_{target_chapters}_chapters"
 
+    if fmt == "flashcards_pptx" or (fmt == "pptx" and doc_type == "flashcard"):
+        fc_pptx_bytes = LessonResourceExporter.generate_flashcards_pptx_bytes(
+            module,
+            template_id=(template_id or "").strip() or None
+        )
+        fname = f"{base_name}_flashcards_slides.pptx"
+        return Response(
+            content=fc_pptx_bytes,
+            media_type="application/vnd.openxmlformats-officedocument.presentationml.presentation",
+            headers={"Content-Disposition": f'attachment; filename="{fname}"'}
+        )
+
     if fmt == "quiz_pptx" or (fmt == "pptx" and doc_type == "quiz"):
         quiz_pptx_bytes = LessonResourceExporter.generate_quiz_pptx_bytes(
             module,

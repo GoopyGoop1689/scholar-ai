@@ -1,5 +1,7 @@
+import ast
 import json
 import logging
+import re
 from typing import Tuple, List, Optional, Dict, Any
 import httpx
 from app.core.config import settings
@@ -62,9 +64,18 @@ class PedagogicalValidator:
                 f"are explicitly introduced in the Theory foundational concepts."
             )
 
-        # 4. Practical Implementation Steps
+        # 4. Practical Implementation Steps & Python AST Code Syntax Check (v2.0.5)
         if not practical.steps or len(practical.steps) < 1:
             errors.append("Practical application must contain at least one concrete implementation step.")
+
+        sol_code = (practical.complete_solution_code or "").strip()
+        if sol_code and cls._looks_like_python_code(sol_code):
+            py_err = cls._verify_python_ast_syntax(sol_code)
+            if py_err:
+                errors.append(
+                    f"Python Code Syntax Error in practical_application.complete_solution_code: {py_err}. "
+                    "Fix the syntax so the reference solution is 100% valid, runnable Python."
+                )
 
         # 5. Problem-Solving Scenario
         problem = module.problem_solving_scenario
@@ -84,6 +95,30 @@ class PedagogicalValidator:
 
         is_valid = len(errors) == 0
         return is_valid, errors
+
+    @staticmethod
+    def _looks_like_python_code(code: str) -> bool:
+        """
+        Heuristically distinguishes genuine Python source code from C/C++/Java/JS/HTML/SQL/
+        non-programming chemistry or physics lab procedures so ast.parse() only runs on Python.
+        """
+        c = (code or "").strip()
+        if not c or len(c) < 15:
+            return False
+        if any(tok in c for tok in ("#include", "public class ", "function ", "const ", "let ", "SELECT ", "<html", "};", "int main(")):
+            return False
+        return bool(
+            re.search(r"(?m)^\s*(?:def\s+\w+\s*\(|class\s+\w+\s*[\(:]|import\s+\w+|from\s+\w+\s+import\s+)", c)
+        )
+
+    @staticmethod
+    def _verify_python_ast_syntax(code: str) -> Optional[str]:
+        """Runs Python's standard ast.parse() to verify generated Python lab code compiles cleanly."""
+        try:
+            ast.parse(code)
+            return None
+        except SyntaxError as exc:
+            return f"{exc.msg} (line {exc.lineno})"
 
     @classmethod
     def _select_peer_auditor_candidates(cls, synthesizer_model: str) -> List[Tuple[str, str, str]]:

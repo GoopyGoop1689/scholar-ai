@@ -2333,3 +2333,66 @@ textarea:focus {
   padding: 0.9rem 1.05rem;
   margin-top: 0.5rem;
 }
+
+.educator-storyline-card {
+  margin-bottom: 1.1rem;
+  border: 1px solid #cddbd2;
+  border-left: 4px solid var(--primary);
+  background: #f7faf8;
+  border-radius: 10px;
+  padding: 0.65rem 0.9rem;
+}
+
+.educator-storyline-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  cursor: pointer;
+  list-style: none;
+  font-size: 0.86rem;
+  color: var(--text);
+}
+
+.educator-storyline-summary::-webkit-details-marker {
+  display: none;
+}
+
+.educator-storyline-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.75rem;
+  margin-top: 0.75rem;
+  padding-top: 0.7rem;
+  border-top: 1px solid #dce6df;
+}
+
+@media (max-width: 820px) {
+  .educator-storyline-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.storyline-step {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.55rem;
+  background: #ffffff;
+  border: 1px solid #e1e9e4;
+  border-radius: 8px;
+  padding: 0.65rem 0.75rem;
+}
+
+.storyline-num {
+  flex: 0 0 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--primary);
+  color: #ffffff;
+  font-size: 0.76rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 0.1rem;
+}

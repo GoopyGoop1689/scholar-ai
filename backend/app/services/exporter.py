@@ -699,18 +699,36 @@ class LessonResourceExporter:
 
     @staticmethod
     def _format_reference_bullets(citations: List[Any], max_items: int = 8) -> List[str]:
-        """Formats verified citations cleanly for the final References & Source Credits slide."""
+        """Formats strictly deduplicated verified citations cleanly for the final References & Source Credits slide."""
         bullets: List[str] = []
-        seen = set()
+        seen_dois = set()
+        seen_urls = set()
+        seen_titles = set()
         for c in (citations or []):
             title = _strip_markdown_and_polish(getattr(c, "title", "") or (c.get("title", "") if isinstance(c, dict) else ""))
             url = (getattr(c, "url", "") or (c.get("url", "") if isinstance(c, dict) else "") or "").strip()
             if not title:
                 continue
-            key = title.lower()
-            if key in seen:
+            doi_m = re.search(r"(10\.\d{4,9}/[^\s\"'<>]+)", url, flags=re.IGNORECASE)
+            norm_doi = doi_m.group(1).rstrip(".,;)").lower() if doi_m else ""
+            norm_url = re.sub(r"^https?://(www\.|dx\.)?", "", url.lower()).split("?")[0].rstrip("/") if url else ""
+            if norm_url in {"openalex.org", "search.crossref.org", "dl.acm.org", "ieeexplore.ieee.org"}:
+                norm_url = ""
+            core_t = re.sub(
+                r"^(?:journal/study paper|crossref peer-reviewed journal/book|perplexity academic reference)\s*:\s*",
+                "", title, flags=re.IGNORECASE
+            )
+            core_t = re.sub(r"\s*\([^)]*\)\s*(?:—.*)?$", "", core_t)
+            norm_title = re.sub(r"[^a-z0-9]+", " ", core_t.lower()).strip()
+
+            if (norm_doi and norm_doi in seen_dois) or (norm_url and norm_url in seen_urls) or (norm_title and norm_title in seen_titles):
                 continue
-            seen.add(key)
+            if norm_doi:
+                seen_dois.add(norm_doi)
+            if norm_url:
+                seen_urls.add(norm_url)
+            if norm_title:
+                seen_titles.add(norm_title)
             entry = f"[{len(bullets) + 1}] {title}" + (f" — {url}" if url else "")
             bullets.append(entry)
             if len(bullets) >= max_items:
@@ -824,6 +842,119 @@ class LessonResourceExporter:
 
         # Dedicated Final Slide: References & Source Credits
         add_quiz_slide(
+            title_text="References & Source Credits",
+            subtitle_tag="Author Credits & Academic Sources",
+            body_bullets=cls._format_reference_bullets(module.citations),
+            speaker_notes="References crediting the original authors and curriculum standards."
+        )
+
+        buf = io.BytesIO()
+        prs.save(buf)
+        return buf.getvalue()
+
+    @classmethod
+    def generate_flashcards_pptx_bytes(
+        cls,
+        module: CourseModuleSchema,
+        template_id: Optional[str] = None
+    ) -> bytes:
+        """
+        Generates an interactive Active-Recall Flashcards PowerPoint deck (.pptx) where:
+          - Slide 1: Cover Slide (styled with default or user-uploaded .pptx template)
+          - Alternating Pairs:
+              * Slide A: Flashcard i of N — Front (Concept / Prompt ONLY, no answer revealed)
+              * Slide B: Flashcard i of N — Back (Answer, Core Rule & Explanation)
+          - Final Slide: Dedicated References & Source Credits slide.
+        """
+        prs, is_templated, has_preserved_cover = cls._load_presentation(template_id)
+
+        def add_card_slide(title_text: str, subtitle_tag: str, body_bullets: list, speaker_notes: str = "", is_cover: bool = False):
+            cls._add_templated_slide(
+                prs=prs,
+                is_templated=is_templated,
+                title_text=title_text,
+                subtitle_tag=subtitle_tag,
+                body_bullets=body_bullets,
+                speaker_notes=speaker_notes,
+                is_cover=is_cover,
+                is_section=False,
+                accent_rgb=(53, 104, 78),
+                title_rgb=(15, 23, 42)
+            )
+
+        cards: List[Dict[str, str]] = []
+        concepts = module.theory.foundational_concepts or []
+        rules = module.theory.core_syntax_or_rules or []
+        for idx, concept in enumerate(concepts):
+            c_clean = _strip_markdown_and_polish(concept)
+            rule_hint = _strip_markdown_and_polish(rules[idx] if idx < len(rules) else (rules[0] if rules else f"Core principle of {module.module_title}."))
+            cards.append({
+                "tag": "Concept Recall",
+                "front": f"Define '{c_clean}' and explain its key principle in {module.module_title}.",
+                "back_title": c_clean,
+                "back_body": rule_hint,
+                "extra": f"Module Context: {module.theory.title}"
+            })
+        for q in (module.mini_assessment.questions or []):
+            q_prompt = _strip_markdown_and_polish(q.prompt)
+            q_ans = _strip_markdown_and_polish(q.correct_answer)
+            q_exp = _strip_markdown_and_polish(q.explanation)
+            matched_opt = ""
+            for opt in (q.options or []):
+                if str(opt.key).strip().upper() == q_ans.strip().upper():
+                    matched_opt = f" — {_strip_markdown_and_polish(opt.text)}"
+                    break
+            cards.append({
+                "tag": "Exam Prep Card",
+                "front": q_prompt,
+                "back_title": f"Answer: {q_ans}{matched_opt}",
+                "back_body": q_exp or "Review the corresponding lesson principle.",
+                "extra": f"Assessment: {module.mini_assessment.assessment_title}"
+            })
+
+        total_cards = len(cards)
+        if has_preserved_cover and len(prs.slides) > 0:
+            cls._populate_preserved_cover_slide(
+                prs.slides[0],
+                title_text=f"Study Flashcards: {module.module_title}",
+                subtitle_text=f"{module.target_complexity} Level • {total_cards} Active-Recall Cards (Front -> Answer Next Slide)"
+            )
+        else:
+            add_card_slide(
+                title_text=f"Study Flashcards: {module.module_title}",
+                subtitle_tag=f"SCHOLAR.AI ACTIVE-RECALL DECK  |  {module.target_complexity.upper()} LEVEL",
+                body_bullets=[
+                    f"Module: {module.module_title}",
+                    f"Format: {total_cards} Front Prompt Slides, each followed immediately by its Answer Slide"
+                ],
+                is_cover=True
+            )
+
+        for idx, card in enumerate(cards, start=1):
+            # Front Slide (Prompt ONLY — no answer spoiled!)
+            add_card_slide(
+                title_text=f"Flashcard {idx} of {total_cards} — Question",
+                subtitle_tag=f"{card['tag']} • Think before advancing to the next slide",
+                body_bullets=[
+                    card["front"],
+                    "Pause and recall the definition, rule, or worked reasoning before revealing the next slide."
+                ],
+                speaker_notes=f"Flashcard {idx} Front. Answer on next slide: {card['back_title']}."
+            )
+            # Back Slide (Answer revealed!)
+            add_card_slide(
+                title_text=f"Flashcard {idx} of {total_cards} — Answer",
+                subtitle_tag=f"{card['tag']} • Answer Key",
+                body_bullets=[
+                    f"Key Answer: {card['back_title']}",
+                    f"Explanation / Core Rule: {card['back_body']}",
+                    card["extra"]
+                ],
+                speaker_notes=f"Answer for Flashcard {idx}: {card['back_body']}"
+            )
+
+        # Dedicated Final Slide: References & Source Credits
+        add_card_slide(
             title_text="References & Source Credits",
             subtitle_tag="Author Credits & Academic Sources",
             body_bullets=cls._format_reference_bullets(module.citations),
@@ -1883,6 +2014,10 @@ class LessonResourceExporter:
                 zf.writestr(
                     f"{folder}/quiz_slides.pptx",
                     cls.generate_quiz_pptx_bytes(mod, target_chapters=ch_count, template_id=template_id)
+                )
+                zf.writestr(
+                    f"{folder}/flashcards_slides.pptx",
+                    cls.generate_flashcards_pptx_bytes(mod, template_id=template_id)
                 )
                 zf.writestr(
                     f"{folder}/blackboard_quiz.txt",

@@ -112,6 +112,18 @@ app.add_middleware(
 )
 
 
+@app.exception_handler(Exception)
+async def global_json_exception_handler(request: Request, exc: Exception):
+    """
+    Guarantees every unexpected server error returns valid JSON instead of Starlette plain text
+    so frontend clients never crash with 'Unexpected token ... is not valid JSON'.
+    """
+    return JSONResponse(
+        status_code=500,
+        content={"detail": "An unexpected server error occurred while processing your request. Please try again shortly."}
+    )
+
+
 @app.middleware("http")
 async def add_security_and_cache_headers(request: Request, call_next):
     response = await call_next(request)

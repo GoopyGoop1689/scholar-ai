@@ -1003,5 +1003,31 @@
       "Added free-text format prompt, quick-fill platform chips & import-tip confirmation banner inside #quiz-export-modal",
       "Added Test 39 verifying Moodle GIFT, Kahoot CSV, native PowerPoint routing & UI contracts (39/39 passing)"
     ]
+  },
+  {
+    "version": "v2.0.5",
+    "folder": "version_backlog/v2.0.5_topic_guard_dedup_safe_json_flashcards_pptx_and_ast",
+    "timestamp": "2026-12-18 19:21:03",
+    "summary": "Non-academic topic guard (Michael Jordan/William Afton -> 422), canonical citation deduplication, safe JSON handling, alternating Flashcards PPTX, Python AST lab check & Educator Storyline.",
+    "changed_files": [
+      "backend/app/services/retrieval.py",
+      "backend/app/services/synthesizer.py",
+      "backend/app/services/validator.py",
+      "backend/app/services/exporter.py",
+      "backend/app/api/exports.py",
+      "backend/app/main.py",
+      "frontend/index.html",
+      "frontend/styles.css",
+      "frontend/app.js",
+      "backend/test_frontend_dashboard.py",
+      "CHANGELOG.md"
+    ],
+    "details": [
+      "Rejected celebrity/fictional prompts even with OpenAlex surname hits",
+      "Canonical DOI/URL/title citation deduplication across Stages 1-2 and exports",
+      "Global JSON exception handler + hardened JSON repair + frontend safeParseJsonResponse()",
+      "Alternating Front->Back Flashcards PowerPoint export (.pptx) + References slide",
+      "Stage 3A Python ast.parse() syntax verification + collapsible 3-step Educator Storyline card"
+    ]
   }
 ]

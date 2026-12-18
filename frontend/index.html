@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Lexend:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/styles.css?v=2.0.4" />
+  <link rel="stylesheet" href="/static/styles.css?v=2.0.5" />
 </head>
 <body>
   <!-- =========================================================================
@@ -208,6 +208,37 @@
             <h2>Create Course</h2>
             <p class="muted">Enter a topic or upload a course outline PDF to generate a complete lesson and customized teaching materials.</p>
           </div>
+
+          <!-- Educator Storyline / 3-Step Value Guide (v2.0.5) -->
+          <details class="educator-storyline-card" id="educator-storyline-card">
+            <summary class="educator-storyline-summary">
+              <span><strong>Why Scholar.AI?</strong> — Turn a syllabus topic into audited, classroom-ready slides, labs &amp; quizzes in 3 steps</span>
+              <span class="chevron-badge">▾ How It Works</span>
+            </summary>
+            <div class="educator-storyline-grid">
+              <div class="storyline-step">
+                <span class="storyline-num">1</span>
+                <div>
+                  <strong>Start with Your Syllabus</strong>
+                  <p class="muted small">Enter any real academic subject (or upload your syllabus PDF &amp; school .pptx slide theme). Scholar.AI grounds every unit in peer-reviewed literature—zero Wikipedia or invented citations.</p>
+                </div>
+              </div>
+              <div class="storyline-step">
+                <span class="storyline-num">2</span>
+                <div>
+                  <strong>Auto-Audited 4-Tier Pack</strong>
+                  <p class="muted small">Instead of flat chatbot text, Scholar.AI builds sequential Theory Slides, Practical Labs, Problem Challenges, and Quizzes—checked by a prerequisite parser &amp; independent peer AI.</p>
+                </div>
+              </div>
+              <div class="storyline-step">
+                <span class="storyline-num">3</span>
+                <div>
+                  <strong>Edit &amp; Export to Your Classroom</strong>
+                  <p class="muted small">Refine in the full-screen editor, review highlighted AI changes before saving, and export straight to PowerPoint (slides, Q&amp;A quizzes, flashcards), PDF, Blackboard, Google Forms, or any LMS.</p>
+                </div>
+              </div>
+            </div>
+          </details>
 
           <form id="generation-form">
             <!-- Target Topic -->
@@ -1552,6 +1583,6 @@
     <input type="hidden" name="template_id" id="dl-template-id" value="" />
   </form>
 
-  <script src="/static/app.js?v=2.0.4"></script>
+  <script src="/static/app.js?v=2.0.5"></script>
 </body>
 </html>

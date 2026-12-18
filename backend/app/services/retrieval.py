@@ -33,6 +33,105 @@ _KEYBOARD_MASH_SEQS = (
     "qwrtyp", "dfghjk", "hjkl", "123456", "abcdefg"
 )
 
+# Obvious non-academic pop-culture / fictional / celebrity bare-name prompts (without academic framing)
+_NON_ACADEMIC_BARE_PROMPTS = {
+    "michael jordan", "william afton", "freddy fazbear", "fnaf", "spongebob",
+    "spongebob squarepants", "patrick star", "naruto", "goku", "luffy", "pikachu",
+    "taylor swift", "cristiano ronaldo", "lionel messi", "lebron james", "elon musk",
+    "kanye west", "kim kardashian", "batman", "spiderman", "spider-man", "iron man",
+    "darth vader", "harry potter", "voldemort", "shrek", "skibidi", "skibidi toilet",
+    "amogus", "among us", "minecraft steve", "pewdiepie", "mrbeast", "mr beast",
+    "hello", "hi", "hey", "test", "testing", "hello world", "blah", "nothing", "idk",
+    "random", "nonsense", "abc", "xyz", "lol", "lmao", "bruh", "meme", "memes"
+}
+
+_ACADEMIC_FRAMING_HINTS = (
+    "physics", "chemistry", "biology", "math", "mathematics", "calculus", "algebra",
+    "statistics", "probability", "programming", "python", "java", "algorithm",
+    "computer", "engineering", "mechanics", "biomechanics", "thermodynamics",
+    "circuits", "electronics", "robotics", "genetics", "economics", "finance",
+    "psychology", "sociology", "history", "literature", "ethics", "law", "medicine",
+    "anatomy", "physiology", "igcse", "gcse", "a-level", "ib ", "ap ", "spm",
+    "syllabus", "curriculum", "theory", "analysis", "architecture", "database",
+    "network", "security", "cryptography", "machine learning", "ai", "data science"
+)
+
+
+def deduplicate_citations(citations: List[Citation]) -> List[Citation]:
+    """
+    Strictly deduplicates citations across Stage 1, Stage 2, and Exports by:
+      1. Canonical DOI identifier (e.g., 10.1000/xyz regardless of http/https/dx.doi.org prefix)
+      2. Normalized URL (ignoring protocol, trailing slash, and query parameters)
+      3. Normalized core paper title (stripping OpenAlex/CrossRef prefixes, author/year suffixes & punctuation)
+    """
+    unique: List[Citation] = []
+    seen_dois: set = set()
+    seen_urls: set = set()
+    seen_titles: set = set()
+
+    for c in citations or []:
+        if not c or not (c.title or "").strip():
+            continue
+
+        raw_url = (c.url or "").strip()
+        doi_match = re.search(r"(10\.\d{4,9}/[^\s\"'<>]+)", raw_url, flags=re.IGNORECASE)
+        norm_doi = doi_match.group(1).rstrip(".,;)").lower() if doi_match else ""
+
+        norm_url = ""
+        if raw_url:
+            cleaned_u = re.sub(r"^https?://(www\.|dx\.)?", "", raw_url.lower()).split("?")[0].rstrip("/")
+            # Ignore generic landing pages so distinct books don't collide on https://dl.acm.org
+            if cleaned_u not in {"openalex.org", "search.crossref.org", "dl.acm.org", "ieeexplore.ieee.org"}:
+                norm_url = cleaned_u
+
+        core_t = (c.title or "").strip()
+        core_t = re.sub(
+            r"^(?:journal/study paper|crossref peer-reviewed journal/book|perplexity academic reference)\s*:\s*",
+            "",
+            core_t,
+            flags=re.IGNORECASE,
+        )
+        core_t = re.sub(r"\s*\([^)]*\)\s*(?:—.*)?$", "", core_t)
+        norm_title = re.sub(r"[^a-z0-9]+", " ", core_t.lower()).strip()
+
+        if norm_doi and norm_doi in seen_dois:
+            continue
+        if norm_url and norm_url in seen_urls:
+            continue
+        if norm_title and norm_title in seen_titles:
+            continue
+
+        if norm_doi:
+            seen_dois.add(norm_doi)
+        if norm_url:
+            seen_urls.add(norm_url)
+        if norm_title:
+            seen_titles.add(norm_title)
+        unique.append(c)
+
+    return unique
+
+
+def _is_obviously_non_academic_prompt(topic: str) -> Optional[str]:
+    """
+    Deterministic check catching bare pop-culture, fictional-character, celebrity, or greeting
+    prompts (e.g., 'Michael Jordan', 'William Afton') that have no academic curriculum framing.
+    """
+    raw = (topic or "").strip()
+    low = re.sub(r"\s+", " ", raw.lower()).strip(" .!?,;:")
+    if not low:
+        return "Please enter a clear academic course or lesson topic."
+
+    has_academic_framing = any(h in f" {low} " or h in low for h in _ACADEMIC_FRAMING_HINTS)
+    if not has_academic_framing and low in _NON_ACADEMIC_BARE_PROMPTS:
+        return (
+            f"'{raw}' does not appear to be an academic or teachable curriculum topic "
+            "(celebrity, fictional character, or casual prompt). Scholar.AI only generates verified "
+            "academic lessons—please enter a real subject (for example, 'IGCSE Chemistry: Alkanes and Alkenes', "
+            "'Python Object-Oriented Programming', or 'Sports Biomechanics')."
+        )
+    return None
+
 
 def _is_obviously_gibberish_topic(topic: str) -> Optional[str]:
     """
@@ -389,15 +488,23 @@ class RetrievalService:
 
     async def _verify_topic_identifiability_with_llm(self, topic: str) -> Tuple[bool, str]:
         """
-        Lightweight LLM verification called ONLY when OpenAlex and CrossRef both returned
-        zero peer-reviewed matches and no custom syllabus/notes were supplied.
-        Prevents fabricating buzzwords or fake citations for nonsense/fictional topics.
+        Strict LLM academic gatekeeper called whenever a prompt does not match a recognized
+        syllabus or STEM discipline keyword and no custom syllabus/notes were supplied.
+        Rejects gibberish, fictional characters (e.g. 'William Afton'), bare celebrity/athlete names
+        (e.g. 'Michael Jordan'), memes, and non-academic prompts so Scholar.AI never fabricates
+        lessons or duplicates unrelated citations.
         """
         prompt = (
-            "You are a strict academic curriculum gatekeeper. Determine whether the user's input "
-            "is a real, identifiable educational or academic topic (in STEM, sciences, engineering, "
-            "computing, mathematics, humanities, business, or school/university syllabi like IGCSE/IB/AP/A-Level).\n"
-            "Reject gibberish, made-up/fictional concepts, random words, or topics with no real educational literature.\n"
+            "You are a strict university and school curriculum gatekeeper for Scholar.AI.\n"
+            "Determine whether the user's input is a real, teachable academic, technical, or syllabus topic "
+            "(such as STEM, computing, engineering, science, math, medicine, economics, history, law, or "
+            "recognized school/university curricula like IGCSE/IB/AP/A-Level).\n"
+            "STRICTLY REJECT (is_valid_topic: false):\n"
+            "1. Bare celebrity, athlete, entertainer, or politician names without an academic subject (e.g., 'Michael Jordan', 'Taylor Swift').\n"
+            "2. Fictional characters, video-game lore, anime/movie characters, or memes (e.g., 'William Afton', 'Freddy Fazbear', 'SpongeBob', 'Naruto').\n"
+            "3. Gibberish, random words, casual greetings ('hello', 'test'), or nonsensical phrases.\n"
+            "ACCEPT (is_valid_topic: true) real academic subjects, scientific concepts, engineering skills, "
+            "or historical/academic topics framed for teaching (e.g., 'Newton's Laws of Motion', 'DIY Mechanics using recycle material', 'Mendelian Genetics').\n"
             f"Input topic: {json.dumps(topic)}\n"
             'Return ONLY valid JSON: {"is_valid_topic": true or false, "reason": "short plain-English explanation"}'
         )
@@ -457,10 +564,14 @@ class RetrievalService:
         """
         has_custom_materials = bool((notes or "").strip())
 
-        # Guard 1: Deterministic gibberish / keyboard-mash rejection (always active, even in mock mode)
+        # Guard 1: Deterministic gibberish / keyboard-mash / non-academic prompt rejection (always active, even in mock mode)
         gibberish_reason = _is_obviously_gibberish_topic(topic)
         if gibberish_reason and not has_custom_materials:
             raise UnidentifiableTopicError(gibberish_reason)
+
+        non_acad_reason = _is_obviously_non_academic_prompt(topic)
+        if non_acad_reason and not has_custom_materials:
+            raise UnidentifiableTopicError(non_acad_reason)
 
         acm_resource = get_curriculum_resource(
             topic, target_complexity=target_complexity, custom_outline=notes
@@ -468,7 +579,7 @@ class RetrievalService:
         authoritative_block = build_prompt_resource_block(
             topic, custom_outline=notes, target_complexity=target_complexity
         )
-        base_citations: List[Citation] = list(acm_resource["citations"])
+        base_citations: List[Citation] = deduplicate_citations(list(acm_resource["citations"]))
 
         if self.use_mock:
             return {
@@ -481,27 +592,29 @@ class RetrievalService:
                 "alignment_report": acm_resource.get("alignment_report")
             }
 
-        # Step 1A: Fetch live peer-reviewed study papers, abstracts, citation counts & DOIs concurrently
-        (openalex_cits, openalex_papers_text), (crossref_cits, crossref_text) = await asyncio.gather(
-            self._search_openalex_peer_reviewed_journals(topic),
-            self._search_crossref_academic_literature(topic)
-        )
-
-        # Guard 2: If no peer-reviewed sources were found AND no custom syllabus/notes were provided
-        # AND the topic didn't match a known syllabus/domain framework, verify identifiability with LLM
+        # Guard 2: Whenever the prompt did NOT match an explicit syllabus or known STEM discipline framework
+        # and no custom syllabus/notes were provided, verify it is a genuine academic topic BEFORE trusting
+        # accidental OpenAlex/CrossRef surname hits (e.g., 'Michael Jordan' or 'William Afton').
         ku_val = str(acm_resource.get("ku_code") or "")
         matched_known_framework = (
             bool(acm_resource.get("specified_syllabus"))
             or (bool(ku_val) and not ku_val.startswith("STEM-CORE") and ku_val != "GEN-STEM-GENERAL")
         )
-        if not openalex_cits and not crossref_cits and not has_custom_materials and not matched_known_framework:
+        if not has_custom_materials and not matched_known_framework:
             is_valid_topic, reject_reason = await self._verify_topic_identifiability_with_llm(topic)
             if not is_valid_topic:
                 raise UnidentifiableTopicError(
-                    f"Could not find reliable academic sources or identify '{topic}' as a valid educational topic. "
+                    f"'{topic}' does not appear to be a valid academic or teachable curriculum topic. "
                     f"{(reject_reason + ' ') if reject_reason else ''}"
-                    "Please check your spelling, enter a more specific subject, or upload your own syllabus/notes."
+                    "Please enter a real academic subject (for example, 'IGCSE Organic Chemistry' or 'Python OOP') "
+                    "or upload your course syllabus."
                 )
+
+        # Step 1A: Fetch live peer-reviewed study papers, abstracts, citation counts & DOIs concurrently
+        (openalex_cits, openalex_papers_text), (crossref_cits, crossref_text) = await asyncio.gather(
+            self._search_openalex_peer_reviewed_journals(topic),
+            self._search_crossref_academic_literature(topic)
+        )
 
         # Step 1B: Feed the retrieved peer-reviewed paper abstracts into the NotebookLM-Style Synthesis AI
         combined_papers_for_briefing = "\n\n".join(filter(None, [openalex_papers_text, crossref_text]))
@@ -511,13 +624,8 @@ class RetrievalService:
             retrieved_papers_text=combined_papers_for_briefing
         )
 
-        discovered_citations = openalex_cits + crossref_cits + ai_cits
-        merged_citations: List[Citation] = list(base_citations)
-        seen_titles = {c.title.lower() for c in merged_citations}
-        for ext_c in discovered_citations:
-            if ext_c.title.lower() not in seen_titles:
-                seen_titles.add(ext_c.title.lower())
-                merged_citations.append(ext_c)
+        discovered_citations = deduplicate_citations(openalex_cits + crossref_cits + ai_cits)
+        merged_citations: List[Citation] = deduplicate_citations(base_citations + discovered_citations)
 
         evidence_sections: List[str] = []
         if ai_brief:
