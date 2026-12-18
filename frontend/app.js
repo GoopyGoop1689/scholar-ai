@@ -1832,7 +1832,7 @@ function openLowSourcesModal(detail, pendingTarget) {
   if (msgEl) {
     msgEl.textContent =
       detail?.message ||
-      "Scholar.AI could not find enough verified, reachable academic sources for this topic. Would you like to refine the topic, upload your own syllabus, or proceed anyway?";
+      "Not enough reliable sources were found for this topic.";
   }
 
   const listWrap = document.getElementById("low-sources-list-wrap");

@@ -242,10 +242,8 @@ def _is_obviously_non_academic_prompt(topic: str) -> Optional[str]:
     has_academic_framing = any(h in f" {low} " or h in low for h in _ACADEMIC_FRAMING_HINTS)
     if not has_academic_framing and low in _NON_ACADEMIC_BARE_PROMPTS:
         return (
-            f"'{raw}' does not appear to be an academic or teachable curriculum topic "
-            "(celebrity, fictional character, or casual prompt). Scholar.AI only generates verified "
-            "academic lessons—please enter a real subject (for example, 'IGCSE Chemistry: Alkanes and Alkenes', "
-            "'Python Object-Oriented Programming', or 'Sports Biomechanics')."
+            f"'{raw}' does not look like a school or university subject. "
+            "Please enter a clear topic such as 'IGCSE Chemistry: Alkanes and Alkenes' or 'Python Programming'."
         )
     return None
 
@@ -722,10 +720,8 @@ class RetrievalService:
             is_valid_topic, reject_reason = await self._verify_topic_identifiability_with_llm(topic)
             if not is_valid_topic:
                 raise UnidentifiableTopicError(
-                    f"'{topic}' does not appear to be a valid academic or teachable curriculum topic. "
-                    f"{(reject_reason + ' ') if reject_reason else ''}"
-                    "Please enter a real academic subject (for example, 'IGCSE Organic Chemistry' or 'Python OOP') "
-                    "or upload your course syllabus."
+                    f"'{topic}' does not look like a clear school or university subject. "
+                    "Please enter a clearer topic or upload your own course notes."
                 )
 
         # Step 1A: Fetch live peer-reviewed study papers, abstracts, citation counts & DOIs concurrently
@@ -745,19 +741,17 @@ class RetrievalService:
                 or (len(verified_external_cits) == 0 and len(base_citations) < MIN_VERIFIED_EXTERNAL_SOURCES)
             )
             if needs_confirmation:
-                discard_note = (
-                    f" ({discarded_invalid_count} unreachable or broken link(s) were automatically removed)"
-                    if discarded_invalid_count > 0 else ""
-                )
-                msg = (
-                    f"Only {len(verified_external_cits)} verified, reachable academic source(s) could be found for '{topic}'"
-                    f"{discard_note} (recommended minimum: {MIN_VERIFIED_EXTERNAL_SOURCES}). "
-                    "Would you like to cancel and refine the topic, upload your own syllabus/reading PDF, or proceed anyway?"
-                )
+                count_found = len(verified_external_cits)
+                if count_found == 0:
+                    msg = f"No reliable sources were found for '{topic}'."
+                elif count_found == 1:
+                    msg = f"Only 1 reliable source was found for '{topic}'."
+                else:
+                    msg = f"Not enough reliable sources were found for '{topic}'."
                 raise InsufficientSourcesError(
                     message=msg,
                     topic=topic,
-                    verified_count=len(verified_external_cits),
+                    verified_count=count_found,
                     minimum_required=MIN_VERIFIED_EXTERNAL_SOURCES,
                     discarded_invalid_count=discarded_invalid_count,
                     verified_titles=[c.title for c in verified_external_cits[:5]],

@@ -9,6 +9,22 @@ This document tracks **every code or structural change** across the **Scholar.AI
 
 ---
 
+## 📦 Version `v2.0.7` — Red Warning Modal & Plain-English Error Prompts
+- **Backlog Archive**: [`version_backlog/v2.0.7_red_warning_modal_and_plain_error_copy/`](file:///C:/Users/goowe/.gemini/antigravity/scratch/scholar-ai/version_backlog/v2.0.7_red_warning_modal_and_plain_error_copy)
+- **Summary**:
+  1. **Red Warning Visual Treatment**: Styled `#low-sources-modal` with a red warning border (`.warning-red-dialog`), soft red header (`.warning-red-header`), red `.error-banner` alert, and red `.btn.danger` confirmation button so warnings stand out clearly.
+  2. **Removed Internal Technical Details & Buzzwords**: Stripped internal link-removal counts (e.g., `"4 unreachable links were removed"`) and jargon from warning/error prompts across `retrieval.py`, `index.html`, and `app.js`, keeping every prompt short, plain English, and easy to act on (*Cancel & Change Topic*, *Upload PDF*, *Continue Anyway*).
+
+### Modified Files in `v2.0.7`:
+| File Path | Action | Change Description | Backlog Snapshot |
+| :--- | :---: | :--- | :--- |
+| [`backend/app/services/retrieval.py`](file:///C:/Users/goowe/.gemini/antigravity/scratch/scholar-ai/backend/app/services/retrieval.py) | **Modified** | Simplified `InsufficientSourcesError` and `UnidentifiableTopicError` messages into crisp, buzzword-free plain English without internal discarded-link counts. | [`v2.0.7/retrieval.py`](file:///C:/Users/goowe/.gemini/antigravity/scratch/scholar-ai/version_backlog/v2.0.7_red_warning_modal_and_plain_error_copy/backend/app/services/retrieval.py) |
+| [`frontend/index.html`](file:///C:/Users/goowe/.gemini/antigravity/scratch/scholar-ai/frontend/index.html) | **Modified** | Upgraded `#low-sources-modal` to red warning styling with simplified headings, plain-English choices, and `?v=2.0.7` asset versions. | [`v2.0.7/index.html`](file:///C:/Users/goowe/.gemini/antigravity/scratch/scholar-ai/version_backlog/v2.0.7_red_warning_modal_and_plain_error_copy/frontend/index.html) |
+| [`frontend/styles.css`](file:///C:/Users/goowe/.gemini/antigravity/scratch/scholar-ai/frontend/styles.css) | **Modified** | Added `.warning-red-dialog`, `.warning-red-header`, and `.btn.danger` warning styles. | [`v2.0.7/styles.css`](file:///C:/Users/goowe/.gemini/antigravity/scratch/scholar-ai/version_backlog/v2.0.7_red_warning_modal_and_plain_error_copy/frontend/styles.css) |
+| [`frontend/app.js`](file:///C:/Users/goowe/.gemini/antigravity/scratch/scholar-ai/frontend/app.js) | **Modified** | Simplified fallback low-sources warning text to plain English. | [`v2.0.7/app.js`](file:///C:/Users/goowe/.gemini/antigravity/scratch/scholar-ai/version_backlog/v2.0.7_red_warning_modal_and_plain_error_copy/frontend/app.js) |
+
+---
+
 ## 📦 Version `v2.0.6` — Live Citation URL Verification, Zero Same-DOI Duplicates & Insufficient Sources Prompt
 - **Backlog Archive**: [`version_backlog/v2.0.6_live_citation_url_verifier_and_low_sources_prompt/`](file:///C:/Users/goowe/.gemini/antigravity/scratch/scholar-ai/version_backlog/v2.0.6_live_citation_url_verifier_and_low_sources_prompt)
 - **Summary**: Fixed unusable/dead DOI URLs, eliminated Stage 2 same-DOI citation duplicates, and added an interactive educator decision prompt when insufficient verified sources exist:

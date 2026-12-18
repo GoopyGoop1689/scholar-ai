@@ -2396,3 +2396,22 @@ textarea:focus {
   justify-content: center;
   margin-top: 0.1rem;
 }
+
+.warning-red-dialog {
+  border: 2px solid #dc2626 !important;
+}
+
+.warning-red-header {
+  background: #fef2f2;
+  border-bottom: 1px solid #fecaca !important;
+}
+
+.btn.danger {
+  background: #dc2626;
+  color: #ffffff;
+  border: 1px solid #b91c1c;
+}
+
+.btn.danger:hover {
+  background: #b91c1c;
+}

@@ -1053,5 +1053,22 @@
       "Added HTTP 409 InsufficientSourcesError & #low-sources-modal letting educators Cancel & Refine, Upload Syllabus PDF, or Proceed Anyway",
       "Added Test 41 verifying real broken Palgrave DOIs, same-DOI deduplication & HTTP 409 modal flow (41/41 passing)"
     ]
+  },
+  {
+    "version": "v2.0.7",
+    "folder": "version_backlog/v2.0.7_red_warning_modal_and_plain_error_copy",
+    "timestamp": "2026-12-18 19:57:13",
+    "summary": "Red warning styling and simplified plain-English copy for the low-sources warning screen and invalid-topic prompts.",
+    "changed_files": [
+      "backend/app/services/retrieval.py",
+      "frontend/index.html",
+      "frontend/styles.css",
+      "frontend/app.js",
+      "CHANGELOG.md"
+    ],
+    "details": [
+      "Styled #low-sources-modal in red warning palette (.warning-red-dialog, .warning-red-header, .error-banner, .btn.danger)",
+      "Removed technical details like unreachable link counts and buzzwords from all warning/error prompts"
+    ]
   }
 ]
