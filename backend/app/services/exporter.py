@@ -246,6 +246,17 @@ def _match_rule_explanation(
     )
 
 
+def _clean_code_snippet(snippet: Optional[str]) -> str:
+    """Returns empty string for placeholder/comment-only code stubs so exports stay clean."""
+    raw = (snippet or "").strip()
+    if not raw or raw.lower() in {"none", "null", "n/a", "na", "not applicable", "no code required"}:
+        return ""
+    lines = [ln.strip() for ln in raw.splitlines() if ln.strip()]
+    if lines and all(ln.startswith(("#", "//", "/*", "*")) for ln in lines):
+        return ""
+    return raw
+
+
 def _sanitize_pdf_text(text: Optional[str]) -> str:
     """
     Strips raw markdown symbols and normalizes Unicode punctuation/symbols to clean ASCII/Latin-1
@@ -680,7 +691,7 @@ class LessonResourceExporter:
                     f"Activity: {_strip_markdown_and_polish(module.practical_application.project_title)}",
                     f"Guided Step: {_strip_markdown_and_polish(step.instruction) if step else f'Work through a structured example applying {concept}.'}",
                 ]
-                if step and step.code_or_command and step.code_or_command.strip():
+                if step and _clean_code_snippet(step.code_or_command):
                     lab_bullets.append(f"Method / Example: {_smart_truncate(step.code_or_command, 180)}")
                 lab_bullets.append(
                     f"Expected Result: {_strip_markdown_and_polish(step.expected_outcome) if step else f'Clear demonstration of {concept} in practice.'}"
@@ -689,7 +700,7 @@ class LessonResourceExporter:
             ext_lab_bullets = [
                 f"Follow-Up Task: {_strip_markdown_and_polish(alt_step.instruction) if alt_step else f'Connect {concept} with {next_concept} in a second example.'}",
             ]
-            if alt_step and alt_step.code_or_command and alt_step.code_or_command.strip():
+            if alt_step and _clean_code_snippet(alt_step.code_or_command):
                 ext_lab_bullets.append(f"Worked Method: {_smart_truncate(alt_step.code_or_command, 180)}")
             ext_lab_bullets.extend([
                 f"Expected Outcome: {_strip_markdown_and_polish(alt_step.expected_outcome) if alt_step else f'Accurate application of both {concept} and {next_concept}.'}",
@@ -1477,10 +1488,10 @@ class LessonResourceExporter:
                 write_paragraph("Prerequisites: " + ", ".join(lab.get("prerequisites") or []), bold=True)
                 for st in lab.get("steps") or []:
                     write_subheading(f"Step {st['step_number']}: {st['instruction']}", size=11)
-                    if st.get("code_or_command"):
+                    if _clean_code_snippet(st.get("code_or_command")):
                         write_code_block(st["code_or_command"])
                     write_paragraph(f"Expected Verification: {st['expected_outcome']}")
-                if lab.get("reference_code"):
+                if _clean_code_snippet(lab.get("reference_code")):
                     write_subheading("Starter / Reference Implementation", size=11)
                     write_code_block(lab["reference_code"])
             else:
@@ -1489,10 +1500,10 @@ class LessonResourceExporter:
                 write_paragraph("Prerequisites: " + ", ".join(module.practical_application.prerequisites_covered), bold=True)
                 for st in module.practical_application.steps:
                     write_subheading(f"Step {st.step_number}: {st.instruction}", size=11)
-                    if st.code_or_command:
+                    if _clean_code_snippet(st.code_or_command):
                         write_code_block(st.code_or_command)
                     write_paragraph(f"Expected Verification: {st.expected_outcome}")
-                if module.practical_application.complete_solution_code:
+                if _clean_code_snippet(module.practical_application.complete_solution_code):
                     write_subheading("Complete Reference Solution Code", size=11)
                     write_code_block(module.practical_application.complete_solution_code)
 
@@ -1511,10 +1522,10 @@ class LessonResourceExporter:
             write_paragraph("Prerequisites Covered: " + ", ".join(module.practical_application.prerequisites_covered), bold=True)
             for st in module.practical_application.steps:
                 write_paragraph(f"Step {st.step_number}: {st.instruction}")
-                if st.code_or_command:
+                if _clean_code_snippet(st.code_or_command):
                     write_code_block(st.code_or_command)
                 write_paragraph(f"Expected Outcome: {st.expected_outcome}")
-            if module.practical_application.complete_solution_code:
+            if _clean_code_snippet(module.practical_application.complete_solution_code):
                 write_paragraph("Complete Reference Solution Code:", bold=True)
                 write_code_block(module.practical_application.complete_solution_code)
 
@@ -1615,7 +1626,7 @@ class LessonResourceExporter:
                     {
                         "step_number": 1,
                         "instruction": step1.instruction if step1 else f"Complete the guided activity for {concept} applying: {rule}",
-                        "code_or_command": (step1.code_or_command or "") if step1 else "",
+                        "code_or_command": _clean_code_snippet(step1.code_or_command) if step1 else "",
                         "expected_outcome": step1.expected_outcome if step1 else f"Clear demonstration and observation of {concept}."
                     },
                     {
@@ -1624,7 +1635,7 @@ class LessonResourceExporter:
                             f"Apply '{concept}' using the rule: {rule}"
                             + (f" — next: {step2.instruction}" if step2 else ".")
                         ),
-                        "code_or_command": (step2.code_or_command or "") if step2 else "",
+                        "code_or_command": _clean_code_snippet(step2.code_or_command) if step2 else "",
                         "expected_outcome": (
                             step2.expected_outcome
                             if (step2 and step2.expected_outcome)
@@ -1642,9 +1653,8 @@ class LessonResourceExporter:
                 "prerequisites": [concept],
                 "steps": lab_steps,
                 "reference_code": (
-                    (step1.code_or_command if (step1 and step1.code_or_command and not al["is_safety"]) else "")
-                    or ("" if al["is_safety"] else (module.practical_application.complete_solution_code or "")[:600])
-                )
+                    _clean_code_snippet(step1.code_or_command) if (step1 and not al["is_safety"]) else ""
+                ) or ("" if al["is_safety"] else _clean_code_snippet(module.practical_application.complete_solution_code)[:600])
             })
         return labs
 

@@ -1654,8 +1654,33 @@ def run_v08_frontend_tests():
         assert "withColdStartNotice" in js_body and "deduplicateCitationsClientSide" in js_body
         print("  [PASS] v2.1.0 All 8 User-Testing Fixes verified (Privacy 401/403, Non-Repetitive Quizzes, Rule-Matched Explanations, Safety-First Order, K-12 Citations, Word-Boundary Truncation, Refresh Persistence & Cold-Start UX)")
 
+        # 44. Verify v2.1.1 Subject-Appropriate Practical Code Cleanup (No irrelevant code blocks on non-coding topics)
+        # 44a. Non-coding topic (Drones for Pupils) strips fabricated Python snippets & placeholder comments
+        non_coding_mod = _CMS.model_validate(drone_mod.model_dump())
+        non_coding_mod.practical_application.steps[0].code_or_command = "def fly_drone():\n    print('takeoff')"
+        non_coding_mod.practical_application.steps[1].code_or_command = "# Solution included in steps above"
+        non_coding_mod.practical_application.complete_solution_code = "import time\nprint('hovering')"
+        _SS._sanitize_non_coding_practical_code(non_coding_mod)
+        assert non_coding_mod.practical_application.steps[0].code_or_command is None
+        assert non_coding_mod.practical_application.steps[1].code_or_command is None
+        assert non_coding_mod.practical_application.complete_solution_code is None
+
+        # 44b. Genuine coding topic (Python OOP) preserves valid Python code while still stripping stub-only placeholders
+        coding_mod = _CMS.model_validate(sample_mod)
+        coding_mod.practical_application.steps[0].code_or_command = "class Student:\n    def __init__(self, name):\n        self.name = name"
+        coding_mod.practical_application.complete_solution_code = "s = Student('Ada')\nprint(s.name)"
+        _SS._sanitize_non_coding_practical_code(coding_mod)
+        assert coding_mod.practical_application.steps[0].code_or_command is not None and "class Student" in coding_mod.practical_application.steps[0].code_or_command
+        assert coding_mod.practical_application.complete_solution_code is not None and "Student('Ada')" in coding_mod.practical_application.complete_solution_code
+
+        # 44c. Frontend UI hides empty/irrelevant Reference Solution block cleanly (no '# Solution included in steps above' fallback)
+        assert 'id="practical-solution-block"' in html_body
+        assert "# Solution included in steps above" not in js_body
+        assert "function isMeaningfulCodeForTopic(" in js_body
+        print("  [PASS] v2.1.1 Subject-Appropriate Practical Lab Code Cleanup verified (strips stray code on non-coding topics, preserves real CS code, hides empty UI code block)")
+
     print("\n" + "=" * 78)
-    print("  ALL 43/43 v2.1.0 USER-FEEDBACK HARDENING & PRIVACY TESTS PASSED!")
+    print("  ALL 44/44 v2.1.1 SUBJECT-APPROPRIATE PRACTICAL LAB TESTS PASSED!")
     print("=" * 78)
 
 

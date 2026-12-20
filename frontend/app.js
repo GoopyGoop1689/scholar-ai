@@ -37,6 +37,31 @@ function getAuthHeaders(extra = {}) {
   return headers;
 }
 
+const _JS_CODING_TOPIC_RE =
+  /\b(python|java|javascript|typescript|c\+\+|c#|golang|rust|ruby|php|swift|kotlin|html|css|sql|nosql|database|normalization|postgres|mysql|sqlite|mongodb|algorithm|algorithms|data\s+structure|data\s+structures|linked\s+list|binary\s+tree|hash\s+table|oop|object[- ]oriented|programming|coding|code|software|script|scripting|shell|bash|linux|git|docker|kubernetes|api|rest|http|tcp|network|web\s+dev|frontend|backend|react|vue|angular|node\.?js|fastapi|flask|django|compiler|operating\s+system|concurrency|multithreading|recursion|machine\s+learning|deep\s+learning|neural\s+network|nlp|llm|rag|data\s+science|cryptography|cybersecurity|rsa|encryption|jwt|owasp|blockchain|distributed\s+consensus|raft|arduino|microcontroller|esp32|raspberry\s+pi|verilog|vhdl|fpga|embedded\s+c|firmware|mind\+|scratch|matlab|simulink|pid\s+control|autonomous\s+drone)\b/i;
+
+const _JS_PROGRAMMING_SNIPPET_RE =
+  /(^|\n)\s*(def\s+\w+|class\s+\w+|import\s+\w+|from\s+\w+\s+import|function\s+\w+|const\s+\w+|let\s+\w+|var\s+\w+|#include|public\s+class|SELECT\s+|CREATE\s+TABLE|mkdir\s+|cd\s+|npm\s+|pip\s+|python\s+|#!\/)|print\s*\(|console\.log\s*\(|return\s+|export\s+function|if\s+__name__\s*==/;
+
+function isMeaningfulCodeForTopic(rawCode, mod = null) {
+  const s = String(rawCode || "").trim();
+  if (!s) return false;
+  if (/^(none|null|n\/a|na|not applicable|no code required|none required)$/i.test(s)) {
+    return false;
+  }
+  const lines = s.split(/\r?\n/).map((ln) => ln.trim()).filter(Boolean);
+  if (lines.length && lines.every((ln) => /^(#|\/\/|\/\*|\*)/.test(ln))) {
+    return false;
+  }
+  if (mod) {
+    const topicCtx = `${mod.module_title || ""} ${mod.theory?.title || ""} ${mod.practical_application?.project_title || ""}`;
+    if (!_JS_CODING_TOPIC_RE.test(topicCtx) && _JS_PROGRAMMING_SNIPPET_RE.test(s)) {
+      return false;
+    }
+  }
+  return true;
+}
+
 /**
  * Word-boundary truncation helper (v2.1.0): never cuts mid-word or leaves an unclosed '('
  * such as 'Battery (st'.
@@ -2310,7 +2335,7 @@ function renderModuleIntoStudio(module, telemetry = {}) {
           st.instruction
         )}</div>
         ${
-          st.code_or_command
+          isMeaningfulCodeForTopic(st.code_or_command, module)
             ? `<pre class="code-block"><code>${escapeHtml(
                 st.code_or_command
               )}</code></pre>`
@@ -2322,8 +2347,15 @@ function renderModuleIntoStudio(module, telemetry = {}) {
       </div>`
     )
     .join("");
-  document.getElementById("practical-solution").textContent =
-    p.complete_solution_code || "# Solution included in steps above";
+  const solBlockEl = document.getElementById("practical-solution-block");
+  const solCodeEl = document.getElementById("practical-solution");
+  if (isMeaningfulCodeForTopic(p.complete_solution_code, module)) {
+    if (solCodeEl) solCodeEl.textContent = p.complete_solution_code.trim();
+    solBlockEl?.classList.remove("hidden");
+  } else {
+    if (solCodeEl) solCodeEl.textContent = "";
+    solBlockEl?.classList.add("hidden");
+  }
   renderChapterPracticalLabs(module);
 
   // Tier 3: Problem-Solving Scenario
@@ -2615,7 +2647,7 @@ function buildChapterSlideSetsClientSide(
         `Activity: ${mod.practical_application?.project_title || "Guided Practical Activity"}`,
         `Guided Step: ${step ? step.instruction : `Work through a structured example applying ${concept}.`}`
       ];
-      if (step && step.code_or_command && step.code_or_command.trim()) {
+      if (step && isMeaningfulCodeForTopic(step.code_or_command, mod)) {
         labBullets.push(`Method / Example: ${smartTruncate(step.code_or_command, 160)}`);
       }
       labBullets.push(
@@ -2626,7 +2658,7 @@ function buildChapterSlideSetsClientSide(
     const extLabBullets = [
       `Follow-Up Task: ${altStep ? altStep.instruction : `Connect ${concept} with ${nextConcept} in a second worked example.`}`
     ];
-    if (altStep && altStep.code_or_command && altStep.code_or_command.trim()) {
+    if (altStep && isMeaningfulCodeForTopic(altStep.code_or_command, mod)) {
       extLabBullets.push(`Worked Method: ${smartTruncate(altStep.code_or_command, 160)}`);
     }
     extLabBullets.push(
@@ -2921,7 +2953,8 @@ function buildChapterPracticalLabsClientSide(mod, numChapters = 12) {
             instruction: step1
               ? step1.instruction
               : `Complete the guided activity for ${concept} applying: ${rule}`,
-            code_or_command: (step1 && step1.code_or_command) || "",
+            code_or_command:
+              step1 && isMeaningfulCodeForTopic(step1.code_or_command, mod) ? step1.code_or_command : "",
             expected_outcome: step1
               ? step1.expected_outcome
               : `Clear demonstration and observation of ${concept}.`
@@ -2931,7 +2964,8 @@ function buildChapterPracticalLabsClientSide(mod, numChapters = 12) {
             instruction: `Apply "${concept}" using the rule: ${rule}${
               step2 ? ` — next: ${step2.instruction}` : "."
             }`,
-            code_or_command: (step2 && step2.code_or_command) || "",
+            code_or_command:
+              step2 && isMeaningfulCodeForTopic(step2.code_or_command, mod) ? step2.code_or_command : "",
             expected_outcome:
               (step2 && step2.expected_outcome) ||
               `Verified result showing accurate application of ${concept}.`
@@ -2950,8 +2984,10 @@ function buildChapterPracticalLabsClientSide(mod, numChapters = 12) {
       steps: labSteps,
       reference_code: isSafety
         ? ""
-        : (step1 && step1.code_or_command) ||
-          (mod.practical_application?.complete_solution_code || "").slice(0, 500)
+        : (step1 && isMeaningfulCodeForTopic(step1.code_or_command, mod) ? step1.code_or_command : "") ||
+          (isMeaningfulCodeForTopic(mod.practical_application?.complete_solution_code, mod)
+            ? mod.practical_application.complete_solution_code.slice(0, 500)
+            : "")
     });
   }
   return labs;

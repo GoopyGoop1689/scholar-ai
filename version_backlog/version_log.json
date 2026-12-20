@@ -1113,5 +1113,26 @@
       "Added K-12/pupil citation level filtering (NGSS/NASA instead of ABET/ASME, rejecting surveillance/RL papers), client-side citation dedup, and compact 8pt PDF references.",
       "Added realistic generation ETA + elapsed timer, cold-start wake-up banner, sessionStorage refresh persistence, and word-boundary smartTruncate."
     ]
+  },
+  {
+    "version": "v2.1.1",
+    "folder": "version_backlog/v2.1.1_subject_appropriate_practical_labs",
+    "timestamp": "2026-12-20 12:36:44",
+    "summary": "Eliminated irrelevant/placeholder coding blocks in Practical labs for non-coding subjects across schema, Stage 2 prompts, exports, and UI while preserving real code for programming topics.",
+    "changed_files": [
+      "backend/app/schemas/curriculum.py",
+      "backend/app/services/synthesizer.py",
+      "backend/app/services/exporter.py",
+      "backend/app/api/courses.py",
+      "frontend/index.html",
+      "frontend/app.js",
+      "backend/test_frontend_dashboard.py",
+      "CHANGELOG.md"
+    ],
+    "details": [
+      "Scoped PracticalStep.code_or_command and PracticalApplication.complete_solution_code strictly to programming/software/SQL/CLI/firmware subjects.",
+      "Added deterministic _sanitize_non_coding_practical_code() on backend and isMeaningfulCodeForTopic() on frontend to filter placeholder stubs and stray fabricated code on both new and legacy non-coding courses.",
+      "Hidden #practical-solution-block whenever no relevant code exists (removing # Solution included in steps above) and added Test 44 (44/44 passing)."
+    ]
   }
 ]

@@ -460,7 +460,92 @@ class SynthesizerService:
             from app.services.retrieval import deduplicate_citations
             module.citations = deduplicate_citations(module.citations)
         cls._enforce_safety_first_ordering(module)
+        cls._sanitize_non_coding_practical_code(module)
         return module
+
+    @staticmethod
+    def _is_coding_or_software_topic(text: str) -> bool:
+        """
+        Determines whether a course/module genuinely involves software programming, scripting,
+        databases, CLI tooling, or microcontroller firmware where code blocks belong.
+        """
+        t = (text or "").lower()
+        coding_re = re.compile(
+            r"\b(python|java|javascript|typescript|c\+\+|c#|golang|rust|ruby|php|swift|kotlin|"
+            r"html|css|sql|nosql|database|normalization|postgres|mysql|sqlite|mongodb|"
+            r"algorithm|algorithms|data\s+structure|data\s+structures|linked\s+list|binary\s+tree|hash\s+table|"
+            r"oop|object[- ]oriented|programming|coding|code|software|script|scripting|shell|bash|linux|git|"
+            r"docker|kubernetes|api|rest|http|tcp|network|web\s+dev|frontend|backend|react|vue|angular|node\.?js|"
+            r"fastapi|flask|django|compiler|operating\s+system|concurrency|multithreading|recursion|"
+            r"machine\s+learning|deep\s+learning|neural\s+network|nlp|llm|rag|data\s+science|"
+            r"cryptography|cybersecurity|rsa|encryption|jwt|owasp|blockchain|distributed\s+consensus|raft|"
+            r"arduino|microcontroller|esp32|raspberry\s+pi|verilog|vhdl|fpga|embedded\s+c|firmware|"
+            r"mind\+|scratch|matlab|simulink|pid\s+control|autonomous\s+drone)\b",
+            flags=re.IGNORECASE
+        )
+        return bool(coding_re.search(t))
+
+    @staticmethod
+    def _is_placeholder_or_stub_code(snippet: Optional[str]) -> bool:
+        """Returns True for empty, N/A, or comment-only placeholder code stubs."""
+        raw = (snippet or "").strip()
+        if not raw:
+            return True
+        if raw.lower() in {"none", "null", "n/a", "na", "not applicable", "no code required", "none required"}:
+            return True
+        # Check if every non-empty line is purely a comment stub (e.g., '# Solution included in steps above')
+        non_empty = [ln.strip() for ln in raw.splitlines() if ln.strip()]
+        if non_empty and all(ln.startswith(("#", "//", "/*", "*")) for ln in non_empty):
+            return True
+        return False
+
+    @staticmethod
+    def _looks_like_programming_snippet(snippet: str) -> bool:
+        """Detects unmistakable programming/shell code syntax."""
+        s = (snippet or "").strip()
+        if not s:
+            return False
+        return bool(
+            re.search(
+                r"(?m)(^\s*(?:def\s+\w+|class\s+\w+|import\s+\w+|from\s+\w+\s+import|"
+                r"function\s+\w+|const\s+\w+|let\s+\w+|var\s+\w+|#include|public\s+class|"
+                r"SELECT\s+|CREATE\s+TABLE|mkdir\s+|cd\s+|npm\s+|pip\s+|python\s+|#!/)|"
+                r"print\s*\(|console\.log\s*\(|return\s+|export\s+function|if\s+__name__\s*==)",
+                s
+            )
+        )
+
+    @classmethod
+    def _sanitize_non_coding_practical_code(cls, module: CourseModuleSchema) -> None:
+        """
+        Cleans irrelevant or placeholder coding snippets from Tier 2 practical labs (v2.1.1):
+          - Always removes placeholder stubs (e.g. '# Solution included in steps above', 'N/A', comment-only blocks).
+          - For non-programming subjects (e.g., Drones for Pupils, Chemistry, Biology, Physics, DIY Mechanics),
+            strips stray LLM-fabricated programming snippets from `code_or_command` and `complete_solution_code`.
+        """
+        if not module or not module.practical_application:
+            return
+        topic_ctx = " ".join(
+            part for part in [
+                module.module_title or "",
+                module.theory.title if module.theory else "",
+                module.practical_application.project_title or "",
+            ] if part
+        )
+        is_coding = cls._is_coding_or_software_topic(topic_ctx)
+
+        for st in (module.practical_application.steps or []):
+            raw_c = st.code_or_command
+            if cls._is_placeholder_or_stub_code(raw_c):
+                st.code_or_command = None
+            elif not is_coding and cls._looks_like_programming_snippet(raw_c or ""):
+                st.code_or_command = None
+
+        raw_sol = module.practical_application.complete_solution_code
+        if cls._is_placeholder_or_stub_code(raw_sol):
+            module.practical_application.complete_solution_code = None
+        elif not is_coding and cls._looks_like_programming_snippet(raw_sol or ""):
+            module.practical_application.complete_solution_code = None
 
     @staticmethod
     def _enforce_safety_first_ordering(module: CourseModuleSchema) -> None:
@@ -584,6 +669,8 @@ class SynthesizerService:
             "CRITICAL SAFETY-FIRST & CHAPTER ALIGNMENT RULE: For any physical, hardware, drone, robotics, electronics, mechanical, workshop, or laboratory science topic, "
             "ALWAYS place Safety Rules, Pre-Flight/Pre-Operation Checks, and Hazard Prevention BEFORE any chapter or practical step that instructs learners to fly, launch, power on, wire, heat, or operate equipment. "
             "Ensure `foundational_concepts`, `core_syntax_or_rules`, and `slide_breakdown_notes` align directly with each other so every chapter (including Safety chapters) has matching concepts and rules.\n"
+            "CRITICAL SUBJECT-APPROPRIATE PRACTICAL RULE: Only populate `code_or_command` and `complete_solution_code` when the topic genuinely involves software programming, coding, SQL, CLI tools, or microcontroller firmware. "
+            "For non-coding subjects (e.g., chemistry, biology, physics, drones/flight basics, mechanical/DIY activities, math, economics, humanities), set `code_or_command` and `complete_solution_code` to null and write clear hands-on activity instructions in `instruction` and `expected_outcome` instead.\n"
             "CRITICAL WRITING, GRAMMAR & SYNTAX RULE: Write every title, explanation, bullet, hint, and quiz item in fluent, grammatically correct, "
             "publication-ready English with accurate spelling, subject-verb agreement, and clean punctuation (no fragmented sentences, typos, or doubled punctuation). "
             "Write `detailed_explanation` in clean, well-spaced paragraphs WITHOUT raw Markdown clutter like `**`, `__`, or `###` symbols. "
@@ -1035,6 +1122,9 @@ class SynthesizerService:
             task_desc = f"Generate EXACTLY {num_slides} detailed presentation slides for Chapter {chapter_index} ('{ch_key}')."
         elif section_name == "practical_application":
             override_field = "lab"
+            is_coding_topic = self._is_coding_or_software_topic(
+                f"{module.module_title or ''} {module.theory.title if module.theory else ''} {ch_key or ''}"
+            )
             schema_hint = {
                 "lab": {
                     "lab_title": "Focused Hands-On Chapter Lab Title",
@@ -1044,20 +1134,27 @@ class SynthesizerService:
                         {
                             "step_number": 1,
                             "instruction": "Clear step instruction",
-                            "code_or_command": "# Code or command",
+                            "code_or_command": "# Code or command" if is_coding_topic else "",
                             "expected_outcome": "Observable verification result"
                         },
                         {
                             "step_number": 2,
                             "instruction": "Second implementation/verification step",
-                            "code_or_command": "# Verification test",
+                            "code_or_command": "# Verification test" if is_coding_topic else "",
                             "expected_outcome": "Expected passing check"
                         }
                     ],
-                    "reference_code": "# Complete compact chapter lab solution"
+                    "reference_code": "# Complete compact chapter lab solution" if is_coding_topic else ""
                 }
             }
-            task_desc = f"Generate a focused 20-30 minute hands-on practical lab specifically for Chapter {chapter_index} ('{ch_key}')."
+            task_desc = (
+                f"Generate a focused 20-30 minute hands-on practical lab specifically for Chapter {chapter_index} ('{ch_key}'). "
+                + (
+                    "Include runnable code snippets relevant to this chapter."
+                    if is_coding_topic
+                    else "This is a non-programming topic: leave `code_or_command` and `reference_code` empty strings (\"\") and focus on clear physical/classroom hands-on instructions."
+                )
+            )
         elif section_name == "problem_solving_scenario":
             override_field = "challenge"
             schema_hint = {

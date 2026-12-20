@@ -16,15 +16,21 @@ class TheorySection(BaseModel):
 
 class PracticalStep(BaseModel):
     step_number: int = Field(..., description="Sequential step index")
-    instruction: str = Field(..., description="Actionable technical instruction")
-    code_or_command: Optional[str] = Field(None, description="Code snippet or shell command to execute")
+    instruction: str = Field(..., description="Actionable hands-on instruction appropriate to the subject")
+    code_or_command: Optional[str] = Field(
+        None,
+        description="ONLY for programming, software, SQL, CLI, or firmware topics: runnable code snippet or command. MUST be null for non-coding subjects (e.g., chemistry, biology, physics, drones/flight basics, mechanics, humanities)."
+    )
     expected_outcome: str = Field(..., description="Expected observable output or verification check")
 
 class PracticalApplication(BaseModel):
-    project_title: str = Field(..., description="Hands-on mini-project or lab title")
+    project_title: str = Field(..., description="Hands-on mini-project, experiment, or lab title")
     prerequisites_covered: List[str] = Field(..., description="List of concepts from Theory that this project utilizes")
-    steps: List[PracticalStep] = Field(..., min_length=1, description="Step-by-step implementation instructions")
-    complete_solution_code: Optional[str] = Field(None, description="Reference code implementation")
+    steps: List[PracticalStep] = Field(..., min_length=1, description="Step-by-step practical instructions")
+    complete_solution_code: Optional[str] = Field(
+        None,
+        description="ONLY for programming, software, SQL, CLI, or firmware topics: complete runnable reference code. MUST be null for non-coding subjects."
+    )
 
 class ProblemSolvingScenario(BaseModel):
     scenario_title: str = Field(..., description="Realistic challenge title")

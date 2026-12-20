@@ -114,10 +114,12 @@ def _build_supplemental_assets_payloads(mod: CourseModuleSchema) -> List[dict]:
             f"- **Key Takeaway**: {note}\n"
             f"- **Core Concepts**: {', '.join(mod.theory.foundational_concepts[:3])}\n"
         )
+    sol_snippet = (mod.practical_application.complete_solution_code or "").strip()
+    sol_md = f"```\n{sol_snippet}\n```\n" if sol_snippet else ""
     slide_lines.append(
-        f"---\n## Hands-On Lab Slide: {mod.practical_application.project_title}\n"
+        f"---\n## Hands-On Practical Activity: {mod.practical_application.project_title}\n"
         f"- **Verified Prerequisites**: {', '.join(mod.practical_application.prerequisites_covered)}\n"
-        f"```python\n{mod.practical_application.complete_solution_code or '# Reference implementation in lab steps'}\n```\n"
+        f"{sol_md}"
     )
 
     # 3. Instructor Lecture Script & Lab Facilitation Guide

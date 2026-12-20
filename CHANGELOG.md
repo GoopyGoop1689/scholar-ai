@@ -9,6 +9,26 @@ This document tracks **every code or structural change** across the **Scholar.AI
 
 ---
 
+## 📦 Version `v2.1.1` — Subject-Appropriate Practical Labs (Eliminate Irrelevant Code Blocks on Non-Coding Topics)
+- **Backlog Archive**: [`version_backlog/v2.1.1_subject_appropriate_practical_labs/`](file:///C:/Users/goowe/.gemini/antigravity/scratch/scholar-ai/version_backlog/v2.1.1_subject_appropriate_practical_labs)
+- **Summary**:
+  - Updated the Pydantic `PracticalStep` / `PracticalApplication` schema descriptions and Stage 2 prompts (including per-chapter lab regeneration) so `code_or_command` and `complete_solution_code` are **only generated for genuine coding/software/SQL/CLI/firmware subjects** and left `null` for non-coding subjects (e.g., Drones for Pupils, Chemistry, Biology, Physics, DIY Mechanics).
+  - Added deterministic backend (`_sanitize_non_coding_practical_code`) and client-side (`isMeaningfulCodeForTopic`) guards to strip comment-only stubs (`# Solution included in steps above`, `N/A`) and stray LLM-fabricated programming snippets on non-coding topics—including already-saved courses in the database.
+  - Hid `#practical-solution-block` completely whenever no relevant code exists, relabeled the top module section clearly (`Full Module Practical Overview`), and cleaned exports (`.pdf` & supplemental Markdown) so placeholder code lines never appear.
+
+### Modified Files in `v2.1.1`:
+| File Path | Action | Change Description | Backlog Snapshot |
+| :--- | :---: | :--- | :--- |
+| [`backend/app/schemas/curriculum.py`](file:///C:/Users/goowe/.gemini/antigravity/scratch/scholar-ai/backend/app/schemas/curriculum.py) | **Modified** | Scoped `code_or_command` and `complete_solution_code` schema descriptions strictly to programming/software/SQL/CLI/firmware topics (`null` for non-coding subjects). | [`v2.1.1/curriculum.py`](file:///C:/Users/goowe/.gemini/antigravity/scratch/scholar-ai/version_backlog/v2.1.1_subject_appropriate_practical_labs/backend/app/schemas/curriculum.py) |
+| [`backend/app/services/synthesizer.py`](file:///C:/Users/goowe/.gemini/antigravity/scratch/scholar-ai/backend/app/services/synthesizer.py) | **Modified** | Added Stage 2 subject-appropriate practical prompt rule, topic-aware chapter lab regen hints, and deterministic `_sanitize_non_coding_practical_code()`. | [`v2.1.1/synthesizer.py`](file:///C:/Users/goowe/.gemini/antigravity/scratch/scholar-ai/version_backlog/v2.1.1_subject_appropriate_practical_labs/backend/app/services/synthesizer.py) |
+| [`backend/app/services/exporter.py`](file:///C:/Users/goowe/.gemini/antigravity/scratch/scholar-ai/backend/app/services/exporter.py) | **Modified** | Added `_clean_code_snippet()` filtering out placeholder/stub-only comments from slides, per-chapter labs, and PDF handouts. | [`v2.1.1/exporter.py`](file:///C:/Users/goowe/.gemini/antigravity/scratch/scholar-ai/version_backlog/v2.1.1_subject_appropriate_practical_labs/backend/app/services/exporter.py) |
+| [`backend/app/api/courses.py`](file:///C:/Users/goowe/.gemini/antigravity/scratch/scholar-ai/backend/app/api/courses.py) | **Modified** | Omitted `# Reference implementation in lab steps` fallback block from supplemental Markdown slide assets when `complete_solution_code` is empty. | [`v2.1.1/courses.py`](file:///C:/Users/goowe/.gemini/antigravity/scratch/scholar-ai/version_backlog/v2.1.1_subject_appropriate_practical_labs/backend/app/api/courses.py) |
+| [`frontend/index.html`](file:///C:/Users/goowe/.gemini/antigravity/scratch/scholar-ai/frontend/index.html) | **Modified** | Added `#practical-solution-block` (hidden by default), clarified `Full Module Practical Overview` heading, made subtitle subject-neutral, and bumped assets to `?v=2.1.1`. | [`v2.1.1/index.html`](file:///C:/Users/goowe/.gemini/antigravity/scratch/scholar-ai/version_backlog/v2.1.1_subject_appropriate_practical_labs/frontend/index.html) |
+| [`frontend/app.js`](file:///C:/Users/goowe/.gemini/antigravity/scratch/scholar-ai/frontend/app.js) | **Modified** | Added `isMeaningfulCodeForTopic()`, hid empty/irrelevant `#practical-solution-block` and step code blocks on both new and legacy non-coding modules, and removed `# Solution included in steps above`. | [`v2.1.1/app.js`](file:///C:/Users/goowe/.gemini/antigravity/scratch/scholar-ai/version_backlog/v2.1.1_subject_appropriate_practical_labs/frontend/app.js) |
+| [`backend/test_frontend_dashboard.py`](file:///C:/Users/goowe/.gemini/antigravity/scratch/scholar-ai/backend/test_frontend_dashboard.py) | **Modified** | Added Test 44 verifying non-coding code stripping, CS code preservation, and hidden empty UI code block (**44/44 passing**). | [`v2.1.1/test_frontend_dashboard.py`](file:///C:/Users/goowe/.gemini/antigravity/scratch/scholar-ai/version_backlog/v2.1.1_subject_appropriate_practical_labs/backend/test_frontend_dashboard.py) |
+
+---
+
 ## 📦 Version `v2.1.0` — Privacy Guard, Semantic Chapter Alignment, Safety-First Ordering, K-12 Citation Filtering & UX Persistence
 - **Backlog Archive**: [`version_backlog/v2.1.0_privacy_guard_chapter_alignment_safety_and_ux_fixes/`](file:///C:/Users/goowe/.gemini/antigravity/scratch/scholar-ai/version_backlog/v2.1.0_privacy_guard_chapter_alignment_safety_and_ux_fixes)
 - **Summary**: Resolved all 8 concrete issues reported from user testing:
